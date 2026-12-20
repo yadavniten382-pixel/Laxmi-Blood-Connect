@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Presentation,
   QrCode,
+  ScrollText,
   Settings,
   Users,
   X,
@@ -48,6 +49,7 @@ const ADMIN_NAV = [
   { to: '/lbc/developer/email-logs', label: '19. Email Alerts', icon: Mail },
   { to: '/lbc/developer/hero-slides', label: '20. Hero Slideshow', icon: Presentation },
   { to: '/lbc/developer/gallery', label: '21. Photo Gallery', icon: Images },
+  { to: '/lbc/developer/terms', label: '22. Terms & Policies', icon: ScrollText },
 ];
 
 export function AdminLayout() {

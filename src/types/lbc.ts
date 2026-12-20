@@ -74,7 +74,8 @@ export interface DonorApplication {
   user_id?: string | null;
   full_name: string;
   profile_image?: string;
-  date_of_birth: string;
+  date_of_birth?: string;
+  age?: number;
   nagrita_number?: string;
   blood_group: BloodGroup;
   phone: string;
@@ -84,6 +85,12 @@ export interface DonorApplication {
   municipality_id: string;
   ward_id?: string;
   address: string;
+  temporary_same_as_permanent?: boolean;
+  temporary_province_id?: string;
+  temporary_district_id?: string;
+  temporary_municipality_id?: string;
+  temporary_ward_id?: string;
+  temporary_address?: string;
   last_donation_date?: string;
   availability: DonorAvailability;
   description?: string;
@@ -102,6 +109,7 @@ export interface Donor {
   user_id?: string | null;
   full_name: string;
   profile_image?: string;
+  age?: number;
   blood_group: BloodGroup;
   phone?: string | null;
   email?: string | null;
@@ -113,6 +121,12 @@ export interface Donor {
   district_name?: string;
   municipality_name?: string;
   address: string;
+  temporary_same_as_permanent?: boolean;
+  temporary_province_id?: string;
+  temporary_district_id?: string;
+  temporary_municipality_id?: string;
+  temporary_ward_id?: string;
+  temporary_address?: string;
   last_donation_date?: string;
   next_eligible_date?: string | null;
   availability: DonorAvailability;
@@ -134,6 +148,9 @@ export interface BloodRequest {
   nagrita_number?: string;
   required_blood_group: BloodGroup;
   hospital_name: string;
+  department?: string;
+  bed_number?: string;
+  requisition_photo_url?: string;
   location: string;
   province_id?: string;
   district_id?: string;
@@ -383,6 +400,17 @@ export interface AppNotification {
   created_at: string;
 }
 
+export interface TermsSettings {
+  title: string;
+  summary: string;
+  pdf_url?: string;
+  pdf_title?: string;
+  pdf_file_name?: string;
+  effective_date?: string;
+  custom_notes?: string;
+  updated_at?: string;
+}
+
 export interface SiteSettings {
   emergency_banner: {
     enabled: boolean;
@@ -409,6 +437,7 @@ export interface SiteSettings {
     address: string;
     hours: string;
   };
+  terms_conditions?: TermsSettings;
 }
 
 export interface AdminActivityLog {

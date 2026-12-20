@@ -41,6 +41,19 @@ export function isSafeImageUrl(url?: string | null): boolean {
   }
 }
 
+export function isSafePdfUrl(url?: string | null): boolean {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('//')) return false;
+  if (trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function getTelHref(phone?: string | null): string {
   const cleaned = String(phone || '').replace(/[^\d+]/g, '');
   return cleaned ? `tel:${cleaned}` : '#';
@@ -126,6 +139,45 @@ export function formatDate(dateStr?: string | null): string {
 }
 
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
+
+export const HOSPITAL_DEPARTMENTS = [
+  'Emergency',
+  'ICU (Intensive Care)',
+  'CCU (Coronary Care)',
+  'NICU (Neonatal ICU)',
+  'PICU (Pediatric ICU)',
+  'General Ward',
+  'Internal Medicine',
+  'Surgery / OT',
+  'Orthopedics',
+  'Obstetrics & Gynecology',
+  'Maternity / Labor Room',
+  'Pediatrics',
+  'Cardiology',
+  'Neurology',
+  'Nephrology / Dialysis',
+  'Oncology / Cancer',
+  'Gastroenterology',
+  'Hematology',
+  'Trauma & Burn Unit',
+  'ENT / Eye / Dental',
+  'Urology',
+  'Pulmonology / Chest',
+  'Other',
+] as const;
+
+export function calculateAgeFromDob(dob?: string | null): number | null {
+  if (!dob) return null;
+  const parsed = new Date(dob);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - parsed.getFullYear();
+  const monthDiff = today.getMonth() - parsed.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < parsed.getDate())) {
+    age -= 1;
+  }
+  return age >= 0 && age <= 120 ? age : null;
+}
 
 export const MEDICAL_ELIGIBILITY_NOTE =
   'Medical Notice: Donor profiles reflect voluntary self-reported availability and screening records. Final donor medical eligibility, hemoglobin checks, and blood cross-matching compatibility must always be determined by qualified medical professionals at a licensed hospital or blood bank.';

@@ -184,8 +184,12 @@ export function AdminDonorsPage() {
                     <StatusTag status={app.status} />
                   </div>
                   <p className="text-xs text-gray-600">
-                    Tel: {app.phone} · {app.address} · Public Consent: {app.public_display_consent ? 'Yes' : 'No'}
-                    {app.nagrita_number ? ` · Nagrita No.: ${app.nagrita_number}` : ''}
+                    {app.age ? `Age: ${app.age} · ` : ''}Tel: {app.phone} · Permanent: {app.address}
+                    {app.temporary_same_as_permanent === false && app.temporary_address
+                      ? ` · Temp: ${app.temporary_address}`
+                      : ''}
+                    {` · Consent: ${app.public_display_consent ? 'Yes' : 'No'}`}
+                    {app.nagrita_number ? ` · Nagrita: ${app.nagrita_number}` : ''}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -391,9 +395,9 @@ export function AdminBloodRequestsPage() {
               <thead>
                 <tr className="border-b border-gray-200 text-gray-500 text-xs uppercase">
                   <th className="py-2.5 pr-4">Patient</th>
-                  <th className="py-2.5 pr-4">Nagrita No.</th>
                   <th className="py-2.5 pr-4">Group &amp; Units</th>
-                  <th className="py-2.5 pr-4">Hospital &amp; Contact</th>
+                  <th className="py-2.5 pr-4">Hospital / Dept &amp; Bed</th>
+                  <th className="py-2.5 pr-4">Request Form</th>
                   <th className="py-2.5 pr-4">Needed</th>
                   <th className="py-2.5 pr-4">Status</th>
                   <th className="py-2.5">Quick Actions</th>
@@ -402,14 +406,41 @@ export function AdminBloodRequestsPage() {
               <tbody className="divide-y divide-gray-100">
                 {requests.map((r) => (
                   <tr key={r.id}>
-                    <td className="py-3.5 pr-4 font-semibold">{r.patient_name}</td>
-                    <td className="py-3.5 pr-4 font-mono-num text-xs text-gray-700">{r.nagrita_number || '—'}</td>
+                    <td className="py-3.5 pr-4">
+                      <div className="font-semibold">{r.patient_name}</div>
+                      <div className="text-xs text-gray-500">{r.location}</div>
+                    </td>
                     <td className="py-3.5 pr-4 font-mono-num font-bold text-[#D62828]">
                       {r.required_blood_group} ({r.units_needed}u)
                     </td>
                     <td className="py-3.5 pr-4">
-                      <div>{r.hospital_name}</div>
+                      <div className="font-medium">{r.hospital_name}</div>
+                      {(r.department || r.bed_number) && (
+                        <div className="text-xs text-gray-700">
+                          {r.department || '—'}
+                          {r.bed_number ? ` · Bed: ${r.bed_number}` : ''}
+                        </div>
+                      )}
                       <div className="text-xs text-gray-500">{r.contact_details}</div>
+                    </td>
+                    <td className="py-3.5 pr-4 text-xs">
+                      {r.requisition_photo_url ? (
+                        r.requisition_photo_url.startsWith('http') ? (
+                          <a
+                            href={r.requisition_photo_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-[#026AA7] hover:underline"
+                          >
+                            View Form
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : (
+                          <span className="font-medium text-emerald-700">Attached (Private)</span>
+                        )
+                      ) : (
+                        <span className="text-gray-400">—</span>
+                      )}
                     </td>
                     <td className="py-3.5 pr-4 font-mono-num text-xs">{formatDate(r.required_date)}</td>
                     <td className="py-3.5 pr-4">

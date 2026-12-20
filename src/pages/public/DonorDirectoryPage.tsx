@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Phone, PhoneCall, Mail, MapPin, ShieldCheck, Search, AlertCircle, CalendarClock } from 'lucide-react';
+import { Phone, PhoneCall, Mail, MapPin, ShieldCheck, Search, AlertCircle, CalendarClock, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
@@ -11,8 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { useAuth } from '@/src/context/AuthContext';
-import { lbcApi } from '@/src/services/api';
-import { BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, MEDICAL_ELIGIBILITY_NOTE } from '@/src/lib/utils';
+import { lbcApi, uploadFileToStorage } from '@/src/services/api';
+import { BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, HOSPITAL_DEPARTMENTS, MEDICAL_ELIGIBILITY_NOTE } from '@/src/lib/utils';
 import { bloodRequestSchema } from '@/src/lib/validation';
 import type { BloodRequest, BloodRequestSummary, Donor } from '@/src/types/lbc';
 
@@ -32,6 +32,9 @@ export function DonorDirectoryPage() {
   const [loading, setLoading] = useState(true);
   const [selectedDonor, setSelectedDonor] = useState<Donor | null>(null);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
+  const [slipPhotoUrl, setSlipPhotoUrl] = useState('');
+  const [slipFileName, setSlipFileName] = useState('');
+  const [uploadingSlip, setUploadingSlip] = useState(false);
 
   const [filters, setFilters] = useState({
     blood_group: '',
@@ -77,26 +80,30 @@ export function DonorDirectoryPage() {
     handleSubmit,
     reset,
     setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(bloodRequestSchema),
     defaultValues: {
       patient_name: '',
-      nagrita_number: '',
       required_blood_group: 'O+' as const,
       hospital_name: '',
+      department: '',
+      bed_number: '',
       location: '',
       required_date: new Date().toISOString().slice(0, 10),
       contact_details: '',
       urgency: 'urgent' as const,
       units_needed: 1,
       additional_info: '',
+      requisition_photo_url: '',
     },
   });
 
+  const selectedDepartment = watch('department') || '';
+
   const openRequestForDonor = (donor: Donor | null) => {
     setSelectedDonor(donor);
-    if (user?.nagrita_number) setValue('nagrita_number', user.nagrita_number);
     if (user?.phone) setValue('contact_details', user.phone);
     if (donor) {
       setValue('required_blood_group', donor.blood_group);
@@ -105,14 +112,41 @@ export function DonorDirectoryPage() {
     setRequestModalOpen(true);
   };
 
+  const handleSlipUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingSlip(true);
+    try {
+      const url = await uploadFileToStorage('beneficiary-documents', file);
+      setSlipPhotoUrl(url);
+      setSlipFileName(file.name);
+      setValue('requisition_photo_url', url);
+      toast.success('Hospital blood request form uploaded');
+    } catch (err: any) {
+      toast.error(err.message || 'Could not upload photo. You can still submit the request without it.');
+    } finally {
+      setUploadingSlip(false);
+    }
+  };
+
+  const clearSlipUpload = () => {
+    setSlipPhotoUrl('');
+    setSlipFileName('');
+    setValue('requisition_photo_url', '');
+  };
+
   const onSubmitBloodRequest = async (values: any) => {
     try {
       await lbcApi.submitBloodRequest({
         ...values,
+        department: values.department || undefined,
+        bed_number: values.bed_number || undefined,
+        requisition_photo_url: slipPhotoUrl || undefined,
         target_donor_id: selectedDonor?.id || undefined,
       });
       toast.success('Blood request submitted for coordinator verification.');
       reset();
+      clearSlipUpload();
       setRequestModalOpen(false);
       loadData();
     } catch (err: any) {
@@ -432,6 +466,13 @@ export function DonorDirectoryPage() {
                   <h3 className="font-semibold text-[#252525]">
                     {req.patient_name} — {req.hospital_name}
                   </h3>
+                  {(req.department || req.bed_number) && (
+                    <p className="text-xs font-medium text-gray-700">
+                      {req.department ? `Dept: ${req.department}` : ''}
+                      {req.department && req.bed_number ? ' · ' : ''}
+                      {req.bed_number ? `Bed: ${req.bed_number}` : ''}
+                    </p>
+                  )}
                   <p className="text-xs text-gray-600">
                     {req.location} · Needed by {formatDate(req.required_date)}
                   </p>
@@ -447,27 +488,27 @@ export function DonorDirectoryPage() {
         )}
       </section>
 
-      {/* Blood Request Modal */}
+      {/* Blood Request Modal (Open to Everyone — No Account Required) */}
       <Dialog open={requestModalOpen} onOpenChange={setRequestModalOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Submit a Blood Requirement</DialogTitle>
+            <DialogTitle>Submit a Blood Request</DialogTitle>
             <DialogDescription>
               {selectedDonor
-                ? `Coordinating request referencing donor ${selectedDonor.full_name} (${selectedDonor.blood_group}). Our desk verifies and shares safely.`
-                : 'Submit patient and hospital details. An LBC coordinator will verify and mobilize matching donors.'}
+                ? `Coordinating request referencing donor ${selectedDonor.full_name} (${selectedDonor.blood_group}). No account is required.`
+                : 'No account required — anyone can submit an emergency blood request. Our team will verify and mobilize donors.'}
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleSubmit(onSubmitBloodRequest)} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-700">Patient / Requester Name *</label>
-                <Input placeholder="Full name" {...register('patient_name')} />
+                <label className="mb-1 block text-xs font-medium text-gray-700">Patient Name *</label>
+                <Input placeholder="Patient's full name" {...register('patient_name')} />
                 {errors.patient_name && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.patient_name.message)}</p>}
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-700">Required Blood Group *</label>
+                <label className="mb-1 block text-xs font-medium text-gray-700">Blood Group Required *</label>
                 <SelectField {...register('required_blood_group')}>
                   {BLOOD_GROUPS.map((bg) => (
                     <option key={bg} value={bg}>{bg}</option>
@@ -476,29 +517,65 @@ export function DonorDirectoryPage() {
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-700">
-                Nagrita Number (Citizenship Number) *
-              </label>
-              <Input placeholder="e.g., 19-01-75-12345" {...register('nagrita_number')} />
-              <p className="mt-1 text-[11px] text-gray-500">
-                Required for verification. Kept strictly private and never shown publicly.
-              </p>
-              {errors.nagrita_number && (
-                <p className="mt-1 text-xs text-[#A4161A]">{String(errors.nagrita_number.message)}</p>
-              )}
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-700">Hospital Name *</label>
-                <Input placeholder="e.g., Patan Hospital" {...register('hospital_name')} />
+                <label className="mb-1 block text-xs font-medium text-gray-700">Address / Location *</label>
+                <Input placeholder="City / District / Ward" {...register('location')} />
+                {errors.location && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.location.message)}</p>}
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-700">Contact Number *</label>
+                <Input placeholder="+977-98..." {...register('contact_details')} />
+                {errors.contact_details && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.contact_details.message)}</p>}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-gray-700">Admitted Hospital *</label>
+                <Input placeholder="e.g., Patan Hospital, Bir Hospital" {...register('hospital_name')} />
                 {errors.hospital_name && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.hospital_name.message)}</p>}
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-700">Location / Ward *</label>
-                <Input placeholder="City / District" {...register('location')} />
-                {errors.location && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.location.message)}</p>}
+                <label className="mb-1 block text-xs font-medium text-gray-700">Bed Number (Optional)</label>
+                <Input placeholder="e.g., ICU-4, B-12" {...register('bed_number')} />
+              </div>
+            </div>
+
+            {/* Optional Multi-Column Hospital Department Selector */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-gray-700">
+                  Hospital Department <span className="text-gray-400 font-normal">(Optional — choose one)</span>
+                </label>
+                {selectedDepartment && (
+                  <button
+                    type="button"
+                    onClick={() => setValue('department', '')}
+                    className="text-[11px] font-medium text-[#D62828] hover:underline cursor-pointer"
+                  >
+                    Clear selection
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 p-2">
+                {HOSPITAL_DEPARTMENTS.map((dept) => {
+                  const active = selectedDepartment === dept;
+                  return (
+                    <button
+                      key={dept}
+                      type="button"
+                      onClick={() => setValue('department', active ? '' : dept)}
+                      className={`rounded-md px-2.5 py-2 text-left text-xs font-medium border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#D62828] border-[#D62828] text-white'
+                          : 'bg-white border-gray-200 text-gray-700 hover:border-[#D62828]/50 hover:text-[#D62828]'
+                      }`}
+                    >
+                      {dept}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -521,22 +598,55 @@ export function DonorDirectoryPage() {
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-700">Contact Phone / Details *</label>
-              <Input placeholder="+977-98..." {...register('contact_details')} />
-              {errors.contact_details && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.contact_details.message)}</p>}
+            {/* Optional Hospital Blood Request Form / Prescription Photo Upload */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-gray-700">
+                Hospital Blood Request Form / Prescription Photo <span className="text-gray-400 font-normal">(Optional)</span>
+              </label>
+              {slipPhotoUrl ? (
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
+                  <span className="truncate font-medium">Uploaded: {slipFileName || 'Blood request form'}</span>
+                  <button
+                    type="button"
+                    onClick={clearSlipUpload}
+                    className="inline-flex items-center gap-1 text-[#A4161A] font-semibold hover:underline cursor-pointer shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-xs text-gray-600 hover:bg-gray-100 transition-colors">
+                  <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
+                  <span>
+                    {uploadingSlip
+                      ? 'Uploading photo...'
+                      : 'Upload photo of hospital blood request form or doctor prescription (JPG, PNG, PDF)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    className="hidden"
+                    disabled={uploadingSlip}
+                    onChange={handleSlipUpload}
+                  />
+                </label>
+              )}
+              <p className="text-[11px] text-gray-500">
+                Optional — kept strictly private for coordinator verification and never shown publicly.
+              </p>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-gray-700">Additional Medical Notes</label>
-              <Textarea placeholder="Component type (whole blood / platelets), ward, or requisition reference..." {...register('additional_info')} />
+              <label className="mb-1 block text-xs font-medium text-gray-700">Additional Notes (Optional)</label>
+              <Textarea placeholder="Component type (whole blood / platelets / plasma), cross-match details, or extra instructions..." {...register('additional_info')} />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setRequestModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={isSubmitting}>
+              <Button type="submit" disabled={isSubmitting || uploadingSlip}>
                 {isSubmitting ? 'Submitting...' : 'Submit Blood Request'}
               </Button>
             </div>

@@ -79,39 +79,78 @@ export const registerSchema = z
     }
   });
 
-export const donorRegistrationSchema = z.object({
-  full_name: z.string().min(2, 'Full name is required'),
-  date_of_birth: z.string().min(4, 'Date of birth is required'),
-  nagrita_number: z.string().trim().min(3, 'Nagrita (Citizenship) number is required').max(40, 'Nagrita number is too long'),
-  blood_group: bloodGroupEnum,
-  phone: z.string().min(7, 'Valid contact number is required'),
-  email: z.string().email('Invalid email').optional().or(z.literal('')),
-  province_id: z.string().min(1, 'Select a province'),
-  district_id: z.string().min(1, 'Select a district'),
-  municipality_id: z.string().min(1, 'Select a municipality'),
-  ward_id: z.string().optional(),
-  address: z.string().min(3, 'Street or locality address is required'),
-  last_donation_date: z.string().optional(),
-  availability: z.enum(['available', 'recently_donated', 'unavailable']),
-  description: z.string().max(500, 'Keep description under 500 characters').optional(),
-  public_display_consent: z.boolean(),
-  show_phone_publicly: z.boolean().default(false),
-  show_email_publicly: z.boolean().default(false),
-});
+export const donorRegistrationSchema = z
+  .object({
+    full_name: z.string().min(2, 'Full name is required'),
+    age: z.coerce.number().int('Enter a whole number for age').min(18, 'Donor age must be at least 18 years').max(65, 'Donor age must be 65 years or under'),
+    blood_group: bloodGroupEnum,
+    phone: z.string().min(7, 'Valid contact number is required'),
+    email: z.string().email('Invalid email').optional().or(z.literal('')),
+    province_id: z.string().min(1, 'Select permanent province'),
+    district_id: z.string().min(1, 'Select permanent district'),
+    municipality_id: z.string().min(1, 'Select permanent municipality'),
+    ward_id: z.string().optional(),
+    address: z.string().min(3, 'Permanent street or tole address is required'),
+    temporary_same_as_permanent: z.boolean().default(true),
+    temporary_province_id: z.string().optional().or(z.literal('')),
+    temporary_district_id: z.string().optional().or(z.literal('')),
+    temporary_municipality_id: z.string().optional().or(z.literal('')),
+    temporary_ward_id: z.string().optional().or(z.literal('')),
+    temporary_address: z.string().optional().or(z.literal('')),
+    last_donation_date: z.string().optional().or(z.literal('')),
+    description: z.string().max(500, 'Keep description under 500 characters').optional(),
+    public_display_consent: z.boolean(),
+    show_phone_publicly: z.boolean().default(false),
+    show_email_publicly: z.boolean().default(false),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.temporary_same_as_permanent) {
+      if (!data.temporary_province_id) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['temporary_province_id'],
+          message: 'Select temporary province',
+        });
+      }
+      if (!data.temporary_district_id) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['temporary_district_id'],
+          message: 'Select temporary district',
+        });
+      }
+      if (!data.temporary_municipality_id) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['temporary_municipality_id'],
+          message: 'Select temporary municipality',
+        });
+      }
+      if (!data.temporary_address || data.temporary_address.trim().length < 3) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['temporary_address'],
+          message: 'Enter temporary street / tole address',
+        });
+      }
+    }
+  });
 
 export const bloodRequestSchema = z.object({
-  patient_name: z.string().min(2, 'Patient or requester name is required'),
-  nagrita_number: z.string().trim().min(3, 'Nagrita (Citizenship) number is required').max(40, 'Nagrita number is too long'),
+  patient_name: z.string().min(2, 'Patient name is required'),
   required_blood_group: bloodGroupEnum,
-  hospital_name: z.string().min(2, 'Hospital name is required'),
-  location: z.string().min(2, 'Location is required'),
+  hospital_name: z.string().min(2, 'Admitted hospital name is required'),
+  department: z.string().max(100).optional().or(z.literal('')),
+  bed_number: z.string().max(40).optional().or(z.literal('')),
+  location: z.string().min(2, 'Address is required'),
   province_id: z.string().optional(),
   district_id: z.string().optional(),
   required_date: z.string().min(4, 'Required date is needed'),
-  contact_details: z.string().min(7, 'Contact phone or details required'),
+  contact_details: z.string().min(7, 'Contact number is required'),
   urgency: z.enum(['critical', 'urgent', 'standard']),
   units_needed: z.coerce.number().min(1).max(20),
   additional_info: z.string().max(800).optional(),
+  requisition_photo_url: z.string().optional().or(z.literal('')),
   target_donor_id: z.string().optional(),
 });
 

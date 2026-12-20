@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Images, X } from 'lucide-react';
+import { useLanguage } from '@/src/context/LanguageContext';
 import { lbcApi } from '@/src/services/api';
 import { isSafeImageUrl } from '@/src/lib/utils';
 import type { GalleryPhoto } from '@/src/types/lbc';
 
 export function GalleryPage() {
+  const { t } = useLanguage();
   const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState<string>('All');
@@ -54,12 +56,12 @@ export function GalleryPage() {
       {/* Page Header */}
       <section className="bg-white border-b border-gray-200">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 sm:py-14 space-y-3">
-          <p className="text-sm font-semibold text-[#D62828]">Community Moments</p>
-          <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#252525] tracking-tight">
-            Photo Gallery
+          <p className="text-sm font-bold text-[#D62828]">{t('gallery.eyebrow')}</p>
+          <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#1F242D] tracking-tight">
+            {t('gallery.title')}
           </h1>
-          <p className="text-base text-gray-600 max-w-2xl leading-relaxed">
-            Explore photos from Laxmi Blood Connect donation drives, hospital outreach, volunteer mobilization, and awareness programs across Nepal.
+          <p className="text-base sm:text-lg text-gray-600 max-w-2xl leading-relaxed">
+            {t('gallery.subtitle')}
           </p>
         </div>
       </section>

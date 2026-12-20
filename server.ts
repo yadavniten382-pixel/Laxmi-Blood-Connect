@@ -22,6 +22,7 @@ const PUBLIC_BUCKETS = new Set([
   'team-images',
   'beneficiary-images',
   'organization-qr',
+  'policy-documents',
 ]);
 
 const PRIVATE_BUCKETS = new Set(['donation-receipts', 'beneficiary-documents']);
@@ -36,6 +37,10 @@ const ALLOWED_DOC_MIME = new Map<string, string>([
   ['image/jpeg', 'jpg'],
   ['image/png', 'png'],
   ['image/webp', 'webp'],
+  ['application/pdf', 'pdf'],
+]);
+
+const ALLOWED_PDF_MIME = new Map<string, string>([
   ['application/pdf', 'pdf'],
 ]);
 
@@ -818,6 +823,17 @@ function createInitialDb(): LbcDatabase {
         address: 'Malangwa, Sarlahi, Nepal, 45800',
         hours: '24/7 Emergency Coordination Desk',
       },
+      terms_conditions: {
+        title: 'Terms, Conditions & Official Regulations',
+        summary:
+          'Guidelines for voluntary blood donation, emergency blood coordination, privacy protection, and fundraising transparency.',
+        pdf_url: '',
+        pdf_title: 'Official Laws & Regulations (PDF)',
+        pdf_file_name: '',
+        effective_date: '',
+        custom_notes: '',
+        updated_at: ts,
+      },
     },
     visitors_count: 0,
     visitors_real_tracked: false,
@@ -1261,7 +1277,7 @@ function sanitizeSafeHttpUrlServer(raw: unknown): string {
 }
 
 function sanitizePublicBloodRequest(r: Record<string, any>) {
-  const { nagrita_number: _hiddenNagrita, ...safeRest } = r;
+  const { nagrita_number: _hiddenNagrita, requisition_photo_url: _hiddenSlip, ...safeRest } = r;
   return enrichLocation(safeRest);
 }
 
@@ -1814,10 +1830,21 @@ async function startServer() {
       return;
     }
     const isPrivate = PRIVATE_BUCKETS.has(bucket);
-    const allowedMap = isPrivate ? ALLOWED_DOC_MIME : ALLOWED_IMAGE_MIME;
+    const isPolicyPdf = bucket === 'policy-documents';
+    if (isPolicyPdf) {
+      if (!req.currentUser || (req.currentUser.role !== 'admin' && req.currentUser.role !== 'super_admin')) {
+        res.status(403).json({ error: 'Admin access required to upload official policy PDFs.' });
+        return;
+      }
+    }
+    const allowedMap = isPolicyPdf ? ALLOWED_PDF_MIME : isPrivate ? ALLOWED_DOC_MIME : ALLOWED_IMAGE_MIME;
     const ext = allowedMap.get(String(mimeType));
     if (!ext) {
-      res.status(400).json({ error: 'Unsupported file type. Allowed: JPG, PNG, WebP' + (isPrivate ? ', PDF' : '') });
+      res.status(400).json({
+        error: isPolicyPdf
+          ? 'Only PDF files (application/pdf) are allowed in policy-documents.'
+          : 'Unsupported file type. Allowed: JPG, PNG, WebP' + (isPrivate ? ', PDF' : ''),
+      });
       return;
     }
     if (!base64Data || typeof base64Data !== 'string') {
@@ -1826,8 +1853,13 @@ async function startServer() {
     }
     const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
     const buffer = Buffer.from(cleanBase64, 'base64');
-    if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
-      res.status(400).json({ error: 'File size must be under 8 MB.' });
+    const maxBytes = isPolicyPdf ? 15 * 1024 * 1024 : 8 * 1024 * 1024;
+    if (buffer.length === 0 || buffer.length > maxBytes) {
+      res.status(400).json({ error: isPolicyPdf ? 'PDF size must be under 15 MB.' : 'File size must be under 8 MB.' });
+      return;
+    }
+    if (isPolicyPdf && buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      res.status(400).json({ error: 'Uploaded file is not a valid PDF document.' });
       return;
     }
 
@@ -1991,12 +2023,22 @@ async function startServer() {
 
   app.post('/api/donor-applications', (req: AuthedRequest, res) => {
     const body = req.body || {};
-    if (!body.full_name || !body.blood_group || !body.phone || !body.province_id || !body.district_id || !body.municipality_id || !body.address || !body.date_of_birth) {
+    if (!body.full_name || !body.blood_group || !body.phone || !body.province_id || !body.district_id || !body.municipality_id || !body.address) {
       res.status(400).json({ error: 'All required donor fields must be filled.' });
       return;
     }
-    if (!body.nagrita_number || String(body.nagrita_number).trim().length < 3) {
-      res.status(400).json({ error: 'Nagrita (Citizenship) number is required.' });
+    const parsedAge = body.age !== undefined && body.age !== '' ? Number(body.age) : null;
+    if (parsedAge !== null && (!Number.isInteger(parsedAge) || parsedAge < 18 || parsedAge > 65)) {
+      res.status(400).json({ error: 'Donor age must be a whole number between 18 and 65.' });
+      return;
+    }
+    if (parsedAge === null && !body.date_of_birth) {
+      res.status(400).json({ error: 'Age is required.' });
+      return;
+    }
+    const tempSame = body.temporary_same_as_permanent !== false;
+    if (!tempSame && (!body.temporary_province_id || !body.temporary_district_id || !body.temporary_municipality_id || !body.temporary_address)) {
+      res.status(400).json({ error: 'Please complete the temporary address or select "Same as Permanent Address".' });
       return;
     }
     const ts = nowIso();
@@ -2005,8 +2047,9 @@ async function startServer() {
       user_id: req.currentUser?.id || null,
       full_name: String(body.full_name).trim(),
       profile_image: body.profile_image || '',
-      date_of_birth: String(body.date_of_birth),
-      nagrita_number: String(body.nagrita_number).trim().slice(0, 40),
+      date_of_birth: body.date_of_birth ? String(body.date_of_birth) : '',
+      age: parsedAge,
+      nagrita_number: body.nagrita_number ? String(body.nagrita_number).trim().slice(0, 40) : '',
       blood_group: body.blood_group,
       phone: String(body.phone).trim(),
       email: body.email ? String(body.email).trim() : '',
@@ -2015,6 +2058,12 @@ async function startServer() {
       municipality_id: body.municipality_id,
       ward_id: body.ward_id || '',
       address: String(body.address).trim(),
+      temporary_same_as_permanent: tempSame,
+      temporary_province_id: tempSame ? body.province_id : String(body.temporary_province_id || ''),
+      temporary_district_id: tempSame ? body.district_id : String(body.temporary_district_id || ''),
+      temporary_municipality_id: tempSame ? body.municipality_id : String(body.temporary_municipality_id || ''),
+      temporary_ward_id: tempSame ? (body.ward_id || '') : String(body.temporary_ward_id || ''),
+      temporary_address: tempSame ? String(body.address).trim() : String(body.temporary_address || '').trim(),
       last_donation_date: body.last_donation_date || '',
       availability: computeDonorEligibility(body.last_donation_date, body.availability || 'available').availability,
       description: body.description ? String(body.description).trim() : '',
@@ -2035,11 +2084,12 @@ async function startServer() {
       subject: `New Blood Donor Application: ${record.full_name} (${record.blood_group})`,
       lines: [
         `Applicant: ${record.full_name}`,
+        record.age ? `Age: ${record.age}` : 'Age: Not provided',
         `Blood Group: ${record.blood_group}`,
         `Phone: ${record.phone}`,
         `Email: ${record.email || 'Not provided'}`,
-        `Address: ${record.address}`,
-        `Nagrita Number: Provided securely (review inside Developer Console)`,
+        `Permanent Address: ${record.address}`,
+        `Temporary Address: ${record.temporary_same_as_permanent ? 'Same as permanent address' : record.temporary_address}`,
         `Status: Pending admin verification`,
       ],
       extraRecipients: [record.email],
@@ -2061,19 +2111,23 @@ async function startServer() {
       res.status(400).json({ error: 'Required blood request fields are missing.' });
       return;
     }
-    if (!body.nagrita_number || String(body.nagrita_number).trim().length < 3) {
-      res.status(400).json({ error: 'Nagrita (Citizenship) number is required.' });
-      return;
-    }
+    const rawSlipUrl = typeof body.requisition_photo_url === 'string' ? body.requisition_photo_url.trim() : '';
+    const safeSlipUrl =
+      rawSlipUrl && (rawSlipUrl.startsWith('/') || /^https?:\/\//i.test(rawSlipUrl) || rawSlipUrl.startsWith('beneficiary-documents/'))
+        ? rawSlipUrl
+        : '';
     const ts = nowIso();
     const record = {
       id: uuid(),
       user_id: req.currentUser?.id || null,
       target_donor_id: body.target_donor_id || null,
       patient_name: String(body.patient_name).trim(),
-      nagrita_number: String(body.nagrita_number).trim().slice(0, 40),
+      nagrita_number: body.nagrita_number ? String(body.nagrita_number).trim().slice(0, 40) : '',
       required_blood_group: body.required_blood_group,
       hospital_name: String(body.hospital_name).trim(),
+      department: body.department ? String(body.department).trim().slice(0, 100) : '',
+      bed_number: body.bed_number ? String(body.bed_number).trim().slice(0, 40) : '',
+      requisition_photo_url: safeSlipUrl,
       location: String(body.location).trim(),
       province_id: body.province_id || '',
       district_id: body.district_id || '',
@@ -2094,14 +2148,16 @@ async function startServer() {
       eventType: 'blood_request',
       subject: `Blood Request (${record.urgency.toUpperCase()}): ${record.required_blood_group} at ${record.hospital_name}`,
       lines: [
-        `Patient / Requester: ${record.patient_name}`,
+        `Patient Name: ${record.patient_name}`,
         `Blood Group Needed: ${record.required_blood_group} (${record.units_needed} unit${record.units_needed > 1 ? 's' : ''})`,
         `Hospital: ${record.hospital_name}`,
-        `Location: ${record.location}`,
+        record.department ? `Department: ${record.department}` : 'Department: Not specified',
+        record.bed_number ? `Bed Number: ${record.bed_number}` : 'Bed Number: Not specified',
+        `Address / Location: ${record.location}`,
         `Required Date: ${record.required_date}`,
         `Urgency: ${record.urgency}`,
-        `Contact Details: ${record.contact_details}`,
-        `Nagrita Number: Provided securely (review inside Developer Console)`,
+        `Contact Number: ${record.contact_details}`,
+        record.requisition_photo_url ? `Hospital Request Form: Attached (review inside Developer Console)` : 'Hospital Request Form: Not attached',
         record.additional_info ? `Notes: ${record.additional_info}` : 'Notes: None',
       ],
       extraRecipients: [req.currentUser?.email],
@@ -2122,7 +2178,12 @@ async function startServer() {
     if (municipality_id) list = list.filter((f) => f.municipality_id === municipality_id);
     if (q) {
       const needle = String(q).toLowerCase();
-      list = list.filter((f) => f.name.toLowerCase().includes(needle) || f.full_address.toLowerCase().includes(needle));
+      list = list.filter((f) =>
+        String(f.name || '').toLowerCase().includes(needle) ||
+        String(f.full_address || '').toLowerCase().includes(needle) ||
+        String(f.facility_type || '').toLowerCase().includes(needle) ||
+        (Array.isArray(f.services) && f.services.some((s: string) => String(s).toLowerCase().includes(needle)))
+      );
     }
     res.json({ facilities: list });
   });
@@ -2943,7 +3004,25 @@ async function startServer() {
 
   // 14. Website Content Management
   app.put('/api/admin/site-settings', requireAdmin, (req: AuthedRequest, res) => {
-    db.site_settings = { ...db.site_settings, ...req.body };
+    const incoming = req.body || {};
+    if (incoming.terms_conditions?.pdf_url) {
+      const pdfUrl = String(incoming.terms_conditions.pdf_url).trim();
+      const safe = pdfUrl.startsWith('/') && !pdfUrl.startsWith('//')
+        ? true
+        : (() => {
+            try {
+              const p = new URL(pdfUrl);
+              return p.protocol === 'http:' || p.protocol === 'https:';
+            } catch {
+              return false;
+            }
+          })();
+      if (!safe) {
+        res.status(400).json({ error: 'Invalid PDF URL. Only https://, http://, or local /paths are allowed.' });
+        return;
+      }
+    }
+    db.site_settings = { ...db.site_settings, ...incoming };
     logAdminAction(req.currentUser!, 'Updated website content settings', 'site_settings', 'global');
     saveDb();
     res.json({ site_settings: db.site_settings });
@@ -3172,6 +3251,45 @@ async function startServer() {
     logAdminAction(req.currentUser!, `Deleted gallery photo`, 'gallery_photo', req.params.id);
     saveDb();
     res.json({ ok: true });
+  });
+
+  // 22. Terms & Conditions / Official Policy PDF
+  app.get('/api/terms', (_req, res) => {
+    const terms = db.site_settings?.terms_conditions || {
+      title: 'Terms, Conditions & Official Regulations',
+      summary:
+        'Guidelines for voluntary blood donation, emergency blood coordination, privacy protection, and fundraising transparency.',
+      pdf_url: '',
+      pdf_title: 'Official Laws & Regulations (PDF)',
+      pdf_file_name: '',
+      effective_date: '',
+      custom_notes: '',
+      updated_at: nowIso(),
+    };
+    res.json({ terms });
+  });
+
+  app.put('/api/admin/terms', requireAdmin, (req: AuthedRequest, res) => {
+    const { title, summary, pdf_url, pdf_title, pdf_file_name, effective_date, custom_notes } = req.body || {};
+    const trimmedPdfUrl = String(pdf_url || '').trim();
+    if (trimmedPdfUrl && !isValidImageUrl(trimmedPdfUrl)) {
+      res.status(400).json({ error: 'Please provide a valid PDF URL (https://, http://, or local /path). JavaScript/data URLs are not allowed.' });
+      return;
+    }
+    const updated = {
+      title: String(title || 'Terms, Conditions & Official Regulations').trim(),
+      summary: String(summary || '').trim(),
+      pdf_url: trimmedPdfUrl,
+      pdf_title: String(pdf_title || 'Official Laws & Regulations (PDF)').trim(),
+      pdf_file_name: String(pdf_file_name || '').trim(),
+      effective_date: String(effective_date || '').trim(),
+      custom_notes: String(custom_notes || '').trim(),
+      updated_at: nowIso(),
+    };
+    db.site_settings = { ...db.site_settings, terms_conditions: updated };
+    logAdminAction(req.currentUser!, 'Updated Terms & Conditions / Policy PDF', 'site_settings', 'terms_conditions');
+    saveDb();
+    res.json({ terms: updated });
   });
 
   // ==========================================================================

@@ -7,28 +7,49 @@
     --lbc-red-dark: #A4161A;
     --lbc-surface: #FFFFFF;
     --lbc-bg: #F8F9FA;
-    --lbc-ink: #252525;
-    --lbc-muted: #5C6370;
+    --lbc-ink: #1F242D;
+    --lbc-muted: #525B68;
     --lbc-border: #E5E7EB;
   }
 
   html {
-    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Inter', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, sans-serif;
     font-size: 16px;
-    line-height: 1.6;
-    color: #252525;
+    line-height: 1.65;
+    color: #1F242D;
     background-color: #F8F9FA;
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
   }
 
+  @media (min-width: 1024px) {
+    html {
+      font-size: 16.5px;
+    }
+  }
+
+  html[lang="ne"] {
+    font-family: 'Noto Sans Devanagari', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    line-height: 1.75;
+  }
+
+  html[lang="ne"] h1,
+  html[lang="ne"] h2,
+  html[lang="ne"] h3,
+  html[lang="ne"] h4,
+  html[lang="ne"] .font-display {
+    font-family: 'Noto Sans Devanagari', 'Plus Jakarta Sans', sans-serif;
+    letter-spacing: 0;
+  }
+
   body {
     font-size: 1rem;
-    line-height: 1.6;
+    line-height: 1.65;
   }
 
   h1, h2, h3, h4, .font-display {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: -0.015em;
   }
 
   .font-mono-num {
@@ -47,29 +68,30 @@
 
 /* Leaflet custom fixes for Tailwind v4 */
 .leaflet-container {
-  font-family: 'DM Sans', sans-serif;
+  font-family: 'Inter', 'Noto Sans Devanagari', sans-serif;
   z-index: 10;
 }
 
 /* Clean prose styling for sanitized blog articles */
 .lbc-prose h2 {
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 1.375rem;
+  font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif;
+  font-size: 1.5rem;
   font-weight: 700;
-  color: #252525;
+  color: #1F242D;
   margin-top: 1.75rem;
   margin-bottom: 0.75rem;
 }
 .lbc-prose h3 {
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  font-size: 1.125rem;
+  font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif;
+  font-size: 1.25rem;
   font-weight: 600;
-  color: #252525;
+  color: #1F242D;
   margin-top: 1.25rem;
   margin-bottom: 0.5rem;
 }
 .lbc-prose p {
-  line-height: 1.75;
+  font-size: 1.03125rem;
+  line-height: 1.8;
   margin-bottom: 1rem;
   color: #374151;
 }
@@ -85,7 +107,7 @@
   list-style-type: decimal;
 }
 .lbc-prose blockquote {
-  border-left: 2px solid #D62828;
+  border-left: 3px solid #D62828;
   padding-left: 1rem;
   color: #4B5563;
   font-style: italic;

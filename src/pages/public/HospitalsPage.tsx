@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Globe, MapPin, Navigation, Phone, Search, MessageCircle } from 'lucide-react';
+import { Clock, Globe, MapPin, Navigation, Phone, Search, MessageCircle, X } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { Input } from '@/src/components/ui/input';
@@ -15,7 +15,7 @@ export function HospitalsPage() {
   const [q, setQ] = useState('');
   const [loc, setLoc] = useState({ provinceId: '', districtId: '', municipalityId: '' });
 
-  const load = async () => {
+  const load = async (searchQuery = q) => {
     setLoading(true);
     try {
       const res = await lbcApi.getFacilities({
@@ -23,7 +23,7 @@ export function HospitalsPage() {
         province_id: loc.provinceId,
         district_id: loc.districtId,
         municipality_id: loc.municipalityId,
-        q,
+        q: searchQuery.trim(),
       });
       setFacilities(res.facilities);
     } finally {
@@ -32,9 +32,12 @@ export function HospitalsPage() {
   };
 
   useEffect(() => {
-    load();
+    const timer = window.setTimeout(() => {
+      load(q);
+    }, 180);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, loc.provinceId, loc.districtId, loc.municipalityId]);
+  }, [kind, loc.provinceId, loc.districtId, loc.municipalityId, q]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
@@ -44,7 +47,7 @@ export function HospitalsPage() {
             Hospitals &amp; Blood Banks Directory
           </h1>
           <p className="text-base text-gray-600 mt-1">
-            Find verified hospitals and blood banks with one-tap Google Maps directions, direct call, and WhatsApp contact.
+            Search by hospital name or location for one-tap Google Maps directions, direct call, and WhatsApp contact.
           </p>
         </div>
 
@@ -76,14 +79,24 @@ export function HospitalsPage() {
             <div className="relative flex-1">
               <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
               <Input
-                className="pl-9"
-                placeholder="Search hospital or blood bank name..."
+                className="pl-9 pr-9"
+                placeholder="Search hospital or blood bank by name, address, or service..."
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && load()}
+                onKeyDown={(e) => e.key === 'Enter' && load(q)}
               />
+              {q && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQ('')}
+                  className="absolute right-2.5 top-2.5 rounded p-0.5 text-gray-400 hover:text-gray-700 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
-            <Button onClick={load}>Search Directory</Button>
+            <Button onClick={() => load(q)}>Search Directory</Button>
           </div>
           <LocationSelector
             allowAll

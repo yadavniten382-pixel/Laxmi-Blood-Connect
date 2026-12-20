@@ -27,6 +27,7 @@ import type {
   Province,
   SiteSettings,
   TeamMember,
+  TermsSettings,
   Ward,
 } from '@/src/types/lbc';
 
@@ -253,9 +254,25 @@ export const lbcApi = {
     invalidatePublicCache();
     if (isSupabaseConfigured && supabase) {
       const { data: userData } = await supabase.auth.getUser();
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const toUuid = (v?: string | null) => (v && uuidRe.test(String(v)) ? String(v) : null);
       const { data, error } = await supabase
         .from('donor_applications')
-        .insert({ ...payload, user_id: userData.user?.id || null, status: 'pending' })
+        .insert({
+          ...payload,
+          province_id: toUuid(payload.province_id),
+          district_id: toUuid(payload.district_id),
+          municipality_id: toUuid(payload.municipality_id),
+          ward_id: toUuid(payload.ward_id),
+          temporary_province_id: toUuid(payload.temporary_province_id),
+          temporary_district_id: toUuid(payload.temporary_district_id),
+          temporary_municipality_id: toUuid(payload.temporary_municipality_id),
+          temporary_ward_id: toUuid(payload.temporary_ward_id),
+          date_of_birth: payload.date_of_birth || null,
+          last_donation_date: payload.last_donation_date || null,
+          user_id: userData.user?.id || null,
+          status: 'pending',
+        })
         .select()
         .single();
       if (error) throw new Error(error.message);
@@ -268,7 +285,7 @@ export const lbcApi = {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase
         .from('blood_requests')
-        .select('id,user_id,target_donor_id,patient_name,required_blood_group,hospital_name,location,province_id,district_id,required_date,contact_details,urgency,units_needed,additional_info,status,created_at')
+        .select('id,user_id,target_donor_id,patient_name,required_blood_group,hospital_name,department,bed_number,location,province_id,district_id,required_date,contact_details,urgency,units_needed,additional_info,status,created_at')
         .in('status', ['verified', 'fulfilled'])
         .order('created_at', { ascending: false });
       if (error) throw new Error(error.message);
@@ -294,10 +311,22 @@ export const lbcApi = {
   async submitBloodRequest(payload: Partial<BloodRequest>): Promise<{ request: BloodRequest }> {
     if (isSupabaseConfigured && supabase) {
       const { data: userData } = await supabase.auth.getUser();
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const toUuid = (v?: string | null) => (v && uuidRe.test(String(v)) ? String(v) : null);
+      const insertPayload: Record<string, any> = {
+        ...payload,
+        province_id: toUuid(payload.province_id),
+        district_id: toUuid(payload.district_id),
+        user_id: userData.user?.id || null,
+        department: payload.department || null,
+        bed_number: payload.bed_number || null,
+        requisition_photo_url: payload.requisition_photo_url || null,
+        status: 'pending',
+      };
       const { data, error } = await supabase
         .from('blood_requests')
-        .insert({ ...payload, user_id: userData.user?.id || null, status: 'pending' })
-        .select()
+        .insert(insertPayload)
+        .select('id,patient_name,required_blood_group,hospital_name,department,bed_number,location,required_date,contact_details,urgency,units_needed,status,created_at')
         .single();
       if (error) throw new Error(error.message);
       invalidatePublicCache();
@@ -315,11 +344,32 @@ export const lbcApi = {
         supabase.from('hospitals').select('*').eq('is_published', true),
         supabase.from('blood_banks').select('*').eq('is_published', true),
       ]);
-      const combined = [
+      let combined = [
         ...(h.data || []).map((x: any) => ({ ...x, kind: 'hospital' as const })),
         ...(b.data || []).map((x: any) => ({ ...x, kind: 'blood_bank' as const })),
-      ];
-      return { facilities: combined as MedicalFacility[] };
+      ] as MedicalFacility[];
+      if (params?.kind === 'hospital' || params?.kind === 'blood_bank') {
+        combined = combined.filter((f) => f.kind === params.kind);
+      }
+      if (params?.province_id) {
+        combined = combined.filter((f) => f.province_id === params.province_id);
+      }
+      if (params?.district_id) {
+        combined = combined.filter((f) => f.district_id === params.district_id);
+      }
+      if (params?.municipality_id) {
+        combined = combined.filter((f) => f.municipality_id === params.municipality_id);
+      }
+      if (params?.q && params.q.trim()) {
+        const needle = params.q.trim().toLowerCase();
+        combined = combined.filter((f) =>
+          String(f.name || '').toLowerCase().includes(needle) ||
+          String(f.full_address || '').toLowerCase().includes(needle) ||
+          String(f.facility_type || '').toLowerCase().includes(needle) ||
+          (Array.isArray(f.services) && f.services.some((s) => String(s).toLowerCase().includes(needle)))
+        );
+      }
+      return { facilities: combined };
     }
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v))).toString() : '';
     return cachedApiFetch(`/api/facilities${qs}`, 30 * 1000);
@@ -773,5 +823,59 @@ export const lbcApi = {
       return;
     }
     await apiFetch(`/api/admin/gallery/${id}`, { method: 'DELETE' });
+  },
+
+  // Terms & Conditions / Official Laws PDF
+  async getTermsSettings(): Promise<{ terms: TermsSettings }> {
+    const defaultTerms: TermsSettings = {
+      title: 'Terms, Conditions & Official Regulations',
+      summary:
+        'Guidelines for voluntary blood donation, emergency blood coordination, privacy protection, and fundraising transparency.',
+      pdf_url: '',
+      pdf_title: 'Official Laws & Regulations (PDF)',
+      pdf_file_name: '',
+      effective_date: '',
+      custom_notes: '',
+    };
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('site_settings')
+        .select('value')
+        .eq('key', 'terms_conditions')
+        .maybeSingle();
+      if (error || !data?.value) return { terms: defaultTerms };
+      return { terms: { ...defaultTerms, ...(data.value as Partial<TermsSettings>) } };
+    }
+    return apiFetch('/api/terms');
+  },
+  async updateTermsSettings(body: TermsSettings): Promise<{ terms: TermsSettings }> {
+    invalidatePublicCache();
+    const payload: TermsSettings = {
+      title: String(body.title || 'Terms, Conditions & Official Regulations').trim(),
+      summary: String(body.summary || '').trim(),
+      pdf_url: String(body.pdf_url || '').trim(),
+      pdf_title: String(body.pdf_title || 'Official Laws & Regulations (PDF)').trim(),
+      pdf_file_name: String(body.pdf_file_name || '').trim(),
+      effective_date: String(body.effective_date || '').trim(),
+      custom_notes: String(body.custom_notes || '').trim(),
+      updated_at: new Date().toISOString(),
+    };
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('site_settings')
+        .upsert({ key: 'terms_conditions', value: payload }, { onConflict: 'key' });
+      if (error) throw new Error(error.message);
+      return { terms: payload };
+    }
+    return apiFetch('/api/admin/terms', { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  async uploadPolicyPdf(file: File): Promise<string> {
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      throw new Error('Please select a valid PDF file (.pdf).');
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      throw new Error('PDF file must be under 15 MB.');
+    }
+    return uploadFileToStorage('policy-documents', file);
   },
 };

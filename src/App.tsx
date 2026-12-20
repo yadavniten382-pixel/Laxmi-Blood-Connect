@@ -6,6 +6,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { AuthProvider } from '@/src/context/AuthContext';
+import { LanguageProvider } from '@/src/context/LanguageContext';
 import { ProtectedRoute } from '@/src/components/auth/ProtectedRoute';
 import { PublicLayout } from '@/src/components/layout/PublicLayout';
 import { AdminLayout } from '@/src/components/layout/AdminLayout';
@@ -18,6 +19,8 @@ import { CampaignDetailPage, CampaignsPage } from '@/src/pages/public/CampaignsP
 import { BlogDetailPage, BlogsPage } from '@/src/pages/public/BlogsPage';
 import { FundraisingPage } from '@/src/pages/public/FundraisingPage';
 import { GalleryPage } from '@/src/pages/public/GalleryPage';
+import { TermsPage } from '@/src/pages/public/TermsPage';
+import { FeedbackPage } from '@/src/pages/public/FeedbackPage';
 import { DeveloperLoginPage, ForgotPasswordPage, LoginPage, RegisterPage } from '@/src/pages/auth/AuthPages';
 import { UserDashboardPage } from '@/src/pages/dashboard/UserDashboardPage';
 import { AdminOverviewPage } from '@/src/pages/admin/AdminOverviewPage';
@@ -45,12 +48,14 @@ import {
   AdminTeamPage,
 } from '@/src/pages/admin/AdminOrgModules';
 import { AdminGalleryPage, AdminHeroSlidesPage } from '@/src/pages/admin/AdminMediaModules';
+import { AdminTermsPage } from '@/src/pages/admin/AdminTermsPage';
 
 export default function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Toaster position="top-right" richColors />
+    <LanguageProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Toaster position="top-right" richColors />
         <Routes>
           {/* Public Portal */}
           <Route element={<PublicLayout />}>
@@ -65,6 +70,8 @@ export default function App() {
             <Route path="/blogs/:slug" element={<BlogDetailPage />} />
             <Route path="/fundraising" element={<FundraisingPage />} />
             <Route path="/gallery" element={<GalleryPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/feedback" element={<FeedbackPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -100,6 +107,7 @@ export default function App() {
               <Route path="email-logs" element={<AdminEmailNotificationsPage />} />
               <Route path="hero-slides" element={<AdminHeroSlidesPage />} />
               <Route path="gallery" element={<AdminGalleryPage />} />
+              <Route path="terms" element={<AdminTermsPage />} />
             </Route>
           </Route>
 
@@ -109,5 +117,6 @@ export default function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
+    </LanguageProvider>
   );
 }
