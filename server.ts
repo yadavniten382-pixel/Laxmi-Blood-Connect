@@ -120,6 +120,7 @@ interface LbcDatabase {
   visitors_count?: number;
   visitors_real_tracked?: boolean;
   visitors_reset_v2?: boolean;
+  dummy_blood_donor_cleared_v1?: boolean;
   admin_activity_logs: Array<Record<string, any>>;
   file_registry: Record<string, StoredFileMeta>;
 }
@@ -192,8 +193,26 @@ function loadOfficialNepalLocations(): {
   return JSON.parse(raw);
 }
 
+function loadVerifiedNepalFacilities(): {
+  hospitals: Array<Record<string, any>>;
+  blood_banks: Array<Record<string, any>>;
+} {
+  const facPath = path.resolve(process.cwd(), 'src/constants/verifiedNepalFacilities.json');
+  const raw = fs.readFileSync(facPath, 'utf8');
+  return JSON.parse(raw);
+}
+
+function normalizeFacilityKey(value: unknown): string {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/\b(province|pradesh)\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 function createInitialDb(): LbcDatabase {
   const { provinces, districts, municipalities } = loadOfficialNepalLocations();
+  const verifiedFacilities = loadVerifiedNepalFacilities();
 
   const wards: Array<{ id: string; municipality_id: string; ward_number: number; name: string; is_active: boolean }> = [];
   for (const m of municipalities.slice(0, 12)) {
@@ -217,238 +236,10 @@ function createInitialDb(): LbcDatabase {
     municipalities,
     wards,
     donor_applications: [],
-    donors: [
-      {
-        id: 'donor-1',
-        full_name: 'Srijana Adhikari',
-        profile_image: '/src/assets/images/donor_community_avatar_1797585674080.jpg',
-        blood_group: 'O+',
-        phone: '+977-9841002211',
-        email: 'srijana@example.org',
-        province_id: 'prov-3',
-        district_id: 'dist-ktm',
-        municipality_id: 'mun-ktm',
-        ward_id: 'ward-mun-ktm-4',
-        address: 'Baluwatar, Ward 4',
-        last_donation_date: '2026-06-15',
-        availability: 'available',
-        description: 'Regular voluntary blood donor since 2021. Available for Kathmandu Valley hospital emergencies.',
-        public_display_consent: true,
-        show_phone_publicly: true,
-        show_email_publicly: false,
-        is_verified: true,
-        is_featured: true,
-        total_donations: 8,
-        created_at: ts,
-      },
-      {
-        id: 'donor-2',
-        full_name: 'Ramesh Gurung',
-        profile_image: '',
-        blood_group: 'O-',
-        phone: '+977-9856011442',
-        email: 'ramesh@example.org',
-        province_id: 'prov-4',
-        district_id: 'dist-kas',
-        municipality_id: 'mun-pok',
-        ward_id: 'ward-mun-pok-6',
-        address: 'Lakeside, Ward 6',
-        last_donation_date: '2026-05-10',
-        availability: 'available',
-        description: 'Universal negative donor coordinated with Pokhara regional hospitals.',
-        public_display_consent: true,
-        show_phone_publicly: true,
-        show_email_publicly: false,
-        is_verified: true,
-        is_featured: true,
-        total_donations: 12,
-        created_at: ts,
-      },
-      {
-        id: 'donor-3',
-        full_name: 'Prakash Thapa',
-        profile_image: '',
-        blood_group: 'A+',
-        phone: '+977-9845123490',
-        email: 'prakash@example.org',
-        province_id: 'prov-3',
-        district_id: 'dist-lal',
-        municipality_id: 'mun-lal',
-        ward_id: 'ward-mun-lal-3',
-        address: 'Pulchowk, Ward 3',
-        last_donation_date: '2026-07-20',
-        availability: 'available',
-        description: 'Community youth coordinator assisting emergency platelet and whole blood requests.',
-        public_display_consent: true,
-        show_phone_publicly: true,
-        show_email_publicly: false,
-        is_verified: true,
-        is_featured: true,
-        total_donations: 5,
-        created_at: ts,
-      },
-      {
-        id: 'donor-4',
-        full_name: 'Anjali Chaudhary',
-        profile_image: '',
-        blood_group: 'B-',
-        phone: '+977-9801987654',
-        email: 'anjali@example.org',
-        province_id: 'prov-1',
-        district_id: 'dist-mor',
-        municipality_id: 'mun-bir',
-        ward_id: 'ward-mun-bir-2',
-        address: 'Traffic Chowk, Ward 2',
-        last_donation_date: '2026-11-15',
-        availability: 'recently_donated',
-        description: 'Donated recently at Koshi regional blood camp. Available again 3 months from last donation date.',
-        public_display_consent: true,
-        show_phone_publicly: true,
-        show_email_publicly: false,
-        is_verified: true,
-        is_featured: false,
-        total_donations: 4,
-        created_at: ts,
-      },
-    ],
-    blood_requests: [
-      {
-        id: 'req-1',
-        patient_name: 'Hari Bahadur Karki',
-        required_blood_group: 'O-',
-        hospital_name: 'Tribhuvan University Teaching Hospital',
-        location: 'Maharajgunj, Kathmandu',
-        province_id: 'prov-3',
-        district_id: 'dist-ktm',
-        required_date: '2026-12-19',
-        contact_details: '+977-9841223344',
-        urgency: 'critical',
-        units_needed: 2,
-        additional_info: 'Scheduled cardiac surgery unit requirement. Family coordinates directly at blood bank counter.',
-        status: 'verified',
-        created_at: ts,
-      },
-      {
-        id: 'req-2',
-        patient_name: 'Mina Shrestha',
-        required_blood_group: 'B+',
-        hospital_name: 'Patan Hospital',
-        location: 'Lagankhel, Lalitpur',
-        province_id: 'prov-3',
-        district_id: 'dist-lal',
-        required_date: '2026-12-20',
-        contact_details: '+977-9803445566',
-        urgency: 'urgent',
-        units_needed: 1,
-        additional_info: 'Maternity ward transfusion support.',
-        status: 'verified',
-        created_at: ts,
-      },
-    ],
-    hospitals: [
-      {
-        id: 'hosp-1',
-        kind: 'hospital',
-        name: 'Tribhuvan University Teaching Hospital (TUTH)',
-        facility_type: 'Tertiary Referral Hospital',
-        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
-        province_id: 'prov-3',
-        district_id: 'dist-ktm',
-        municipality_id: 'mun-ktm',
-        ward_id: 'ward-mun-ktm-3',
-        full_address: 'Maharajgunj Road, Ward 3, Kathmandu',
-        contact_number: '+977-01-4412303',
-        services: ['24/7 Emergency', 'Hospital Blood Bank', 'Component Separation', 'Trauma Surgery'],
-        opening_hours: '24 Hours Daily',
-        latitude: 27.7362,
-        longitude: 85.3304,
-        website: 'https://iom.edu.np',
-        is_published: true,
-        created_at: ts,
-      },
-      {
-        id: 'hosp-2',
-        kind: 'hospital',
-        name: 'Patan Academy of Health Sciences (Patan Hospital)',
-        facility_type: 'General Teaching Hospital',
-        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
-        province_id: 'prov-3',
-        district_id: 'dist-lal',
-        municipality_id: 'mun-lal',
-        ward_id: 'ward-mun-lal-5',
-        full_address: 'Lagankhel, Ward 5, Lalitpur',
-        contact_number: '+977-01-5522295',
-        services: ['Emergency Transfusion', 'Cross-Matching Lab', 'Maternal Care'],
-        opening_hours: '24 Hours Daily',
-        latitude: 27.6683,
-        longitude: 85.3206,
-        website: 'https://pahs.edu.np',
-        is_published: true,
-        created_at: ts,
-      },
-      {
-        id: 'hosp-3',
-        kind: 'hospital',
-        name: 'Western Regional Hospital (Pokhara Academy)',
-        facility_type: 'Provincial Referral Hospital',
-        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
-        province_id: 'prov-4',
-        district_id: 'dist-kas',
-        municipality_id: 'mun-pok',
-        ward_id: 'ward-mun-pok-10',
-        full_address: 'Ramghat, Ward 10, Pokhara',
-        contact_number: '+977-061-520066',
-        services: ['24/7 Emergency', 'Surgical Blood Support', 'Dialysis'],
-        opening_hours: '24 Hours Daily',
-        latitude: 28.2141,
-        longitude: 83.9977,
-        website: '',
-        is_published: true,
-        created_at: ts,
-      },
-    ],
-    blood_banks: [
-      {
-        id: 'bb-1',
-        kind: 'blood_bank',
-        name: 'Central Blood Transfusion Service — Soaltee Mode',
-        facility_type: 'National Blood Bank',
-        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
-        province_id: 'prov-3',
-        district_id: 'dist-ktm',
-        municipality_id: 'mun-ktm',
-        ward_id: 'ward-mun-ktm-10',
-        full_address: 'Soaltee Mode, Kalimati, Kathmandu',
-        contact_number: '+977-01-4288485',
-        services: ['Whole Blood', 'Plateletpheresis', 'FFP & Packed RBC', 'Serology Screening'],
-        opening_hours: '24 Hours Daily',
-        latitude: 27.6987,
-        longitude: 85.2952,
-        website: '',
-        is_published: true,
-        created_at: ts,
-      },
-      {
-        id: 'bb-2',
-        kind: 'blood_bank',
-        name: 'Pokhara Regional Blood Transfusion Center',
-        facility_type: 'Regional Blood Bank',
-        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
-        province_id: 'prov-4',
-        district_id: 'dist-kas',
-        municipality_id: 'mun-pok',
-        ward_id: 'ward-mun-pok-10',
-        full_address: 'Ramghat Hospital Compound, Pokhara',
-        contact_number: '+977-061-521091',
-        services: ['Blood Storage', 'Cross-Matching', 'Mobile Camp Support'],
-        opening_hours: '24 Hours Daily',
-        latitude: 28.2128,
-        longitude: 83.9985,
-        website: '',
-        is_published: true,
-        created_at: ts,
-      },
-    ],
+    donors: [],
+    blood_requests: [],
+    hospitals: verifiedFacilities.hospitals.map((h) => ({ ...h, created_at: h.created_at || ts })),
+    blood_banks: verifiedFacilities.blood_banks.map((b) => ({ ...b, created_at: b.created_at || ts })),
     ambulance_services: [
       {
         id: 'amb-1',
@@ -979,11 +770,20 @@ function loadDb(): LbcDatabase {
       changed = true;
     }
   }
-  for (const d of parsed.donors || []) {
-    if (['donor-2', 'donor-4'].includes(d.id) && !d.show_phone_publicly) {
-      d.show_phone_publicly = true;
-      changed = true;
+  if (!parsed.dummy_blood_donor_cleared_v1) {
+    const legacyDonorIds = new Set(['donor-1', 'donor-2', 'donor-3', 'donor-4']);
+    const legacyReqIds = new Set(['req-1', 'req-2']);
+    const beforeDonors = (parsed.donors || []).length;
+    const beforeReqs = (parsed.blood_requests || []).length;
+    parsed.donors = (parsed.donors || []).filter((d) => !legacyDonorIds.has(String(d.id || '')));
+    parsed.blood_requests = (parsed.blood_requests || []).filter((r) => !legacyReqIds.has(String(r.id || '')));
+    parsed.dummy_blood_donor_cleared_v1 = true;
+    if (parsed.donors.length !== beforeDonors || parsed.blood_requests.length !== beforeReqs) {
+      console.log(
+        `Cleaned starter dummy records: donors ${beforeDonors} -> ${parsed.donors.length}, blood_requests ${beforeReqs} -> ${parsed.blood_requests.length}`
+      );
     }
+    changed = true;
   }
   // Merge complete official Nepal 7 provinces, 77 districts, and 753 local levels while preserving admin-added records
   try {
@@ -1015,6 +815,41 @@ function loadDb(): LbcDatabase {
     }
   } catch (err) {
     console.warn('Could not merge official Nepal locations:', err);
+  }
+  // Merge verified Nepal hospitals, blood banks & NRCS Red Cross centers while preserving admin-added records
+  try {
+    const verified = loadVerifiedNepalFacilities();
+    if (!Array.isArray(parsed.hospitals)) parsed.hospitals = [];
+    if (!Array.isArray(parsed.blood_banks)) parsed.blood_banks = [];
+    const legacyHospIds = new Set(['hosp-1', 'hosp-2', 'hosp-3']);
+    const legacyBbIds = new Set(['bb-1', 'bb-2']);
+    const hospBefore = parsed.hospitals.length;
+    parsed.hospitals = parsed.hospitals.filter((h) => !legacyHospIds.has(String(h.id || '')));
+    if (parsed.hospitals.length !== hospBefore) changed = true;
+    const bbBefore = parsed.blood_banks.length;
+    parsed.blood_banks = parsed.blood_banks.filter((b) => !legacyBbIds.has(String(b.id || '')));
+    if (parsed.blood_banks.length !== bbBefore) changed = true;
+
+    const hospNames = new Set(parsed.hospitals.map((h) => normalizeFacilityKey(h.name)));
+    for (const h of verified.hospitals) {
+      const k = normalizeFacilityKey(h.name);
+      if (k && !hospNames.has(k)) {
+        parsed.hospitals.push(h);
+        hospNames.add(k);
+        changed = true;
+      }
+    }
+    const bbNames = new Set(parsed.blood_banks.map((b) => normalizeFacilityKey(b.name)));
+    for (const b of verified.blood_banks) {
+      const k = normalizeFacilityKey(b.name);
+      if (k && !bbNames.has(k)) {
+        parsed.blood_banks.push(b);
+        bbNames.add(k);
+        changed = true;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not merge verified Nepal facilities:', err);
   }
   if (changed) {
     fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2), 'utf8');
@@ -1277,7 +1112,13 @@ function sanitizeSafeHttpUrlServer(raw: unknown): string {
 }
 
 function sanitizePublicBloodRequest(r: Record<string, any>) {
-  const { nagrita_number: _hiddenNagrita, requisition_photo_url: _hiddenSlip, ...safeRest } = r;
+  const {
+    nagrita_number: _hiddenNagrita,
+    requisition_photo_url: _hiddenSlip,
+    admin_notes: _hiddenNotes,
+    user_id: _hiddenUserId,
+    ...safeRest
+  } = r;
   return enrichLocation(safeRest);
 }
 
@@ -2098,7 +1939,9 @@ async function startServer() {
   });
 
   app.get('/api/blood-requests', (_req, res) => {
-    const publicRequests = db.blood_requests.filter((r) => r.status === 'verified' || r.status === 'fulfilled');
+    const publicRequests = db.blood_requests.filter(
+      (r) => r.status === 'pending' || r.status === 'verified' || r.status === 'fulfilled'
+    );
     res.json({
       requests: publicRequests.map(sanitizePublicBloodRequest),
       summary: computeBloodRequestSummary(),
@@ -2166,24 +2009,71 @@ async function startServer() {
   });
 
   app.get('/api/facilities', (req, res) => {
-    const { kind, province_id, district_id, municipality_id, q } = req.query;
+    const {
+      kind,
+      province_id,
+      province_code,
+      province_name,
+      district_id,
+      district_name,
+      municipality_id,
+      municipality_name,
+      q,
+    } = req.query;
     const combined: Array<Record<string, any>> = [
       ...db.hospitals.filter((h) => h.is_published).map((h) => ({ ...enrichLocation(h), kind: 'hospital' })),
       ...db.blood_banks.filter((b) => b.is_published).map((b) => ({ ...enrichLocation(b), kind: 'blood_bank' })),
     ];
     let list = combined;
-    if (kind === 'hospital' || kind === 'blood_bank') list = list.filter((f) => f.kind === kind);
-    if (province_id) list = list.filter((f) => f.province_id === province_id);
-    if (district_id) list = list.filter((f) => f.district_id === district_id);
-    if (municipality_id) list = list.filter((f) => f.municipality_id === municipality_id);
+    if (kind === 'hospital' || kind === 'blood_bank') {
+      list = list.filter((f) => f.kind === kind);
+    } else if (kind === 'red_cross') {
+      list = list.filter((f) => /red\s*cross|\bnrcs\b/i.test(`${f.name || ''} ${f.facility_type || ''}`));
+    }
+    if (province_id || province_code || province_name) {
+      const pId = String(province_id || '');
+      const pCode = String(province_code || '').toUpperCase();
+      const pName = normalizeFacilityKey(province_name);
+      list = list.filter((f) => {
+        const fCode = String(f.province_code || '').toUpperCase();
+        if (pId && f.province_id === pId) return true;
+        if (pCode && fCode && fCode === pCode) return true;
+        if (pName && f.province_name && normalizeFacilityKey(f.province_name) === pName) return true;
+        return false;
+      });
+    }
+    if (district_id || district_name) {
+      const dId = String(district_id || '');
+      const dName = normalizeFacilityKey(district_name);
+      list = list.filter((f) => {
+        if (dId && f.district_id === dId) return true;
+        if (dName && f.district_name && normalizeFacilityKey(f.district_name) === dName) return true;
+        return false;
+      });
+    }
+    if (municipality_id || municipality_name) {
+      const mId = String(municipality_id || '');
+      const mName = normalizeFacilityKey(municipality_name);
+      list = list.filter((f) => {
+        if (mId && f.municipality_id === mId) return true;
+        if (mName && f.municipality_name && normalizeFacilityKey(f.municipality_name) === mName) return true;
+        return false;
+      });
+    }
     if (q) {
-      const needle = String(q).toLowerCase();
-      list = list.filter((f) =>
-        String(f.name || '').toLowerCase().includes(needle) ||
-        String(f.full_address || '').toLowerCase().includes(needle) ||
-        String(f.facility_type || '').toLowerCase().includes(needle) ||
-        (Array.isArray(f.services) && f.services.some((s: string) => String(s).toLowerCase().includes(needle)))
-      );
+      const needle = String(q).trim().toLowerCase();
+      if (needle) {
+        list = list.filter((f) =>
+          String(f.name || '').toLowerCase().includes(needle) ||
+          String(f.full_address || '').toLowerCase().includes(needle) ||
+          String(f.facility_type || '').toLowerCase().includes(needle) ||
+          String(f.province_name || '').toLowerCase().includes(needle) ||
+          String(f.district_name || '').toLowerCase().includes(needle) ||
+          String(f.municipality_name || '').toLowerCase().includes(needle) ||
+          String(f.contact_number || '').toLowerCase().includes(needle) ||
+          (Array.isArray(f.services) && f.services.some((s: string) => String(s).toLowerCase().includes(needle)))
+        );
+      }
     }
     res.json({ facilities: list });
   });
@@ -3292,13 +3182,315 @@ async function startServer() {
     res.json({ terms: updated });
   });
 
+  // 23. Explore Portal Card Photos (Admin-Managed)
+  const ALLOWED_PORTAL_CARD_ROUTES = new Set([
+    '/donors',
+    '/donor-register',
+    '/hospitals',
+    '/ambulances',
+    '/campaigns',
+    '/gallery',
+    '/fundraising',
+    '/blogs',
+  ]);
+
+  app.get('/api/portal-card-images', (_req, res) => {
+    const images =
+      db.site_settings?.portal_card_images && typeof db.site_settings.portal_card_images === 'object'
+        ? db.site_settings.portal_card_images
+        : {};
+    res.json({ images });
+  });
+
+  app.put('/api/admin/portal-card-images', requireAdmin, (req: AuthedRequest, res) => {
+    const raw = req.body?.images;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      res.status(400).json({ error: 'Invalid images payload.' });
+      return;
+    }
+    const cleaned: Record<string, string> = {};
+    for (const [route, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (!ALLOWED_PORTAL_CARD_ROUTES.has(route)) continue;
+      const url = String(value || '').trim();
+      if (!url) continue;
+      if (!isValidImageUrl(url)) {
+        res.status(400).json({ error: `Invalid image URL for ${route}. Use https://, http://, or a local /path.` });
+        return;
+      }
+      cleaned[route] = url;
+    }
+    db.site_settings = { ...db.site_settings, portal_card_images: cleaned };
+    logAdminAction(req.currentUser!, 'Updated Explore Portal card photos', 'site_settings', 'portal_card_images');
+    saveDb();
+    res.json({ images: cleaned });
+  });
+
+  // 24. Portal Assistant Chatbot (Server-side Groq API Proxy)
+  const CHAT_PORTAL_ROUTES: Array<{
+    path: string;
+    labelEn: string;
+    labelNe: string;
+    keywords: string[];
+  }> = [
+    {
+      path: '/donors#request-blood',
+      labelEn: 'Request Blood',
+      labelNe: 'रगत माग गर्नुहोस्',
+      keywords: ['request blood', 'need blood', 'blood request', 'emergency blood', 'रगत माग', 'रगत चाहियो', 'आपतकालीन'],
+    },
+    {
+      path: '/donors',
+      labelEn: 'Find Donors',
+      labelNe: 'दाता खोज्नुहोस्',
+      keywords: ['find donor', 'donors', 'search donor', 'blood group', 'दाता खोज'],
+    },
+    {
+      path: '/donor-register',
+      labelEn: 'Become a Donor',
+      labelNe: 'दाता बन्नुहोस्',
+      keywords: ['become a donor', 'donate blood', 'donor register', 'register as donor', 'रक्तदान', 'दाता बन्नु'],
+    },
+    {
+      path: '/hospitals',
+      labelEn: 'Hospitals & Red Cross',
+      labelNe: 'अस्पताल र रेडक्रस',
+      keywords: ['hospital', 'blood bank', 'red cross', 'nrcs', 'अस्पताल', 'ब्लड बैंक', 'रेडक्रस'],
+    },
+    {
+      path: '/ambulances',
+      labelEn: 'Emergency Ambulances',
+      labelNe: 'एम्बुलेन्स सेवा',
+      keywords: ['ambulance', 'ems', 'एम्बुलेन्स'],
+    },
+    {
+      path: '/campaigns',
+      labelEn: 'Blood Drives & Campaigns',
+      labelNe: 'अभियान र क्याम्प',
+      keywords: ['campaign', 'camp', 'blood drive', 'event', 'अभियान', 'क्याम्प'],
+    },
+    {
+      path: '/gallery',
+      labelEn: 'Photo Gallery',
+      labelNe: 'फोटो ग्यालरी',
+      keywords: ['gallery', 'photo', 'picture', 'ग्यालरी', 'फोटो'],
+    },
+    {
+      path: '/fundraising',
+      labelEn: 'Fundraising & Support',
+      labelNe: 'आर्थिक सहयोग',
+      keywords: ['fundraising', 'donate money', 'financial', 'beneficiary', 'qr', 'सहयोग', 'फन्ड'],
+    },
+    {
+      path: '/blogs',
+      labelEn: 'Health Blogs',
+      labelNe: 'स्वास्थ्य ब्लग',
+      keywords: ['blog', 'article', 'guide', 'news', 'ब्लग', 'लेख'],
+    },
+    {
+      path: '/terms',
+      labelEn: 'Terms & Regulations',
+      labelNe: 'नियम तथा सर्तहरू',
+      keywords: ['terms', 'condition', 'regulation', 'policy', 'law', 'pdf', 'नियम', 'सर्त'],
+    },
+    {
+      path: '/feedback',
+      labelEn: 'Share Feedback',
+      labelNe: 'प्रतिक्रिया पठाउनुहोस्',
+      keywords: ['feedback', 'suggestion', 'complaint', 'प्रतिक्रिया'],
+    },
+    {
+      path: '/login',
+      labelEn: 'Sign In',
+      labelNe: 'साइन इन',
+      keywords: ['login', 'sign in', 'account', 'लगइन'],
+    },
+    {
+      path: '/dashboard',
+      labelEn: 'My Dashboard',
+      labelNe: 'मेरो ड्यासबोर्ड',
+      keywords: ['dashboard', 'my profile', 'ड्यासबोर्ड'],
+    },
+  ];
+
+  function detectChatNavigation(text: string, lang: 'en' | 'ne') {
+    const q = text.toLowerCase();
+    const matched = CHAT_PORTAL_ROUTES.filter((r) => r.keywords.some((kw) => q.includes(kw)));
+    const actions = matched.slice(0, 4).map((r) => ({
+      label: lang === 'ne' ? r.labelNe : r.labelEn,
+      path: r.path,
+    }));
+    const wantsAutoNav =
+      /(take me to|go to|open|navigate to|show me|खोल्नुहोस्|लैजानुहोस्|जान चाहन्छु)/i.test(text);
+    const navigateTo = wantsAutoNav && matched.length > 0 ? matched[0].path : null;
+    return { actions, navigateTo };
+  }
+
+  app.post('/api/chat', async (req, res) => {
+    const rawMessages = req.body?.messages;
+    const lang: 'en' | 'ne' = req.body?.lang === 'ne' ? 'ne' : 'en';
+
+    if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
+      res.status(400).json({ error: 'Please provide at least one message.' });
+      return;
+    }
+
+    const sanitizedMessages = rawMessages
+      .slice(-10)
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+      .map((m) => ({
+        role: m.role as 'user' | 'assistant',
+        content: m.content.trim().slice(0, 800),
+      }))
+      .filter((m) => m.content.length > 0);
+
+    if (sanitizedMessages.length === 0) {
+      res.status(400).json({ error: 'Message content cannot be empty.' });
+      return;
+    }
+
+    const latestUserText =
+      [...sanitizedMessages].reverse().find((m) => m.role === 'user')?.content || '';
+    const { actions, navigateTo } = detectChatNavigation(latestUserText, lang);
+    const defaultActions =
+      actions.length > 0
+        ? actions
+        : [
+            { label: lang === 'ne' ? 'दाता खोज्नुहोस्' : 'Find Donors', path: '/donors' },
+            { label: lang === 'ne' ? 'रगत माग गर्नुहोस्' : 'Request Blood', path: '/donors#request-blood' },
+            { label: lang === 'ne' ? 'दाता बन्नुहोस्' : 'Become a Donor', path: '/donor-register' },
+            { label: lang === 'ne' ? 'अस्पताल र रेडक्रस' : 'Hospitals & Red Cross', path: '/hospitals' },
+          ];
+
+    const groqApiKey = String(process.env.GROQ_API_KEY || '').trim();
+    const rawGroqModel = String(process.env.GROQ_MODEL || '').trim();
+    const RETIRED_OR_TYPO_GROQ_MODELS = new Set([
+      '',
+      'llama-3.3-70b-versatile',
+      'lama-3.3-70b-versatile',
+    ]);
+    const groqModel = RETIRED_OR_TYPO_GROQ_MODELS.has(rawGroqModel)
+      ? 'openai/gpt-oss-120b'
+      : rawGroqModel;
+
+    if (!groqApiKey) {
+      const guideReply =
+        lang === 'ne'
+          ? `लक्ष्मी ब्लड कनेक्ट (LBC) नेपालभर स्वैच्छिक रक्तदाता, ८२ प्रमाणित अस्पताल/ब्लड बैंक/रेडक्रस केन्द्र, र आपतकालीन एम्बुलेन्स सम्पर्क जोड्ने पोर्टल हो। आपतकालीन रगत माग गर्न खाता अनिवार्य छैन। सिधै तलको बटन थिचेर पृष्ठ खोल्नुहोस्।\n\nसम्पर्क: +977 970-9030500 (मलंगवा, सर्लाही)।\n(नोट: पूर्ण AI उत्तरको लागि सर्भरमा GROQ_API_KEY सेट गर्नुपर्छ।)`
+          : `Laxmi Blood Connect (LBC) connects voluntary blood donors, 82 verified hospitals, blood banks & Nepal Red Cross centers, and emergency ambulances across all 7 provinces of Nepal. Emergency blood requests do NOT require an account. Use the buttons below to jump straight to any page.\n\n24/7 Contact Desk: +977 970-9030500 (Malangwa, Sarlahi, Nepal).\n(Note: Live Groq AI replies activate once GROQ_API_KEY is configured on the server.)`;
+
+      res.json({
+        reply: guideReply,
+        actions: defaultActions,
+        navigateTo,
+        mode: 'guide_fallback',
+      });
+      return;
+    }
+
+    const systemPrompt = [
+      'You are the helpful, concise assistant for Laxmi Blood Connect (LBC), a free voluntary blood donation and emergency coordination portal in Nepal.',
+      'Portal pages you can guide users to:',
+      '- Home (/) — live Pending Requests, Fulfilled Requests, Total Requests, and Verified Donors counters, hero slideshow, Explore Portal cards.',
+      '- Find Donors & Emergency Blood Request (/donors and /donors#request-blood) — search consented donors by blood group & Nepal province/district/municipality. ANYONE can submit an emergency blood request without creating an account. Optional fields: department, bed number, hospital blood request slip photo.',
+      '- Become a Donor (/donor-register) — register as a voluntary blood donor with optional last donation date (no hard 3-month blocking restriction on submitting).',
+      '- Hospitals, Blood Banks & Red Cross (/hospitals) — 82 verified real-world Nepal records (43 hospitals + 39 NRCS blood banks & chapters) across all 7 provinces with Google Maps links.',
+      '- Emergency Ambulances (/ambulances) — 24/7 ambulance contact numbers.',
+      '- Campaigns (/campaigns) — upcoming and completed blood drives.',
+      '- Photo Gallery (/gallery) — community photos.',
+      '- Fundraising (/fundraising) — donations & verified patient financial support.',
+      '- Health Blogs (/blogs) — blood science & donation awareness.',
+      '- Terms & Regulations (/terms) — official rules & downloadable policy PDF (linked in footer).',
+      '- Feedback (/feedback) — send suggestions/feedback (linked in footer).',
+      '- Language switcher — EN / NE toggle in the top header.',
+      '- Contact Desk — Phone/WhatsApp: +977 970-9030500, Email: contact@laxmibloodconnect.org, Address: Malangwa, Sarlahi, Nepal, 45800.',
+      'Rules: Keep answers short (2-5 sentences), warm, clear, and strictly accurate to LBC. Never invent phone numbers, fake donor names, or medical diagnoses. Reply in Nepali if lang is "ne" or if the user writes in Nepali; otherwise reply in English.',
+    ].join('\n');
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    try {
+      const apiRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqApiKey}`,
+        },
+        body: JSON.stringify({
+          model: groqModel,
+          messages: [{ role: 'system', content: systemPrompt }, ...sanitizedMessages],
+          temperature: 0.3,
+          max_tokens: 800,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!apiRes.ok) {
+        const errBody = await apiRes.text().catch(() => '');
+        const safeDetail = errBody.replace(/gsk_[A-Za-z0-9_-]+/g, '[redacted]').slice(0, 200);
+        console.error('Groq chat upstream error:', apiRes.status, safeDetail);
+        res.status(502).json({
+          error: 'Assistant service is temporarily unavailable. Please try again shortly.',
+        });
+        return;
+      }
+
+      const data = (await apiRes.json()) as any;
+      const rawReply = String(data?.choices?.[0]?.message?.content || '').trim();
+      const reply = rawReply.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (!reply) {
+        res.status(502).json({ error: 'Received an empty response from the assistant.' });
+        return;
+      }
+
+      res.json({
+        reply,
+        actions: defaultActions,
+        navigateTo,
+        mode: 'groq',
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        res.status(504).json({ error: 'Assistant request timed out. Please try again.' });
+        return;
+      }
+      console.error('Chat proxy error:', err?.message || err);
+      res.status(502).json({ error: 'Unable to reach assistant service right now.' });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  });
+
   // ==========================================================================
   // VITE / STATIC SERVING
   // ==========================================================================
+  // Long-term immutable cache headers for timestamped local images and brand assets
+  app.use((req, res, next) => {
+    if (
+      req.method === 'GET' &&
+      (req.path.startsWith('/src/assets/images/') || req.path.startsWith('/assets/'))
+    ) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+    next();
+  });
+
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        maxAge: '30d',
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (/\.(jpg|jpeg|png|webp|svg|woff2?)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   } else {

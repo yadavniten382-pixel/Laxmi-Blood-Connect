@@ -9,19 +9,17 @@ import {
   ChevronLeft,
   ChevronRight,
   Droplet,
-  FileText,
   HandHeart,
   Images,
   MapPin,
   MessageCircle,
-  MessageSquareHeart,
   Phone,
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { useLanguage } from '@/src/context/LanguageContext';
-import { lbcApi } from '@/src/services/api';
+import { getCachedHomepageSnapshot, lbcApi } from '@/src/services/api';
 import { getTelHref, getWhatsAppUrl, isSafeHttpUrl, isSafeImageUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
 import type {
   BloodRequestSummary,
@@ -68,14 +66,20 @@ const DEFAULT_HERO_SLIDES: Array<{ id: string; image_url: string; alt_text: stri
 
 export function HomePage() {
   const { lang, t } = useLanguage();
-  const [data, setData] = useState<HomepagePayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<HomepagePayload | null>(() => getCachedHomepageSnapshot());
+  const [loading, setLoading] = useState(() => !getCachedHomepageSnapshot());
   const [slideIndex, setSlideIndex] = useState(0);
+  const [preloadAllSlides, setPreloadAllSlides] = useState(false);
 
   const activeSlides = (() => {
     const custom = (data?.hero_slides || []).filter((s) => s.is_active !== false && isSafeImageUrl(s.image_url));
     return custom.length > 0 ? custom : DEFAULT_HERO_SLIDES;
   })();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setPreloadAllSlides(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (slideIndex >= activeSlides.length) setSlideIndex(0);
@@ -108,76 +112,100 @@ export function HomePage() {
   const basePartners = partners.length > 0 && partners.length < 6 ? [...partners, ...partners, ...partners] : partners;
   const marqueePartners = [...basePartners, ...basePartners];
 
+  const customPortalImages = data?.site_settings?.portal_card_images || {};
+  const resolvePortalImage = (route: string, fallback: string) => {
+    const custom = customPortalImages[route];
+    return typeof custom === 'string' && isSafeImageUrl(custom) ? custom.trim() : fallback;
+  };
+
   const portalSections = [
     {
       to: '/donors',
       title: t('hub.donors.title'),
       description: t('hub.donors.desc'),
       icon: Droplet,
-      accent: 'bg-red-50 text-[#D62828] group-hover:bg-[#D62828] group-hover:text-white',
+      imageUrl: resolvePortalImage('/donors', '/src/assets/images/portal_blood_donors_1797769397643.jpg'),
+      imageAlt: 'Compassionate volunteer blood donor assisted by a nurse',
+      imageClass: 'object-center',
+      cardBg: 'bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D]',
+      wide: true,
     },
     {
       to: '/donor-register',
       title: t('hub.register.title'),
       description: t('hub.register.desc'),
       icon: UserPlus,
-      accent: 'bg-rose-50 text-[#A4161A] group-hover:bg-[#A4161A] group-hover:text-white',
+      imageUrl: resolvePortalImage('/donor-register', '/src/assets/images/donor_community_avatar_1797585674080.jpg'),
+      imageAlt: 'Smiling community volunteer ready to register as a blood donor',
+      imageClass: 'object-top',
+      cardBg: 'bg-gradient-to-br from-[#E11D48] via-[#BE123C] to-[#881337]',
+      wide: false,
     },
     {
       to: '/hospitals',
       title: t('hub.hospitals.title'),
       description: t('hub.hospitals.desc'),
       icon: Building2,
-      accent: 'bg-sky-50 text-[#026AA7] group-hover:bg-[#026AA7] group-hover:text-white',
+      imageUrl: resolvePortalImage('/hospitals', '/src/assets/images/hospital_blood_center_1797585672584.jpg'),
+      imageAlt: 'Modern hospital blood bank storage and cross-matching laboratory',
+      imageClass: 'object-center',
+      cardBg: 'bg-gradient-to-br from-[#0284C7] via-[#0369A1] to-[#0C4A6E]',
+      wide: false,
     },
     {
       to: '/ambulances',
       title: t('hub.ambulances.title'),
       description: t('hub.ambulances.desc'),
       icon: Ambulance,
-      accent: 'bg-amber-50 text-amber-700 group-hover:bg-amber-600 group-hover:text-white',
+      imageUrl: resolvePortalImage('/ambulances', '/src/assets/images/portal_ambulance_nepal_1797769399385.jpg'),
+      imageAlt: 'Emergency ambulance parked outside hospital entrance ready for dispatch',
+      imageClass: 'object-[55%_76%]',
+      cardBg: 'bg-gradient-to-br from-[#EA580C] via-[#C2410C] to-[#9A3412]',
+      wide: false,
     },
     {
       to: '/campaigns',
       title: t('hub.campaigns.title'),
       description: t('hub.campaigns.desc'),
       icon: Calendar,
-      accent: 'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white',
+      imageUrl: resolvePortalImage('/campaigns', '/src/assets/images/campaign_community_drive_1797585672551.jpg'),
+      imageAlt: 'Community blood donation camp mobilization drive',
+      imageClass: 'object-center',
+      cardBg: 'bg-gradient-to-br from-[#059669] via-[#047857] to-[#065F46]',
+      wide: false,
     },
     {
       to: '/gallery',
       title: t('hub.gallery.title'),
       description: t('hub.gallery.desc'),
       icon: Images,
-      accent: 'bg-purple-50 text-purple-700 group-hover:bg-purple-600 group-hover:text-white',
+      imageUrl: resolvePortalImage('/gallery', '/src/assets/images/portal_gallery_community_1797769400368.jpg'),
+      imageAlt: 'Smiling Nepali volunteers sharing photos from a blood donation camp',
+      imageClass: 'object-top',
+      cardBg: 'bg-gradient-to-br from-[#7C3AED] via-[#6D28D9] to-[#4C1D95]',
+      wide: false,
     },
     {
       to: '/fundraising',
       title: t('hub.fundraising.title'),
       description: t('hub.fundraising.desc'),
       icon: HandHeart,
-      accent: 'bg-red-50 text-[#B71C1C] group-hover:bg-[#B71C1C] group-hover:text-white',
+      imageUrl: resolvePortalImage('/fundraising', '/src/assets/images/portal_fundraising_care_1797769400587.jpg'),
+      imageAlt: 'Community hands supporting humanitarian fundraising beside fresh marigolds',
+      imageClass: 'object-center',
+      cardBg: 'bg-gradient-to-br from-[#DB2777] via-[#BE185D] to-[#831843]',
+      wide: false,
     },
     {
       to: '/blogs',
       title: t('hub.blogs.title'),
       description: t('hub.blogs.desc'),
       icon: BookOpen,
-      accent: 'bg-indigo-50 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white',
-    },
-    {
-      to: '/terms',
-      title: t('hub.terms.title'),
-      description: t('hub.terms.desc'),
-      icon: FileText,
-      accent: 'bg-slate-100 text-slate-700 group-hover:bg-slate-800 group-hover:text-white',
-    },
-    {
-      to: '/feedback',
-      title: t('hub.feedback.title'),
-      description: t('hub.feedback.desc'),
-      icon: MessageSquareHeart,
-      accent: 'bg-teal-50 text-teal-700 group-hover:bg-teal-600 group-hover:text-white',
+      imageUrl: resolvePortalImage('/blogs', '/src/assets/images/blog_blood_science_1797585674387.jpg'),
+      imageAlt: 'Clinical blood science and diagnostic laboratory research',
+      imageClass: 'object-center',
+      cardBg: 'bg-gradient-to-br from-[#4F46E5] via-[#4338CA] to-[#312E81]',
+      wide: false,
     },
   ];
 
@@ -193,18 +221,24 @@ export function HomePage() {
         aria-label="Laxmi Blood Connect photo slideshow"
         className="group relative w-full h-[calc(100vh-8rem)] min-h-[400px] max-h-[720px] overflow-hidden bg-neutral-900"
       >
-        {activeSlides.map((slide, idx) => (
-          <img
-            key={slide.id}
-            src={slide.image_url}
-            alt={slide.alt_text || 'Laxmi Blood Connect slideshow photo'}
-            loading={idx === 0 ? 'eager' : 'lazy'}
-            referrerPolicy="no-referrer"
-            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${
-              idx === slideIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'
-            }`}
-          />
-        ))}
+        {activeSlides.map((slide, idx) => {
+          const shouldLoad = idx === 0 || idx === slideIndex || preloadAllSlides;
+          if (!shouldLoad) return null;
+          return (
+            <img
+              key={slide.id}
+              src={slide.image_url}
+              alt={slide.alt_text || 'Laxmi Blood Connect slideshow photo'}
+              loading={idx === 0 ? 'eager' : 'lazy'}
+              decoding="async"
+              fetchPriority={idx === 0 ? 'high' : 'low'}
+              referrerPolicy="no-referrer"
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
+                idx === slideIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
+            />
+          );
+        })}
         {activeSlides.length > 1 && (
           <>
             <button
@@ -342,25 +376,50 @@ export function HomePage() {
               <Link
                 key={sec.to}
                 to={sec.to}
-                className="group rounded-2xl border border-gray-200 bg-white p-7 sm:p-8 flex flex-col justify-between gap-6 shadow-xs hover:shadow-md hover:border-[#D62828]/50 hover:-translate-y-0.5 transition-all"
+                className={`group overflow-hidden rounded-2xl ${sec.cardBg} text-white shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-200 flex ${
+                  sec.wide
+                    ? 'lg:col-span-2 flex-col lg:flex-row lg:min-h-[300px]'
+                    : 'flex-col'
+                }`}
               >
-                <div className="space-y-5">
-                  <div className={`inline-flex h-14 w-14 items-center justify-center rounded-2xl transition-colors ${sec.accent}`}>
-                    <Icon className="h-7 w-7" />
+                <div
+                  className={`relative overflow-hidden bg-black/20 shrink-0 ${
+                    sec.wide
+                      ? 'aspect-[4/3] w-full lg:aspect-auto lg:w-[52%]'
+                      : 'aspect-[4/3] w-full'
+                  }`}
+                >
+                  <div className="absolute inset-0 flex items-center justify-center text-white/40">
+                    <Icon className="h-14 w-14" aria-hidden="true" />
                   </div>
+                  <img
+                    src={sec.imageUrl}
+                    alt={sec.imageAlt}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                    className={`relative z-10 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${sec.imageClass}`}
+                  />
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between gap-6 p-6 sm:p-7">
                   <div className="space-y-2.5">
-                    <h3 className="font-display text-xl sm:text-[22px] font-bold text-[#1F242D] group-hover:text-[#D62828] transition-colors">
+                    <h3 className="font-display text-xl sm:text-[23px] font-bold tracking-tight text-white leading-snug">
                       {sec.title}
                     </h3>
-                    <p className="text-base text-gray-600 leading-relaxed">
+                    <p className="text-[15px] sm:text-base text-white/90 leading-relaxed">
                       {sec.description}
                     </p>
                   </div>
+
+                  <span className="inline-flex items-center gap-2 self-start rounded-xl bg-white/15 px-4 py-2.5 text-sm sm:text-base font-bold text-white border border-white/30 group-hover:bg-white group-hover:text-[#1F242D] transition-colors whitespace-nowrap">
+                    {t('common.openSection')}
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                  </span>
                 </div>
-                <span className="inline-flex items-center gap-2 text-base font-bold text-[#D62828]">
-                  {t('common.openSection')}
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-                </span>
               </Link>
             );
           })}
@@ -424,6 +483,7 @@ export function HomePage() {
                             src={partner.logo_url}
                             alt={partner.name}
                             loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="h-full w-full rounded-full object-cover"
                           />

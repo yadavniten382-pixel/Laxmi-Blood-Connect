@@ -35,6 +35,7 @@ export function DonorDirectoryPage() {
   const [slipPhotoUrl, setSlipPhotoUrl] = useState('');
   const [slipFileName, setSlipFileName] = useState('');
   const [uploadingSlip, setUploadingSlip] = useState(false);
+  const [requestTab, setRequestTab] = useState<'all' | 'pending' | 'fulfilled'>('all');
 
   const [filters, setFilters] = useState({
     blood_group: '',
@@ -144,11 +145,12 @@ export function DonorDirectoryPage() {
         requisition_photo_url: slipPhotoUrl || undefined,
         target_donor_id: selectedDonor?.id || undefined,
       });
-      toast.success('Blood request submitted for coordinator verification.');
+      toast.success('Blood request submitted! It is now shown under Pending Requests.');
+      setRequestTab('pending');
       reset();
       clearSlipUpload();
       setRequestModalOpen(false);
-      loadData();
+      await loadData();
     } catch (err: any) {
       toast.error(err.message || 'Failed to submit blood request');
     }
@@ -427,34 +429,71 @@ export function DonorDirectoryPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-xl border border-gray-200 bg-white p-5">
+          <button
+            type="button"
+            onClick={() => setRequestTab('pending')}
+            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
+              requestTab === 'pending'
+                ? 'border-[#D62828] bg-red-50/50 ring-2 ring-[#D62828]/20'
+                : 'border-gray-200 bg-white hover:border-[#D62828]/50'
+            }`}
+          >
             <p className="text-sm font-medium text-gray-600">Pending Requests</p>
             <p className="font-mono-num text-3xl font-extrabold text-[#D62828] mt-1">
               {requestSummary.open_pending}
             </p>
             <p className="text-xs text-gray-500 mt-0.5">Waiting for blood fulfillment</p>
-          </div>
-          <div className="rounded-xl border border-gray-200 bg-white p-5">
+          </button>
+          <button
+            type="button"
+            onClick={() => setRequestTab('fulfilled')}
+            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
+              requestTab === 'fulfilled'
+                ? 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-600/20'
+                : 'border-gray-200 bg-white hover:border-emerald-600/50'
+            }`}
+          >
             <p className="text-sm font-medium text-gray-600">Fulfilled Requests</p>
             <p className="font-mono-num text-3xl font-extrabold text-emerald-700 mt-1">
               {requestSummary.fulfilled}
             </p>
             <p className="text-xs text-gray-500 mt-0.5">Requests solved till now</p>
-          </div>
-          <div className="rounded-xl border border-gray-200 bg-white p-5">
+          </button>
+          <button
+            type="button"
+            onClick={() => setRequestTab('all')}
+            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
+              requestTab === 'all'
+                ? 'border-[#252525] bg-gray-50 ring-2 ring-gray-900/10'
+                : 'border-gray-200 bg-white hover:border-gray-400'
+            }`}
+          >
             <p className="text-sm font-medium text-gray-600">Total Requests Handled</p>
             <p className="font-mono-num text-3xl font-extrabold text-[#252525] mt-1">
               {requestSummary.total_handled}
             </p>
-            <p className="text-xs text-gray-500 mt-0.5">Total pending &amp; fulfilled</p>
-          </div>
+            <p className="text-xs text-gray-500 mt-0.5">All pending &amp; fulfilled</p>
+          </button>
         </div>
 
-        {requests.length === 0 ? (
-          <p className="text-sm text-gray-500">No active verified requests at this moment.</p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {requests.map((req) => (
+        {(() => {
+          const visibleRequests =
+            requestTab === 'pending'
+              ? requests.filter((r) => r.status === 'pending' || r.status === 'verified')
+              : requestTab === 'fulfilled'
+                ? requests.filter((r) => r.status === 'fulfilled')
+                : requests;
+          return visibleRequests.length === 0 ? (
+            <p className="text-sm text-gray-500">
+              {requestTab === 'pending'
+                ? 'No pending blood requests at this moment.'
+                : requestTab === 'fulfilled'
+                  ? 'No fulfilled blood requests yet.'
+                  : 'No blood requests submitted yet.'}
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {visibleRequests.map((req) => (
               <Card key={req.id}>
                 <CardContent className="pt-5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -485,7 +524,8 @@ export function DonorDirectoryPage() {
               </Card>
             ))}
           </div>
-        )}
+          );
+        })()}
       </section>
 
       {/* Blood Request Modal (Open to Everyone — No Account Required) */}

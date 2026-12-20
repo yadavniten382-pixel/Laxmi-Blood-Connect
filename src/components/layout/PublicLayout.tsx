@@ -20,6 +20,7 @@ import {
 import { Button } from '@/src/components/ui/button';
 import { useAuth } from '@/src/context/AuthContext';
 import { useLanguage } from '@/src/context/LanguageContext';
+import { LbcChatbot } from '@/src/components/common/LbcChatbot';
 import { lbcApi } from '@/src/services/api';
 import { getTelHref, getWhatsAppUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
 import type { SiteSettings } from '@/src/types/lbc';
@@ -457,6 +458,7 @@ export function PublicLayout() {
           </div>
         </div>
       </footer>
+      <LbcChatbot />
     </div>
   );
 }

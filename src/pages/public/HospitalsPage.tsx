@@ -1,19 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Clock, Globe, MapPin, Navigation, Phone, Search, MessageCircle, X } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { Input } from '@/src/components/ui/input';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
+import { useLocations } from '@/src/hooks/useLocations';
 import { lbcApi } from '@/src/services/api';
 import { getGoogleMapsDirectionUrl, getTelHref, getWhatsAppUrl, isSafeHttpUrl } from '@/src/lib/utils';
 import type { MedicalFacility } from '@/src/types/lbc';
 
 export function HospitalsPage() {
+  const { provinces, districts, municipalities } = useLocations();
   const [facilities, setFacilities] = useState<MedicalFacility[]>([]);
   const [loading, setLoading] = useState(true);
-  const [kind, setKind] = useState<'' | 'hospital' | 'blood_bank'>('');
+  const [kind, setKind] = useState<'' | 'hospital' | 'blood_bank' | 'red_cross'>('');
   const [q, setQ] = useState('');
   const [loc, setLoc] = useState({ provinceId: '', districtId: '', municipalityId: '' });
+
+  const selectedLocationMeta = useMemo(() => {
+    const prov = provinces.find((p) => p.id === loc.provinceId);
+    const dist = districts.find((d) => d.id === loc.districtId);
+    const mun = municipalities.find((m) => m.id === loc.municipalityId);
+    return {
+      province_code: prov?.code || '',
+      province_name: prov?.name || '',
+      district_name: dist?.name || '',
+      municipality_name: mun?.name || '',
+    };
+  }, [provinces, districts, municipalities, loc.provinceId, loc.districtId, loc.municipalityId]);
 
   const load = async (searchQuery = q) => {
     setLoading(true);
@@ -23,6 +37,10 @@ export function HospitalsPage() {
         province_id: loc.provinceId,
         district_id: loc.districtId,
         municipality_id: loc.municipalityId,
+        province_code: selectedLocationMeta.province_code,
+        province_name: selectedLocationMeta.province_name,
+        district_name: selectedLocationMeta.district_name,
+        municipality_name: selectedLocationMeta.municipality_name,
         q: searchQuery.trim(),
       });
       setFacilities(res.facilities);
@@ -37,31 +55,32 @@ export function HospitalsPage() {
     }, 180);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, loc.provinceId, loc.districtId, loc.municipalityId, q]);
+  }, [kind, loc.provinceId, loc.districtId, loc.municipalityId, selectedLocationMeta.province_code, selectedLocationMeta.district_name, selectedLocationMeta.municipality_name, q]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl font-bold text-[#252525]">
-            Hospitals &amp; Blood Banks Directory
+            Hospitals, Blood Banks &amp; Red Cross Directory
           </h1>
           <p className="text-base text-gray-600 mt-1">
-            Search by hospital name or location for one-tap Google Maps directions, direct call, and WhatsApp contact.
+            Verified public hospitals, blood transfusion centers, and Nepal Red Cross Society chapters across all 7 provinces with direct Google Maps links.
           </p>
         </div>
 
         {/* Interactive Segmented Filter Tabs */}
-        <div className="flex items-center gap-1 p-1 bg-gray-200/70 rounded-lg self-start">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-gray-200/70 rounded-lg self-start">
           {[
             { id: '', label: 'All Facilities' },
             { id: 'hospital', label: 'Hospitals' },
             { id: 'blood_bank', label: 'Blood Banks' },
+            { id: 'red_cross', label: 'Red Cross' },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setKind(tab.id as any)}
+              onClick={() => setKind(tab.id as '' | 'hospital' | 'blood_bank' | 'red_cross')}
               className={`px-3.5 py-2 text-sm font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                 kind === tab.id ? 'bg-white text-[#252525] shadow-sm' : 'text-gray-600 hover:text-[#252525]'
               }`}
@@ -108,6 +127,19 @@ export function HospitalsPage() {
         </CardContent>
       </Card>
 
+      {!loading && facilities.length > 0 && (
+        <p className="text-sm font-medium text-gray-600">
+          Showing <strong className="font-mono-num text-[#252525]">{facilities.length}</strong> verified{' '}
+          {kind === 'hospital'
+            ? 'hospitals'
+            : kind === 'blood_bank'
+            ? 'blood banks & Red Cross centers'
+            : kind === 'red_cross'
+            ? 'Nepal Red Cross Society centers'
+            : 'facilities across Nepal'}
+        </p>
+      )}
+
       {/* Facility Cards */}
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -118,7 +150,7 @@ export function HospitalsPage() {
       ) : facilities.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-base text-gray-600">
-            No hospitals or blood banks match the selected location filters.
+            No hospitals, blood banks, or Red Cross centers match the selected location filters.
           </CardContent>
         </Card>
       ) : (
@@ -137,7 +169,12 @@ export function HospitalsPage() {
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-wide text-[#D62828]">
-                        {fac.kind === 'blood_bank' ? 'Blood Bank' : 'Hospital'} · {fac.facility_type}
+                        {/red\s*cross|\bnrcs\b/i.test(`${fac.name} ${fac.facility_type}`)
+                          ? 'Red Cross'
+                          : fac.kind === 'blood_bank'
+                          ? 'Blood Bank'
+                          : 'Hospital'}{' '}
+                        · {fac.facility_type}
                       </p>
                       <h2 className="font-display text-xl font-bold text-[#252525] mt-1">{fac.name}</h2>
                     </div>

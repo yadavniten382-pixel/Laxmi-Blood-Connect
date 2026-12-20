@@ -438,6 +438,7 @@ export interface SiteSettings {
     hours: string;
   };
   terms_conditions?: TermsSettings;
+  portal_card_images?: Record<string, string>;
 }
 
 export interface AdminActivityLog {

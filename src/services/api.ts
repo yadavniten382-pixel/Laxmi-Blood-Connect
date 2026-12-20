@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
+import { ALL_VERIFIED_NEPAL_FACILITIES } from '@/src/constants/verifiedNepalFacilities';
 import type {
   AdminActivityLog,
   AdminOverviewStats,
@@ -43,37 +44,92 @@ export function getMemoryAuthToken(): string | null {
 
 const responseCache = new Map<string, { data: unknown; expiresAt: number }>();
 const inflightRequests = new Map<string, Promise<unknown>>();
+const SNAPSHOT_PREFIX = 'lbc_snap_v1_';
+
+function readSnapshot<T>(persistKey: string, maxAgeMs: number): T | null {
+  try {
+    const raw = window.localStorage.getItem(SNAPSHOT_PREFIX + persistKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { data: T; savedAt: number };
+    if (!parsed || typeof parsed.savedAt !== 'number') return null;
+    if (Date.now() - parsed.savedAt > maxAgeMs) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeSnapshot<T>(persistKey: string, data: T): void {
+  try {
+    window.localStorage.setItem(
+      SNAPSHOT_PREFIX + persistKey,
+      JSON.stringify({ data, savedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+export function getCachedHomepageSnapshot(): any | null {
+  const mem = responseCache.get('homepage:v1');
+  if (mem?.data) return mem.data;
+  return readSnapshot('homepage', 15 * 60 * 1000);
+}
 
 export function invalidatePublicCache(prefix?: string) {
   if (!prefix) {
     responseCache.clear();
+    try {
+      for (const k of Object.keys(window.localStorage)) {
+        if (k.startsWith(SNAPSHOT_PREFIX)) window.localStorage.removeItem(k);
+      }
+    } catch {
+      // ignore
+    }
     return;
   }
   for (const key of responseCache.keys()) {
     if (key.startsWith(prefix)) responseCache.delete(key);
   }
+  if (prefix.includes('homepage')) {
+    try {
+      window.localStorage.removeItem(SNAPSHOT_PREFIX + 'homepage');
+    } catch {
+      // ignore
+    }
+  }
 }
 
-async function cachedApiFetch<T>(path: string, ttlMs: number): Promise<T> {
+async function cachedQuery<T>(
+  key: string,
+  fetcher: () => Promise<T>,
+  ttlMs: number,
+  persistKey?: string
+): Promise<T> {
   const now = Date.now();
-  const cached = responseCache.get(path);
+  const cached = responseCache.get(key);
   if (cached && cached.expiresAt > now) {
     return cached.data as T;
   }
-  const existing = inflightRequests.get(path);
+  const existing = inflightRequests.get(key);
   if (existing) {
     return existing as Promise<T>;
   }
-  const promise = apiFetch<T>(path)
+  const promise = fetcher()
     .then((data) => {
-      responseCache.set(path, { data, expiresAt: Date.now() + ttlMs });
+      responseCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+      if (persistKey) writeSnapshot(persistKey, data);
       return data;
     })
     .finally(() => {
-      inflightRequests.delete(path);
+      inflightRequests.delete(key);
     });
-  inflightRequests.set(path, promise);
+  inflightRequests.set(key, promise);
   return promise;
+}
+
+async function cachedApiFetch<T>(path: string, ttlMs: number, persistKey?: string): Promise<T> {
+  return cachedQuery(path, () => apiFetch<T>(path), ttlMs, persistKey);
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -139,20 +195,28 @@ export const lbcApi = {
     wards: Ward[];
   }> {
     if (isSupabaseConfigured && supabase) {
-      const [p, d, m, w] = await Promise.all([
-        supabase.from('locations_provinces').select('*').eq('is_active', true).order('name'),
-        supabase.from('locations_districts').select('*').eq('is_active', true).order('name'),
-        supabase.from('locations_municipalities').select('*').eq('is_active', true).order('name'),
-        supabase.from('locations_wards').select('*').eq('is_active', true).order('ward_number'),
-      ]);
-      return {
-        provinces: (p.data || []) as Province[],
-        districts: (d.data || []) as District[],
-        municipalities: (m.data || []) as Municipality[],
-        wards: (w.data || []) as Ward[],
-      };
+      const client = supabase;
+      return cachedQuery(
+        'locations:v1',
+        async () => {
+          const [p, d, m, w] = await Promise.all([
+            client.from('locations_provinces').select('*').eq('is_active', true).order('name'),
+            client.from('locations_districts').select('*').eq('is_active', true).order('name'),
+            client.from('locations_municipalities').select('*').eq('is_active', true).order('name'),
+            client.from('locations_wards').select('*').eq('is_active', true).order('ward_number'),
+          ]);
+          return {
+            provinces: (p.data || []) as Province[],
+            districts: (d.data || []) as District[],
+            municipalities: (m.data || []) as Municipality[],
+            wards: (w.data || []) as Ward[],
+          };
+        },
+        10 * 60 * 1000,
+        'locations'
+      );
     }
-    return cachedApiFetch('/api/locations', 5 * 60 * 1000);
+    return cachedApiFetch('/api/locations', 10 * 60 * 1000, 'locations');
   },
 
   // Homepage
@@ -182,48 +246,114 @@ export const lbcApi = {
     gallery_preview?: GalleryPhoto[];
   }> {
     if (isSupabaseConfigured && supabase) {
-      const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, slidesRes, galleryRes] = await Promise.all([
-        supabase.from('site_settings').select('*'),
-        supabase.from('public_donors_view').select('*').eq('is_featured', true).limit(6),
-        supabase.from('partner_organizations').select('*').eq('is_published', true).order('display_order'),
-        supabase.from('campaigns').select('*').eq('is_published', true).order('event_date', { ascending: false }).limit(6),
-        supabase.from('blogs').select('*, blog_categories(name)').eq('status', 'approved').order('published_at', { ascending: false }).limit(3),
-        supabase.from('public_beneficiaries_view').select('*').limit(4),
-        supabase.from('team_members').select('*').eq('is_active', true).order('display_order'),
-        supabase.from('organization_payment_settings').select('*').eq('is_active', true).limit(1).maybeSingle(),
-        supabase.from('donations').select('id,donor_name,amount,payment_date,message').eq('status', 'verified').limit(4),
-        supabase.from('hero_slides').select('*').eq('is_active', true).order('display_order', { ascending: true }),
-        supabase.from('gallery_photos').select('*').eq('is_published', true).order('display_order', { ascending: true }).limit(6),
-      ]);
-      const settingsObj: Record<string, any> = {};
-      for (const row of settingsRes.data || []) settingsObj[row.key] = row.value;
-      const camps = (campsRes.data || []) as Campaign[];
-      return {
-        site_settings: settingsObj as SiteSettings,
-        visitors_count: 0,
-        stats: {
-          verified_donors: (donorsRes.data || []).length,
-          blood_requests_pending: 0,
-          blood_requests_fulfilled: 0,
-          blood_requests_total: 0,
-          blood_units_collected: camps.reduce((s, c) => s + (c.units_verified ? Number(c.blood_units_collected || 0) : 0), 0),
-          active_campaigns: camps.filter((c) => c.status !== 'completed').length,
-          completed_campaigns: camps.filter((c) => c.status === 'completed').length,
-          verified_donations_npr: (donRes.data || []).reduce((s, d: any) => s + Number(d.amount || 0), 0),
+      const client = supabase;
+      return cachedQuery(
+        'homepage:v1',
+        async () => {
+          const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, slidesRes, galleryRes, countsRes] = await Promise.all([
+            client.from('site_settings').select('*'),
+            client.from('public_donors_view').select('*').eq('is_featured', true).limit(6),
+            client.from('partner_organizations').select('*').eq('is_published', true).order('display_order'),
+            client.from('campaigns').select('*').eq('is_published', true).order('event_date', { ascending: false }).limit(6),
+            client.from('blogs').select('*, blog_categories(name)').eq('status', 'approved').order('published_at', { ascending: false }).limit(3),
+            client.from('public_beneficiaries_view').select('*').limit(4),
+            client.from('team_members').select('*').eq('is_active', true).order('display_order'),
+            client.from('organization_payment_settings').select('*').eq('is_active', true).limit(1).maybeSingle(),
+            client.from('donations').select('id,donor_name,amount,payment_date,message').eq('status', 'verified').limit(4),
+            client.from('hero_slides').select('*').eq('is_active', true).order('display_order', { ascending: true }),
+            client.from('gallery_photos').select('*').eq('is_published', true).order('display_order', { ascending: true }).limit(6),
+            client.rpc('get_public_portal_counts'),
+          ]);
+          const settingsObj: Record<string, any> = {};
+          for (const row of settingsRes.data || []) settingsObj[row.key] = row.value;
+          const camps = (campsRes.data || []) as Campaign[];
+
+          let requestSummary: BloodRequestSummary = {
+            pending: 0,
+            verified: 0,
+            open_pending: 0,
+            fulfilled: 0,
+            cancelled: 0,
+            total_handled: 0,
+          };
+          let totalVerifiedDonors = (donorsRes.data || []).length;
+
+          if (!countsRes.error && countsRes.data && typeof countsRes.data === 'object') {
+            const c = countsRes.data as Record<string, any>;
+            const pending = Number(c.pending || 0);
+            const verified = Number(c.verified || 0);
+            const openPending = Number(c.open_pending ?? pending + verified);
+            const fulfilled = Number(c.fulfilled || 0);
+            const cancelled = Number(c.cancelled || 0);
+            requestSummary = {
+              pending,
+              verified,
+              open_pending: openPending,
+              fulfilled,
+              cancelled,
+              total_handled: Number(c.total_handled ?? openPending + fulfilled),
+            };
+            totalVerifiedDonors = Number(c.verified_donors ?? totalVerifiedDonors);
+          } else {
+            // Fallback before RPC is applied: count via safe public view first, then base table
+            const [donorCountRes, viewOpenRes, viewFulfilledRes] = await Promise.all([
+              client.from('public_donors_view').select('*', { count: 'exact', head: true }),
+              client.from('public_blood_requests_view').select('*', { count: 'exact', head: true }).in('status', ['pending', 'verified']),
+              client.from('public_blood_requests_view').select('*', { count: 'exact', head: true }).eq('status', 'fulfilled'),
+            ]);
+            if (typeof donorCountRes.count === 'number') totalVerifiedDonors = donorCountRes.count;
+
+            let openCount = Number(viewOpenRes.count || 0);
+            let fulfilledCount = Number(viewFulfilledRes.count || 0);
+            if (viewOpenRes.error || viewFulfilledRes.error) {
+              const [openReqRes, fulfilledReqRes] = await Promise.all([
+                client.from('blood_requests').select('*', { count: 'exact', head: true }).in('status', ['pending', 'verified']),
+                client.from('blood_requests').select('*', { count: 'exact', head: true }).eq('status', 'fulfilled'),
+              ]);
+              openCount = Number(openReqRes.count || 0);
+              fulfilledCount = Number(fulfilledReqRes.count || 0);
+            }
+            requestSummary = {
+              pending: openCount,
+              verified: 0,
+              open_pending: openCount,
+              fulfilled: fulfilledCount,
+              cancelled: 0,
+              total_handled: openCount + fulfilledCount,
+            };
+          }
+
+          return {
+            site_settings: settingsObj as SiteSettings,
+            visitors_count: 0,
+            blood_request_summary: requestSummary,
+            stats: {
+              verified_donors: totalVerifiedDonors,
+              blood_requests_pending: requestSummary.open_pending,
+              blood_requests_fulfilled: requestSummary.fulfilled,
+              blood_requests_total: requestSummary.total_handled,
+              blood_units_collected: camps.reduce((s, c) => s + (c.units_verified ? Number(c.blood_units_collected || 0) : 0), 0),
+              active_campaigns: camps.filter((c) => c.status !== 'completed').length,
+              completed_campaigns: camps.filter((c) => c.status === 'completed').length,
+              verified_donations_npr: (donRes.data || []).reduce((s, d: any) => s + Number(d.amount || 0), 0),
+            },
+            featured_donors: (donorsRes.data || []) as Donor[],
+            partners: (partnersRes.data || []) as PartnerOrganization[],
+            campaigns: camps,
+            blogs: (blogsRes.data || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })),
+            beneficiaries: (bensRes.data || []) as BeneficiaryApplication[],
+            team_members: (teamRes.data || []) as TeamMember[],
+            payment_settings: (payRes.data || {}) as OrganizationPaymentSettings,
+            verified_donations_recent: (donRes.data || []) as any[],
+            hero_slides: slidesRes.error ? [] : ((slidesRes.data || []) as HeroSlide[]),
+            gallery_preview: galleryRes.error ? [] : ((galleryRes.data || []) as GalleryPhoto[]),
+          };
         },
-        featured_donors: (donorsRes.data || []) as Donor[],
-        partners: (partnersRes.data || []) as PartnerOrganization[],
-        campaigns: camps,
-        blogs: (blogsRes.data || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })),
-        beneficiaries: (bensRes.data || []) as BeneficiaryApplication[],
-        team_members: (teamRes.data || []) as TeamMember[],
-        payment_settings: (payRes.data || {}) as OrganizationPaymentSettings,
-        verified_donations_recent: (donRes.data || []) as any[],
-        hero_slides: slidesRes.error ? [] : ((slidesRes.data || []) as HeroSlide[]),
-        gallery_preview: galleryRes.error ? [] : ((galleryRes.data || []) as GalleryPhoto[]),
-      };
+        20 * 1000,
+        'homepage'
+      );
     }
-    return cachedApiFetch('/api/public/homepage', 20 * 1000);
+    return cachedApiFetch('/api/public/homepage', 45 * 1000, 'homepage');
   },
 
   async trackVisit(): Promise<{ visitors_count: number }> {
@@ -235,19 +365,26 @@ export const lbcApi = {
 
   // Donors & Blood Requests
   async getDonors(params?: Record<string, string>): Promise<{ donors: Donor[] }> {
-    if (isSupabaseConfigured && supabase) {
-      let query = supabase.from('public_donors_view').select('*');
-      if (params?.blood_group) query = query.eq('blood_group', params.blood_group);
-      if (params?.province_id) query = query.eq('province_id', params.province_id);
-      if (params?.district_id) query = query.eq('district_id', params.district_id);
-      if (params?.municipality_id) query = query.eq('municipality_id', params.municipality_id);
-      if (params?.availability) query = query.eq('availability', params.availability);
-      const { data, error } = await query;
-      if (error) throw new Error(error.message);
-      return { donors: (data || []) as Donor[] };
-    }
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v))).toString() : '';
-    return cachedApiFetch(`/api/donors${qs}`, 20 * 1000);
+    if (isSupabaseConfigured && supabase) {
+      const client = supabase;
+      return cachedQuery(
+        `donors:${qs}`,
+        async () => {
+          let query = client.from('public_donors_view').select('*');
+          if (params?.blood_group) query = query.eq('blood_group', params.blood_group);
+          if (params?.province_id) query = query.eq('province_id', params.province_id);
+          if (params?.district_id) query = query.eq('district_id', params.district_id);
+          if (params?.municipality_id) query = query.eq('municipality_id', params.municipality_id);
+          if (params?.availability) query = query.eq('availability', params.availability);
+          const { data, error } = await query;
+          if (error) throw new Error(error.message);
+          return { donors: (data || []) as Donor[] };
+        },
+        30 * 1000
+      );
+    }
+    return cachedApiFetch(`/api/donors${qs}`, 30 * 1000);
   },
 
   async submitDonorApplication(payload: Partial<DonorApplication>): Promise<{ application: DonorApplication }> {
@@ -256,54 +393,106 @@ export const lbcApi = {
       const { data: userData } = await supabase.auth.getUser();
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const toUuid = (v?: string | null) => (v && uuidRe.test(String(v)) ? String(v) : null);
-      const { data, error } = await supabase
+      const insertPayload: Record<string, any> = {
+        ...payload,
+        province_id: toUuid(payload.province_id),
+        district_id: toUuid(payload.district_id),
+        municipality_id: toUuid(payload.municipality_id),
+        ward_id: toUuid(payload.ward_id),
+        temporary_province_id: toUuid(payload.temporary_province_id),
+        temporary_district_id: toUuid(payload.temporary_district_id),
+        temporary_municipality_id: toUuid(payload.temporary_municipality_id),
+        temporary_ward_id: toUuid(payload.temporary_ward_id),
+        date_of_birth: payload.date_of_birth || null,
+        last_donation_date: payload.last_donation_date || null,
+        user_id: userData.user?.id || null,
+        status: 'pending',
+      };
+      // Avoid .select().single(): Postgres checks the SELECT RLS policy on RETURNING rows,
+      // which blocks anonymous submissions because pending rows are private to admins/owners.
+      const { error } = await supabase
         .from('donor_applications')
-        .insert({
-          ...payload,
-          province_id: toUuid(payload.province_id),
-          district_id: toUuid(payload.district_id),
-          municipality_id: toUuid(payload.municipality_id),
-          ward_id: toUuid(payload.ward_id),
-          temporary_province_id: toUuid(payload.temporary_province_id),
-          temporary_district_id: toUuid(payload.temporary_district_id),
-          temporary_municipality_id: toUuid(payload.temporary_municipality_id),
-          temporary_ward_id: toUuid(payload.temporary_ward_id),
-          date_of_birth: payload.date_of_birth || null,
-          last_donation_date: payload.last_donation_date || null,
-          user_id: userData.user?.id || null,
-          status: 'pending',
-        })
-        .select()
-        .single();
+        .insert(insertPayload);
       if (error) throw new Error(error.message);
-      return { application: data as DonorApplication };
+      invalidatePublicCache();
+      return {
+        application: {
+          ...insertPayload,
+          id: '',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } as DonorApplication,
+      };
     }
     return apiFetch('/api/donor-applications', { method: 'POST', body: JSON.stringify(payload) });
   },
 
   async getPublicBloodRequests(): Promise<{ requests: BloodRequest[]; summary?: BloodRequestSummary }> {
     if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase
-        .from('blood_requests')
-        .select('id,user_id,target_donor_id,patient_name,required_blood_group,hospital_name,department,bed_number,location,province_id,district_id,required_date,contact_details,urgency,units_needed,additional_info,status,created_at')
-        .in('status', ['verified', 'fulfilled'])
-        .order('created_at', { ascending: false });
-      if (error) throw new Error(error.message);
-      const list = (data || []) as BloodRequest[];
-      const pending = list.filter((r) => r.status === 'pending').length;
-      const verified = list.filter((r) => r.status === 'verified').length;
-      const fulfilled = list.filter((r) => r.status === 'fulfilled').length;
-      return {
-        requests: list,
-        summary: {
-          pending,
-          verified,
-          open_pending: pending + verified,
-          fulfilled,
-          cancelled: 0,
-          total_handled: pending + verified + fulfilled,
+      const client = supabase;
+      return cachedQuery(
+        'blood_requests:public',
+        async () => {
+          const publicCols =
+            'id,target_donor_id,patient_name,required_blood_group,hospital_name,department,bed_number,location,province_id,district_id,required_date,contact_details,urgency,units_needed,additional_info,status,created_at';
+          const [viewRes, countsRes] = await Promise.all([
+            client
+              .from('public_blood_requests_view')
+              .select(publicCols)
+              .order('created_at', { ascending: false }),
+            client.rpc('get_public_portal_counts'),
+          ]);
+
+          let list: BloodRequest[] = [];
+          if (!viewRes.error) {
+            list = (viewRes.data || []) as BloodRequest[];
+          } else {
+            // Fallback before migration 014 is applied
+            const baseRes = await client
+              .from('blood_requests')
+              .select(publicCols)
+              .in('status', ['pending', 'verified', 'fulfilled'])
+              .order('created_at', { ascending: false });
+            if (baseRes.error) throw new Error(baseRes.error.message);
+            list = (baseRes.data || []) as BloodRequest[];
+          }
+
+          let summary: BloodRequestSummary;
+          if (!countsRes.error && countsRes.data && typeof countsRes.data === 'object') {
+            const c = countsRes.data as Record<string, any>;
+            const pending = Number(c.pending || 0);
+            const verified = Number(c.verified || 0);
+            const openPending = Number(c.open_pending ?? pending + verified);
+            const fulfilled = Number(c.fulfilled || 0);
+            summary = {
+              pending,
+              verified,
+              open_pending: openPending,
+              fulfilled,
+              cancelled: Number(c.cancelled || 0),
+              total_handled: Number(c.total_handled ?? openPending + fulfilled),
+            };
+          } else {
+            const pending = list.filter((r) => r.status === 'pending').length;
+            const verified = list.filter((r) => r.status === 'verified').length;
+            const fulfilled = list.filter((r) => r.status === 'fulfilled').length;
+            summary = {
+              pending,
+              verified,
+              open_pending: pending + verified,
+              fulfilled,
+              cancelled: 0,
+              total_handled: pending + verified + fulfilled,
+            };
+          }
+
+          return {
+            requests: list,
+            summary,
+          };
         },
-      };
+        15 * 1000
+      );
     }
     return cachedApiFetch('/api/blood-requests', 15 * 1000);
   },
@@ -323,14 +512,20 @@ export const lbcApi = {
         requisition_photo_url: payload.requisition_photo_url || null,
         status: 'pending',
       };
-      const { data, error } = await supabase
+      // Avoid .select().single(): Postgres evaluates the SELECT RLS policy on RETURNING rows,
+      // which rejects anonymous emergency blood requests because status='pending' is hidden from public SELECT.
+      const { error } = await supabase
         .from('blood_requests')
-        .insert(insertPayload)
-        .select('id,patient_name,required_blood_group,hospital_name,department,bed_number,location,required_date,contact_details,urgency,units_needed,status,created_at')
-        .single();
+        .insert(insertPayload);
       if (error) throw new Error(error.message);
       invalidatePublicCache();
-      return { request: data as BloodRequest };
+      return {
+        request: {
+          ...insertPayload,
+          id: '',
+          created_at: new Date().toISOString(),
+        } as BloodRequest,
+      };
     }
     const res = await apiFetch<{ request: BloodRequest }>('/api/blood-requests', { method: 'POST', body: JSON.stringify(payload) });
     invalidatePublicCache();
@@ -339,60 +534,142 @@ export const lbcApi = {
 
   // Facilities & Ambulances
   async getFacilities(params?: Record<string, string>): Promise<{ facilities: MedicalFacility[] }> {
-    if (isSupabaseConfigured && supabase) {
-      const [h, b] = await Promise.all([
-        supabase.from('hospitals').select('*').eq('is_published', true),
-        supabase.from('blood_banks').select('*').eq('is_published', true),
-      ]);
-      let combined = [
-        ...(h.data || []).map((x: any) => ({ ...x, kind: 'hospital' as const })),
-        ...(b.data || []).map((x: any) => ({ ...x, kind: 'blood_bank' as const })),
-      ] as MedicalFacility[];
+    const normalizeKey = (s?: string | null) =>
+      String(s || '')
+        .toLowerCase()
+        .replace(/\b(province|pradesh)\b/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+
+    const isRedCrossFacility = (f: MedicalFacility) =>
+      /red\s*cross|\bnrcs\b/i.test(`${f.name || ''} ${f.facility_type || ''}`);
+
+    const filterFacilities = (list: MedicalFacility[]): MedicalFacility[] => {
+      let out = list;
       if (params?.kind === 'hospital' || params?.kind === 'blood_bank') {
-        combined = combined.filter((f) => f.kind === params.kind);
+        out = out.filter((f) => f.kind === params.kind);
+      } else if (params?.kind === 'red_cross') {
+        out = out.filter(isRedCrossFacility);
       }
-      if (params?.province_id) {
-        combined = combined.filter((f) => f.province_id === params.province_id);
+
+      if (params?.province_id || params?.province_code || params?.province_name) {
+        const pId = params.province_id || '';
+        const pCode = String(params.province_code || '').toUpperCase();
+        const pName = normalizeKey(params.province_name);
+        out = out.filter((f) => {
+          const fCode = String((f as any).province_code || '').toUpperCase();
+          if (pId && f.province_id === pId) return true;
+          if (pCode && fCode && fCode === pCode) return true;
+          if (pName && f.province_name && normalizeKey(f.province_name) === pName) return true;
+          return false;
+        });
       }
-      if (params?.district_id) {
-        combined = combined.filter((f) => f.district_id === params.district_id);
+
+      if (params?.district_id || params?.district_name) {
+        const dId = params.district_id || '';
+        const dName = normalizeKey(params.district_name);
+        out = out.filter((f) => {
+          if (dId && f.district_id === dId) return true;
+          if (dName && f.district_name && normalizeKey(f.district_name) === dName) return true;
+          return false;
+        });
       }
-      if (params?.municipality_id) {
-        combined = combined.filter((f) => f.municipality_id === params.municipality_id);
+
+      if (params?.municipality_id || params?.municipality_name) {
+        const mId = params.municipality_id || '';
+        const mName = normalizeKey(params.municipality_name);
+        out = out.filter((f) => {
+          if (mId && f.municipality_id === mId) return true;
+          if (mName && f.municipality_name && normalizeKey(f.municipality_name) === mName) return true;
+          return false;
+        });
       }
+
       if (params?.q && params.q.trim()) {
         const needle = params.q.trim().toLowerCase();
-        combined = combined.filter((f) =>
-          String(f.name || '').toLowerCase().includes(needle) ||
-          String(f.full_address || '').toLowerCase().includes(needle) ||
-          String(f.facility_type || '').toLowerCase().includes(needle) ||
-          (Array.isArray(f.services) && f.services.some((s) => String(s).toLowerCase().includes(needle)))
+        out = out.filter(
+          (f) =>
+            String(f.name || '').toLowerCase().includes(needle) ||
+            String(f.full_address || '').toLowerCase().includes(needle) ||
+            String(f.facility_type || '').toLowerCase().includes(needle) ||
+            String(f.province_name || '').toLowerCase().includes(needle) ||
+            String(f.district_name || '').toLowerCase().includes(needle) ||
+            String(f.municipality_name || '').toLowerCase().includes(needle) ||
+            String(f.contact_number || '').toLowerCase().includes(needle) ||
+            (Array.isArray(f.services) && f.services.some((s) => String(s).toLowerCase().includes(needle)))
         );
       }
-      return { facilities: combined };
+      return out;
+    };
+
+    if (isSupabaseConfigured && supabase) {
+      const client = supabase;
+      const merged = await cachedQuery(
+        'facilities:remote_merged_v1',
+        async () => {
+          const [h, b] = await Promise.all([
+            client.from('hospitals').select('*').eq('is_published', true),
+            client.from('blood_banks').select('*').eq('is_published', true),
+          ]);
+          const remote = [
+            ...((h.data || []) as any[]).map((x) => ({ ...x, kind: 'hospital' as const })),
+            ...((b.data || []) as any[]).map((x) => ({ ...x, kind: 'blood_bank' as const })),
+          ] as MedicalFacility[];
+
+          // Merge remote Supabase records with verified Nepal dataset, deduplicating by normalized name (remote wins)
+          const byName = new Map<string, MedicalFacility>();
+          for (const item of remote) {
+            const key = normalizeKey(item.name);
+            if (key) byName.set(key, item);
+          }
+          for (const seed of ALL_VERIFIED_NEPAL_FACILITIES) {
+            const key = normalizeKey(seed.name);
+            if (key && !byName.has(key)) {
+              byName.set(key, seed);
+            }
+          }
+          return Array.from(byName.values());
+        },
+        2 * 60 * 1000
+      );
+      return { facilities: filterFacilities(merged) };
     }
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v))).toString() : '';
-    return cachedApiFetch(`/api/facilities${qs}`, 30 * 1000);
+    return cachedApiFetch(`/api/facilities${qs}`, 60 * 1000);
   },
 
   async getAmbulances(params?: Record<string, string>): Promise<{ ambulances: AmbulanceService[] }> {
     if (isSupabaseConfigured && supabase) {
-      const { data } = await supabase.from('ambulance_services').select('*').eq('is_published', true);
-      return { ambulances: (data || []) as AmbulanceService[] };
+      const client = supabase;
+      return cachedQuery(
+        'ambulances:public',
+        async () => {
+          const { data } = await client.from('ambulance_services').select('*').eq('is_published', true);
+          return { ambulances: (data || []) as AmbulanceService[] };
+        },
+        60 * 1000
+      );
     }
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v))).toString() : '';
-    return cachedApiFetch(`/api/ambulances${qs}`, 30 * 1000);
+    return cachedApiFetch(`/api/ambulances${qs}`, 60 * 1000);
   },
 
   // Campaigns
   async getCampaigns(status?: string): Promise<{ campaigns: Campaign[] }> {
     if (isSupabaseConfigured && supabase) {
-      let q = supabase.from('campaigns').select('*, campaign_gallery(*)').eq('is_published', true).order('event_date', { ascending: false });
-      if (status) q = q.eq('status', status);
-      const { data } = await q;
-      return { campaigns: (data || []).map((c: any) => ({ ...c, gallery: c.campaign_gallery || [] })) as Campaign[] };
+      const client = supabase;
+      return cachedQuery(
+        `campaigns:${status || 'all'}`,
+        async () => {
+          let q = client.from('campaigns').select('*, campaign_gallery(*)').eq('is_published', true).order('event_date', { ascending: false });
+          if (status) q = q.eq('status', status);
+          const { data } = await q;
+          return { campaigns: (data || []).map((c: any) => ({ ...c, gallery: c.campaign_gallery || [] })) as Campaign[] };
+        },
+        45 * 1000
+      );
     }
-    return cachedApiFetch(`/api/campaigns${status ? `?status=${status}` : ''}`, 25 * 1000);
+    return cachedApiFetch(`/api/campaigns${status ? `?status=${status}` : ''}`, 45 * 1000);
   },
 
   async getCampaignById(id: string): Promise<{ campaign: Campaign }> {
@@ -407,17 +684,24 @@ export const lbcApi = {
   // Blogs
   async getBlogs(params?: { category_id?: string; q?: string }): Promise<{ blogs: BlogPost[]; categories: BlogCategory[] }> {
     if (isSupabaseConfigured && supabase) {
-      const [bRes, cRes] = await Promise.all([
-        supabase.from('blogs').select('*, blog_categories(name)').eq('status', 'approved').order('published_at', { ascending: false }),
-        supabase.from('blog_categories').select('*').order('name'),
-      ]);
-      return {
-        blogs: (bRes.data || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })),
-        categories: (cRes.data || []) as BlogCategory[],
-      };
+      const client = supabase;
+      return cachedQuery(
+        'blogs:public',
+        async () => {
+          const [bRes, cRes] = await Promise.all([
+            client.from('blogs').select('*, blog_categories(name)').eq('status', 'approved').order('published_at', { ascending: false }),
+            client.from('blog_categories').select('*').order('name'),
+          ]);
+          return {
+            blogs: (bRes.data || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })),
+            categories: (cRes.data || []) as BlogCategory[],
+          };
+        },
+        45 * 1000
+      );
     }
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v)) as [string, string][]).toString() : '';
-    return cachedApiFetch(`/api/blogs${qs}`, 25 * 1000);
+    return cachedApiFetch(`/api/blogs${qs}`, 45 * 1000);
   },
 
   async getBlogBySlug(slug: string): Promise<{ blog: BlogPost; related: BlogPost[] }> {
@@ -513,27 +797,147 @@ export const lbcApi = {
   },
 
   async getAdminDonors(): Promise<{ applications: DonorApplication[]; donors: Donor[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const [appsRes, donorsRes] = await Promise.all([
+        supabase.from('donor_applications').select('*').order('created_at', { ascending: false }),
+        supabase.from('donors').select('*').order('created_at', { ascending: false }),
+      ]);
+      if (appsRes.error) throw new Error(appsRes.error.message);
+      if (donorsRes.error) throw new Error(donorsRes.error.message);
+      return {
+        applications: (appsRes.data || []) as DonorApplication[],
+        donors: (donorsRes.data || []) as Donor[],
+      };
+    }
     return apiFetch('/api/admin/donors');
   },
   async reviewDonorApplication(id: string, status: 'approved' | 'rejected' | 'pending', admin_notes?: string) {
-    return apiFetch(`/api/admin/donor-applications/${id}`, { method: 'PATCH', body: JSON.stringify({ status, admin_notes }) });
+    if (isSupabaseConfigured && supabase) {
+      const { data: appRow, error: updateErr } = await supabase
+        .from('donor_applications')
+        .update({ status, admin_notes: admin_notes || null, reviewed_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (updateErr) throw new Error(updateErr.message);
+
+      if (status === 'approved' && appRow) {
+        const donorPayload: Record<string, any> = {
+          application_id: appRow.id,
+          user_id: appRow.user_id || null,
+          full_name: appRow.full_name,
+          profile_image: appRow.profile_image || null,
+          age: appRow.age ?? null,
+          blood_group: appRow.blood_group,
+          phone: appRow.phone || null,
+          email: appRow.email || null,
+          province_id: appRow.province_id || null,
+          district_id: appRow.district_id || null,
+          municipality_id: appRow.municipality_id || null,
+          ward_id: appRow.ward_id || null,
+          address: appRow.address || '',
+          temporary_same_as_permanent: appRow.temporary_same_as_permanent ?? true,
+          temporary_province_id: appRow.temporary_province_id || null,
+          temporary_district_id: appRow.temporary_district_id || null,
+          temporary_municipality_id: appRow.temporary_municipality_id || null,
+          temporary_ward_id: appRow.temporary_ward_id || null,
+          temporary_address: appRow.temporary_address || null,
+          last_donation_date: appRow.last_donation_date || null,
+          availability: appRow.availability || 'available',
+          description: appRow.description || null,
+          public_display_consent: Boolean(appRow.public_display_consent),
+          show_phone_publicly: Boolean(appRow.show_phone_publicly),
+          show_email_publicly: Boolean(appRow.show_email_publicly),
+          is_verified: true,
+          is_featured: false,
+          total_donations: 1,
+        };
+        const { error: upsertErr } = await supabase
+          .from('donors')
+          .upsert(donorPayload, { onConflict: 'application_id' });
+        if (upsertErr) throw new Error(upsertErr.message);
+      }
+
+      invalidatePublicCache();
+      return { application: appRow as DonorApplication };
+    }
+    const res = await apiFetch(`/api/admin/donor-applications/${id}`, { method: 'PATCH', body: JSON.stringify({ status, admin_notes }) });
+    invalidatePublicCache();
+    return res;
   },
   async updateAdminDonor(id: string, body: Partial<Donor>) {
-    return apiFetch(`/api/admin/donors/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('donors').update(body).eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/donors/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    invalidatePublicCache();
+    return res;
   },
   async deleteAdminDonor(id: string) {
-    return apiFetch(`/api/admin/donors/${id}`, { method: 'DELETE' });
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('donors').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/donors/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
   },
 
   async getAdminBloodRequests(): Promise<{ requests: BloodRequest[]; summary?: BloodRequestSummary }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('blood_requests')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) throw new Error(error.message);
+      const requests = (data || []) as BloodRequest[];
+      const pending = requests.filter((r) => r.status === 'pending').length;
+      const verified = requests.filter((r) => r.status === 'verified').length;
+      const fulfilled = requests.filter((r) => r.status === 'fulfilled').length;
+      const cancelled = requests.filter((r) => r.status === 'cancelled').length;
+      const open_pending = pending + verified;
+      return {
+        requests,
+        summary: {
+          pending,
+          verified,
+          open_pending,
+          fulfilled,
+          cancelled,
+          total_handled: open_pending + fulfilled,
+        },
+      };
+    }
     return apiFetch('/api/admin/blood-requests');
   },
   async updateAdminBloodRequest(id: string, body: Partial<BloodRequest>) {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('blood_requests')
+        .update(body)
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { request: data as BloodRequest };
+    }
     const res = await apiFetch(`/api/admin/blood-requests/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
     invalidatePublicCache();
     return res;
   },
   async deleteAdminBloodRequest(id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('blood_requests').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
     const res = await apiFetch(`/api/admin/blood-requests/${id}`, { method: 'DELETE' });
     invalidatePublicCache();
     return res;
@@ -679,15 +1083,22 @@ export const lbcApi = {
   // Hero Slideshow (Image URL Only)
   async getHeroSlides(): Promise<{ slides: HeroSlide[] }> {
     if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase
-        .from('hero_slides')
-        .select('*')
-        .eq('is_active', true)
-        .order('display_order', { ascending: true });
-      if (error) return { slides: [] };
-      return { slides: (data || []) as HeroSlide[] };
+      const client = supabase;
+      return cachedQuery(
+        'hero_slides:public',
+        async () => {
+          const { data, error } = await client
+            .from('hero_slides')
+            .select('*')
+            .eq('is_active', true)
+            .order('display_order', { ascending: true });
+          if (error) return { slides: [] };
+          return { slides: (data || []) as HeroSlide[] };
+        },
+        60 * 1000
+      );
     }
-    return cachedApiFetch('/api/hero-slides', 20 * 1000);
+    return cachedApiFetch('/api/hero-slides', 60 * 1000);
   },
   async getAdminHeroSlides(): Promise<{ slides: HeroSlide[] }> {
     if (isSupabaseConfigured && supabase) {
@@ -750,18 +1161,25 @@ export const lbcApi = {
   // Photo Gallery Collection (Image URL Only)
   async getGalleryPhotos(category?: string): Promise<{ photos: GalleryPhoto[] }> {
     if (isSupabaseConfigured && supabase) {
-      let query = supabase
-        .from('gallery_photos')
-        .select('*')
-        .eq('is_published', true)
-        .order('display_order', { ascending: true });
-      if (category) query = query.eq('category', category);
-      const { data, error } = await query;
-      if (error) return { photos: [] };
-      return { photos: (data || []) as GalleryPhoto[] };
+      const client = supabase;
+      return cachedQuery(
+        `gallery:${category || 'all'}`,
+        async () => {
+          let query = client
+            .from('gallery_photos')
+            .select('*')
+            .eq('is_published', true)
+            .order('display_order', { ascending: true });
+          if (category) query = query.eq('category', category);
+          const { data, error } = await query;
+          if (error) return { photos: [] };
+          return { photos: (data || []) as GalleryPhoto[] };
+        },
+        60 * 1000
+      );
     }
     const qs = category ? `?category=${encodeURIComponent(category)}` : '';
-    return cachedApiFetch(`/api/gallery${qs}`, 20 * 1000);
+    return cachedApiFetch(`/api/gallery${qs}`, 60 * 1000);
   },
   async getAdminGallery(): Promise<{ photos: GalleryPhoto[] }> {
     if (isSupabaseConfigured && supabase) {
@@ -838,15 +1256,22 @@ export const lbcApi = {
       custom_notes: '',
     };
     if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase
-        .from('site_settings')
-        .select('value')
-        .eq('key', 'terms_conditions')
-        .maybeSingle();
-      if (error || !data?.value) return { terms: defaultTerms };
-      return { terms: { ...defaultTerms, ...(data.value as Partial<TermsSettings>) } };
+      const client = supabase;
+      return cachedQuery(
+        'terms:public',
+        async () => {
+          const { data, error } = await client
+            .from('site_settings')
+            .select('value')
+            .eq('key', 'terms_conditions')
+            .maybeSingle();
+          if (error || !data?.value) return { terms: defaultTerms };
+          return { terms: { ...defaultTerms, ...(data.value as Partial<TermsSettings>) } };
+        },
+        2 * 60 * 1000
+      );
     }
-    return apiFetch('/api/terms');
+    return cachedApiFetch('/api/terms', 2 * 60 * 1000);
   },
   async updateTermsSettings(body: TermsSettings): Promise<{ terms: TermsSettings }> {
     invalidatePublicCache();
@@ -877,5 +1302,53 @@ export const lbcApi = {
       throw new Error('PDF file must be under 15 MB.');
     }
     return uploadFileToStorage('policy-documents', file);
+  },
+
+  // Explore Portal Card Photos (Admin-Managed)
+  async getPortalCardImages(): Promise<{ images: Record<string, string> }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('site_settings')
+        .select('value')
+        .eq('key', 'portal_card_images')
+        .maybeSingle();
+      if (error || !data?.value || typeof data.value !== 'object') {
+        return { images: {} };
+      }
+      return { images: data.value as Record<string, string> };
+    }
+    return apiFetch('/api/portal-card-images');
+  },
+  async updatePortalCardImages(images: Record<string, string>): Promise<{ images: Record<string, string> }> {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('site_settings')
+        .upsert({ key: 'portal_card_images', value: images }, { onConflict: 'key' });
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { images };
+    }
+    const res = await apiFetch<{ images: Record<string, string> }>('/api/admin/portal-card-images', {
+      method: 'PUT',
+      body: JSON.stringify({ images }),
+    });
+    invalidatePublicCache();
+    return res;
+  },
+
+  // AI Portal Assistant (Server-side Groq API Proxy)
+  async chatWithAssistant(
+    messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+    lang: 'en' | 'ne' = 'en'
+  ): Promise<{
+    reply: string;
+    actions: Array<{ label: string; path: string }>;
+    navigateTo?: string | null;
+    mode: string;
+  }> {
+    return apiFetch('/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ messages, lang }),
+    });
   },
 };

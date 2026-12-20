@@ -142,9 +142,13 @@ export function AdminDonorsPage() {
   const pageSize = 8;
 
   const load = async () => {
-    const res = await lbcApi.getAdminDonors();
-    setApplications(res.applications);
-    setDonors(res.donors);
+    try {
+      const res = await lbcApi.getAdminDonors();
+      setApplications(res.applications);
+      setDonors(res.donors);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to load donors and applications');
+    }
   };
 
   useEffect(() => {
@@ -336,9 +340,13 @@ export function AdminBloodRequestsPage() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const load = async () => {
-    const res = await lbcApi.getAdminBloodRequests();
-    setRequests(res.requests);
-    if (res.summary) setSummary(res.summary);
+    try {
+      const res = await lbcApi.getAdminBloodRequests();
+      setRequests(res.requests);
+      if (res.summary) setSummary(res.summary);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to load blood requests');
+    }
   };
 
   useEffect(() => {
@@ -346,13 +354,17 @@ export function AdminBloodRequestsPage() {
   }, []);
 
   const updateStatus = async (id: string, status: BloodRequest['status']) => {
-    await lbcApi.updateAdminBloodRequest(id, { status });
-    toast.success(
-      status === 'fulfilled'
-        ? 'Marked fulfilled — public pending count decreased and fulfilled count increased.'
-        : `Blood request marked as ${status}.`
-    );
-    load();
+    try {
+      await lbcApi.updateAdminBloodRequest(id, { status });
+      toast.success(
+        status === 'fulfilled'
+          ? 'Marked fulfilled — public pending count decreased and fulfilled count increased.'
+          : `Blood request marked as ${status}.`
+      );
+      load();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update blood request status');
+    }
   };
 
   return (

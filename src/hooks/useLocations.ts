@@ -189,24 +189,50 @@ function getDefaultWardCount(municipalityType?: string): number {
 }
 
 const INITIAL_MERGED = mergeLocations();
+let cachedMerged = INITIAL_MERGED;
+let cachedMergedAt = 0;
+let inflightLocations: Promise<typeof INITIAL_MERGED> | null = null;
+const LOCATIONS_TTL_MS = 10 * 60 * 1000;
 
-export function useLocations() {
-  const [provinces, setProvinces] = useState<Province[]>(() => INITIAL_MERGED.provinces);
-  const [districts, setDistricts] = useState<District[]>(() => INITIAL_MERGED.districts);
-  const [municipalities, setMunicipalities] = useState<Municipality[]>(() => INITIAL_MERGED.municipalities);
-  const [wards, setWards] = useState<Ward[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const reload = async () => {
-    setLoading(true);
-    try {
-      const data = await lbcApi.getLocations();
+async function fetchAndMergeLocations(): Promise<typeof INITIAL_MERGED> {
+  if (inflightLocations) return inflightLocations;
+  inflightLocations = lbcApi
+    .getLocations()
+    .then((data) => {
       const merged = mergeLocations(
         data.provinces || [],
         data.districts || [],
         data.municipalities || [],
         data.wards || []
       );
+      cachedMerged = merged;
+      cachedMergedAt = Date.now();
+      return merged;
+    })
+    .finally(() => {
+      inflightLocations = null;
+    });
+  return inflightLocations;
+}
+
+export function useLocations() {
+  const [provinces, setProvinces] = useState<Province[]>(() => cachedMerged.provinces);
+  const [districts, setDistricts] = useState<District[]>(() => cachedMerged.districts);
+  const [municipalities, setMunicipalities] = useState<Municipality[]>(() => cachedMerged.municipalities);
+  const [wards, setWards] = useState<Ward[]>(() => cachedMerged.wards);
+  const [loading, setLoading] = useState(false);
+
+  const reload = async (force = false) => {
+    if (!force && cachedMergedAt > 0 && Date.now() - cachedMergedAt < LOCATIONS_TTL_MS) {
+      setProvinces(cachedMerged.provinces);
+      setDistricts(cachedMerged.districts);
+      setMunicipalities(cachedMerged.municipalities);
+      setWards(cachedMerged.wards);
+      return;
+    }
+    setLoading(true);
+    try {
+      const merged = await fetchAndMergeLocations();
       setProvinces(merged.provinces);
       setDistricts(merged.districts);
       setMunicipalities(merged.municipalities);
@@ -219,7 +245,7 @@ export function useLocations() {
   };
 
   useEffect(() => {
-    reload();
+    reload(false);
   }, []);
 
   const municipalityById = useMemo(() => {

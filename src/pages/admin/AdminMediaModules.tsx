@@ -8,14 +8,17 @@ import {
   ImagePlus,
   Images,
   Pencil,
+  RotateCcw,
+  Save,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Input, Textarea } from '@/src/components/ui/input';
-import { lbcApi } from '@/src/services/api';
+import { lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { isSafeImageUrl } from '@/src/lib/utils';
 import type { GalleryPhoto, HeroSlide } from '@/src/types/lbc';
 
@@ -709,6 +712,227 @@ export function AdminGalleryPage() {
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+const EXPLORE_PORTAL_CARD_DEFS: Array<{
+  route: string;
+  label: string;
+  defaultImage: string;
+  description: string;
+}> = [
+  {
+    route: '/donors',
+    label: 'Find Donors',
+    defaultImage: '/src/assets/images/portal_blood_donors_1797769397643.jpg',
+    description: 'Primary wide card linking to the blood donor directory and emergency request form.',
+  },
+  {
+    route: '/donor-register',
+    label: 'Become a Donor',
+    defaultImage: '/src/assets/images/donor_community_avatar_1797585674080.jpg',
+    description: 'Voluntary donor registration card.',
+  },
+  {
+    route: '/hospitals',
+    label: 'Hospitals, Blood Banks & Red Cross',
+    defaultImage: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+    description: 'Verified Nepal hospitals, blood banks, and NRCS Red Cross directory card.',
+  },
+  {
+    route: '/ambulances',
+    label: 'Emergency Ambulances',
+    defaultImage: '/src/assets/images/portal_ambulance_nepal_1797769399385.jpg',
+    description: '24/7 ambulance contact directory card.',
+  },
+  {
+    route: '/campaigns',
+    label: 'Blood Drives & Campaigns',
+    defaultImage: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
+    description: 'Upcoming and completed donation camps card.',
+  },
+  {
+    route: '/gallery',
+    label: 'Photo Gallery',
+    defaultImage: '/src/assets/images/portal_gallery_community_1797769400368.jpg',
+    description: 'Community photo collection card.',
+  },
+  {
+    route: '/fundraising',
+    label: 'Fundraising & Support',
+    defaultImage: '/src/assets/images/portal_fundraising_care_1797769400587.jpg',
+    description: 'Donations and verified patient assistance card.',
+  },
+  {
+    route: '/blogs',
+    label: 'Awareness & Health Blogs',
+    defaultImage: '/src/assets/images/blog_blood_science_1797585674387.jpg',
+    description: 'Health articles and donation awareness card.',
+  },
+];
+
+export function AdminPortalImagesPage() {
+  const [images, setImages] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploadingRoute, setUploadingRoute] = useState<string | null>(null);
+
+  useEffect(() => {
+    lbcApi
+      .getPortalCardImages()
+      .then((res) => setImages(res.images || {}))
+      .catch((err: any) => toast.error(err.message || 'Failed to load portal card photos'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleUpload = async (route: string, file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select a valid image file (JPG, PNG, or WebP).');
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast.error('Image file must be under 6 MB.');
+      return;
+    }
+    setUploadingRoute(route);
+    try {
+      const url = await uploadFileToStorage('public-media', file);
+      setImages((prev) => ({ ...prev, [route]: url }));
+      toast.success('Photo uploaded — click Save All Changes to publish.');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to upload image. You can also paste a public image URL directly.');
+    } finally {
+      setUploadingRoute(null);
+    }
+  };
+
+  const handleSaveAll = async () => {
+    const cleaned: Record<string, string> = {};
+    for (const def of EXPLORE_PORTAL_CARD_DEFS) {
+      const val = String(images[def.route] || '').trim();
+      if (!val) continue;
+      if (!isSafeImageUrl(val)) {
+        toast.error(`Invalid image URL for "${def.label}". Use https://, http://, or a local /path.`);
+        return;
+      }
+      cleaned[def.route] = val;
+    }
+    setSaving(true);
+    try {
+      const res = await lbcApi.updatePortalCardImages(cleaned);
+      setImages(res.images || cleaned);
+      toast.success('Explore Portal card photos updated on the homepage.');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to save portal card photos.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">Explore Portal Photos</h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Change the photo displayed on each of the 8 cards in &ldquo;Everything You Need, One Click Away&rdquo; on the public homepage.
+          </p>
+        </div>
+        <Button onClick={handleSaveAll} disabled={saving || loading}>
+          <Save className="h-4 w-4" />
+          {saving ? 'Saving...' : 'Save All Changes'}
+        </Button>
+      </div>
+
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {[1, 2, 3, 4].map((n) => (
+            <div key={n} className="h-64 rounded-xl bg-gray-100 animate-pulse" />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {EXPLORE_PORTAL_CARD_DEFS.map((def) => {
+            const customUrl = String(images[def.route] || '').trim();
+            const previewUrl = customUrl && isSafeImageUrl(customUrl) ? customUrl : def.defaultImage;
+            const isUploading = uploadingRoute === def.route;
+            return (
+              <Card key={def.route}>
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-base">{def.label}</CardTitle>
+                    <span className="text-xs font-mono text-gray-500">{def.route}</span>
+                  </div>
+                  <p className="text-xs text-gray-500">{def.description}</p>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-100">
+                    <img
+                      src={previewUrl}
+                      alt={def.label}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-gray-700 block">
+                      Custom Image URL (leave blank to use default photo)
+                    </label>
+                    <Input
+                      placeholder="https://example.com/photo.jpg"
+                      value={customUrl}
+                      onChange={(e) =>
+                        setImages((prev) => ({
+                          ...prev,
+                          [def.route]: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <label className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      {isUploading ? 'Uploading...' : 'Upload Photo'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        disabled={isUploading}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          void handleUpload(def.route, file);
+                        }}
+                      />
+                    </label>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!customUrl}
+                      onClick={() =>
+                        setImages((prev) => {
+                          const next = { ...prev };
+                          delete next[def.route];
+                          return next;
+                        })
+                      }
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reset to Default
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
