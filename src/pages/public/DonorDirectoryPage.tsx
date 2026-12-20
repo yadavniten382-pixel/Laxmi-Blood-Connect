@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Phone, PhoneCall, Mail, MapPin, ShieldCheck, Search, AlertCircle, CalendarClock, Upload, X } from 'lucide-react';
+import { Phone, PhoneCall, Mail, MapPin, ShieldCheck, Search, AlertCircle, CalendarClock, ChevronDown, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
@@ -35,6 +35,7 @@ export function DonorDirectoryPage() {
   const [slipPhotoUrl, setSlipPhotoUrl] = useState('');
   const [slipFileName, setSlipFileName] = useState('');
   const [uploadingSlip, setUploadingSlip] = useState(false);
+  const [departmentOpen, setDepartmentOpen] = useState(false);
   const [requestTab, setRequestTab] = useState<'all' | 'pending' | 'fulfilled'>('all');
 
   const [filters, setFilters] = useState({
@@ -147,6 +148,7 @@ export function DonorDirectoryPage() {
       });
       toast.success('Blood request submitted! It is now shown under Pending Requests.');
       setRequestTab('pending');
+      setDepartmentOpen(false);
       reset();
       clearSlipUpload();
       setRequestModalOpen(false);
@@ -529,7 +531,13 @@ export function DonorDirectoryPage() {
       </section>
 
       {/* Blood Request Modal (Open to Everyone — No Account Required) */}
-      <Dialog open={requestModalOpen} onOpenChange={setRequestModalOpen}>
+      <Dialog
+        open={requestModalOpen}
+        onOpenChange={(open) => {
+          setRequestModalOpen(open);
+          if (!open) setDepartmentOpen(false);
+        }}
+      >
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Submit a Blood Request</DialogTitle>
@@ -582,41 +590,64 @@ export function DonorDirectoryPage() {
               </div>
             </div>
 
-            {/* Optional Multi-Column Hospital Department Selector */}
+            {/* Optional Collapsible Hospital Department Selector */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-gray-700">
-                  Hospital Department <span className="text-gray-400 font-normal">(Optional — choose one)</span>
+                  Hospital Department <span className="text-gray-400 font-normal">(Optional)</span>
                 </label>
                 {selectedDepartment && (
                   <button
                     type="button"
-                    onClick={() => setValue('department', '')}
+                    onClick={() => {
+                      setValue('department', '');
+                      setDepartmentOpen(false);
+                    }}
                     className="text-[11px] font-medium text-[#D62828] hover:underline cursor-pointer"
                   >
-                    Clear selection
+                    Clear
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-gray-50 p-2">
-                {HOSPITAL_DEPARTMENTS.map((dept) => {
-                  const active = selectedDepartment === dept;
-                  return (
-                    <button
-                      key={dept}
-                      type="button"
-                      onClick={() => setValue('department', active ? '' : dept)}
-                      className={`rounded-md px-2.5 py-2 text-left text-xs font-medium border transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#D62828] border-[#D62828] text-white'
-                          : 'bg-white border-gray-200 text-gray-700 hover:border-[#D62828]/50 hover:text-[#D62828]'
-                      }`}
-                    >
-                      {dept}
-                    </button>
-                  );
-                })}
-              </div>
+
+              <button
+                type="button"
+                aria-expanded={departmentOpen}
+                onClick={() => setDepartmentOpen((prev) => !prev)}
+                className="flex h-10 w-full items-center justify-between rounded-lg border border-gray-300 bg-white px-3 text-sm text-left transition-colors hover:border-gray-400 focus:border-[#D62828] focus:outline-none focus:ring-2 focus:ring-[#D62828]/15 cursor-pointer"
+              >
+                <span className={selectedDepartment ? 'font-medium text-[#252525]' : 'text-gray-400'}>
+                  {selectedDepartment || 'Select hospital department (optional)'}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 text-gray-500 transition-transform ${departmentOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {departmentOpen && (
+                <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-gray-200 bg-gray-50 p-2">
+                  {HOSPITAL_DEPARTMENTS.map((dept) => {
+                    const active = selectedDepartment === dept;
+                    return (
+                      <button
+                        key={dept}
+                        type="button"
+                        onClick={() => {
+                          setValue('department', active ? '' : dept);
+                          setDepartmentOpen(false);
+                        }}
+                        className={`rounded-md px-2.5 py-2 text-left text-xs font-medium border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#D62828] border-[#D62828] text-white'
+                            : 'bg-white border-gray-200 text-gray-700 hover:border-[#D62828]/50 hover:text-[#D62828]'
+                        }`}
+                      >
+                        {dept}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
