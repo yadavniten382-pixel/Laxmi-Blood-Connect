@@ -14,13 +14,12 @@ import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, HOSPITAL_DEPARTMENTS, MEDICAL_ELIGIBILITY_NOTE } from '@/src/lib/utils';
 import { bloodRequestSchema } from '@/src/lib/validation';
-import type { BloodRequest, BloodRequestSummary, Donor } from '@/src/types/lbc';
+import type { BloodRequestSummary, Donor } from '@/src/types/lbc';
 
 export function DonorDirectoryPage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const [donors, setDonors] = useState<Donor[]>([]);
-  const [requests, setRequests] = useState<BloodRequest[]>([]);
   const [requestSummary, setRequestSummary] = useState<BloodRequestSummary>({
     pending: 0,
     verified: 0,
@@ -36,7 +35,6 @@ export function DonorDirectoryPage() {
   const [slipFileName, setSlipFileName] = useState('');
   const [uploadingSlip, setUploadingSlip] = useState(false);
   const [departmentOpen, setDepartmentOpen] = useState(false);
-  const [requestTab, setRequestTab] = useState<'all' | 'pending' | 'fulfilled'>('all');
 
   const [filters, setFilters] = useState({
     blood_group: '',
@@ -55,7 +53,6 @@ export function DonorDirectoryPage() {
         lbcApi.getPublicBloodRequests(),
       ]);
       setDonors(donRes.donors);
-      setRequests(reqRes.requests);
       if (reqRes.summary) setRequestSummary(reqRes.summary);
       const targetId = searchParams.get('donor');
       if (targetId) {
@@ -146,8 +143,7 @@ export function DonorDirectoryPage() {
         requisition_photo_url: slipPhotoUrl || undefined,
         target_donor_id: selectedDonor?.id || undefined,
       });
-      toast.success('Blood request submitted! It is now shown under Pending Requests.');
-      setRequestTab('pending');
+      toast.success('Blood request submitted. Pending count updated and details sent privately to administrators.');
       setDepartmentOpen(false);
       reset();
       clearSlipUpload();
@@ -431,103 +427,33 @@ export function DonorDirectoryPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <button
-            type="button"
-            onClick={() => setRequestTab('pending')}
-            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
-              requestTab === 'pending'
-                ? 'border-[#D62828] bg-red-50/50 ring-2 ring-[#D62828]/20'
-                : 'border-gray-200 bg-white hover:border-[#D62828]/50'
-            }`}
-          >
+          <div className="rounded-xl border border-gray-200 bg-white p-5">
             <p className="text-sm font-medium text-gray-600">Pending Requests</p>
             <p className="font-mono-num text-3xl font-extrabold text-[#D62828] mt-1">
               {requestSummary.open_pending}
             </p>
             <p className="text-xs text-gray-500 mt-0.5">Waiting for blood fulfillment</p>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRequestTab('fulfilled')}
-            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
-              requestTab === 'fulfilled'
-                ? 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-600/20'
-                : 'border-gray-200 bg-white hover:border-emerald-600/50'
-            }`}
-          >
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-white p-5">
             <p className="text-sm font-medium text-gray-600">Fulfilled Requests</p>
             <p className="font-mono-num text-3xl font-extrabold text-emerald-700 mt-1">
               {requestSummary.fulfilled}
             </p>
             <p className="text-xs text-gray-500 mt-0.5">Requests solved till now</p>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRequestTab('all')}
-            className={`text-left rounded-xl border p-5 transition-all cursor-pointer ${
-              requestTab === 'all'
-                ? 'border-[#252525] bg-gray-50 ring-2 ring-gray-900/10'
-                : 'border-gray-200 bg-white hover:border-gray-400'
-            }`}
-          >
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-white p-5">
             <p className="text-sm font-medium text-gray-600">Total Requests Handled</p>
             <p className="font-mono-num text-3xl font-extrabold text-[#252525] mt-1">
               {requestSummary.total_handled}
             </p>
             <p className="text-xs text-gray-500 mt-0.5">All pending &amp; fulfilled</p>
-          </button>
+          </div>
         </div>
 
-        {(() => {
-          const visibleRequests =
-            requestTab === 'pending'
-              ? requests.filter((r) => r.status === 'pending' || r.status === 'verified')
-              : requestTab === 'fulfilled'
-                ? requests.filter((r) => r.status === 'fulfilled')
-                : requests;
-          return visibleRequests.length === 0 ? (
-            <p className="text-sm text-gray-500">
-              {requestTab === 'pending'
-                ? 'No pending blood requests at this moment.'
-                : requestTab === 'fulfilled'
-                  ? 'No fulfilled blood requests yet.'
-                  : 'No blood requests submitted yet.'}
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {visibleRequests.map((req) => (
-              <Card key={req.id}>
-                <CardContent className="pt-5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <StatusTag status={req.urgency} />
-                    <span className="font-mono-num text-lg font-extrabold text-[#D62828]">
-                      {req.required_blood_group} ({req.units_needed} unit{req.units_needed > 1 ? 's' : ''})
-                    </span>
-                  </div>
-                  <h3 className="font-semibold text-[#252525]">
-                    {req.patient_name} — {req.hospital_name}
-                  </h3>
-                  {(req.department || req.bed_number) && (
-                    <p className="text-xs font-medium text-gray-700">
-                      {req.department ? `Dept: ${req.department}` : ''}
-                      {req.department && req.bed_number ? ' · ' : ''}
-                      {req.bed_number ? `Bed: ${req.bed_number}` : ''}
-                    </p>
-                  )}
-                  <p className="text-xs text-gray-600">
-                    {req.location} · Needed by {formatDate(req.required_date)}
-                  </p>
-                  {req.additional_info && <p className="text-sm text-gray-600">{req.additional_info}</p>}
-                  <div className="pt-2 flex items-center justify-between border-t border-gray-100 text-xs">
-                    <span className="font-medium text-gray-800">Contact: {req.contact_details}</span>
-                    <StatusTag status={req.status} />
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-          );
-        })()}
+        <p className="text-xs text-gray-500 flex items-center gap-1.5">
+          <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+          Individual patient and blood request details are kept private and visible only to verified LBC administrators.
+        </p>
       </section>
 
       {/* Blood Request Modal (Open to Everyone — No Account Required) */}

@@ -22,6 +22,18 @@ import { lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { isSafeImageUrl } from '@/src/lib/utils';
 import type { GalleryPhoto, HeroSlide } from '@/src/types/lbc';
 
+async function uploadAdminImageWithFallback(preferredBucket: string, file: File): Promise<string> {
+  try {
+    return await uploadFileToStorage(preferredBucket, file);
+  } catch (err: any) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (msg.includes('bucket') || msg.includes('not found') || msg.includes('invalid storage')) {
+      return await uploadFileToStorage('campaign-images', file);
+    }
+    throw err;
+  }
+}
+
 const GALLERY_CATEGORY_PRESETS = [
   'Community Drives',
   'Blood Camps',
@@ -42,7 +54,7 @@ function ImagePreview({ url, alt }: { url: string; alt?: string }) {
     return (
       <div className="aspect-[16/9] w-full rounded-lg border border-dashed border-gray-300 bg-gray-50 flex flex-col items-center justify-center text-xs text-gray-500 p-4 text-center">
         <ImagePlus className="h-6 w-6 mb-1.5 text-gray-400" />
-        Paste a valid image URL (https://...) to preview
+        Upload a photo or paste a valid image URL (https://...) to preview
       </div>
     );
   }
@@ -368,6 +380,8 @@ export function AdminGalleryPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [photoSourceMode, setPhotoSourceMode] = useState<'upload' | 'url'>('upload');
   const [filterCategory, setFilterCategory] = useState('All');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -420,6 +434,33 @@ export function AdminGalleryPage() {
     });
   };
 
+  const handleDirectUpload = async (file?: File) => {
+    if (!file) return;
+    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    if (!allowedTypes.has(file.type)) {
+      toast.error('Please upload a JPG, PNG, or WebP image file.');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      toast.error('Image file must be under 8 MB.');
+      return;
+    }
+    setUploading(true);
+    try {
+      const url = await uploadAdminImageWithFallback('gallery-images', file);
+      setForm((f) => ({
+        ...f,
+        image_url: url,
+        title: f.title.trim() ? f.title : file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim(),
+      }));
+      toast.success('Photo uploaded — review details and click Add to Gallery to publish.');
+    } catch (err: any) {
+      toast.error(err.message || 'Direct upload failed. You can also switch to Paste Image URL.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const url = form.image_url.trim();
@@ -428,7 +469,7 @@ export function AdminGalleryPage() {
       return;
     }
     if (!isSafeImageUrl(url)) {
-      toast.error('Please enter a valid image URL starting with https://, http://, or /. Data/base64 URLs are not stored.');
+      toast.error('Please upload a photo or enter a valid image URL starting with https://, http://, or /.');
       return;
     }
     setSaving(true);
@@ -459,6 +500,7 @@ export function AdminGalleryPage() {
 
   const handleEdit = (photo: GalleryPhoto) => {
     setEditingId(photo.id);
+    setPhotoSourceMode(photo.image_url.startsWith('/api/files/') ? 'upload' : 'url');
     setForm({
       title: photo.title,
       category: photo.category || 'Community Drives',
@@ -497,7 +539,7 @@ export function AdminGalleryPage() {
         <div>
           <h1 className="font-display text-2xl font-bold text-[#252525]">Photo Gallery Collection</h1>
           <p className="text-sm text-gray-600 mt-1">
-            Add and organize photos for the public <strong>/gallery</strong> page. Only the image URL is saved in the database.
+            Add and organize photos for the public <strong>/gallery</strong> page by uploading directly from your device or pasting an image URL.
           </p>
         </div>
         <Button asChild size="sm" variant="outline">
@@ -521,7 +563,7 @@ export function AdminGalleryPage() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle className="text-lg">
-            {editingId ? 'Edit Gallery Photo' : 'Add Photo URL to Collection'}
+            {editingId ? 'Edit Gallery Photo' : 'Add Photo to Collection'}
           </CardTitle>
           {editingId && (
             <Button type="button" size="sm" variant="ghost" onClick={resetForm}>
@@ -559,18 +601,89 @@ export function AdminGalleryPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-700">Image URL *</label>
-                <Input
-                  type="url"
-                  required
-                  placeholder="https://example.com/gallery-photo.jpg"
-                  value={form.image_url}
-                  onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
-                />
-                <p className="mt-1 text-[11px] text-gray-500">
-                  Paste a direct public image URL (https://...) or local asset path (/...). Only this URL is saved in the database.
-                </p>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-gray-700">Photo Source *</label>
+                  <div className="inline-flex rounded-lg bg-gray-100 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPhotoSourceMode('upload')}
+                      className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        photoSourceMode === 'upload'
+                          ? 'bg-white text-[#1F242D] shadow-xs'
+                          : 'text-gray-600 hover:text-[#1F242D]'
+                      }`}
+                    >
+                      Direct Upload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoSourceMode('url')}
+                      className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        photoSourceMode === 'url'
+                          ? 'bg-white text-[#1F242D] shadow-xs'
+                          : 'text-gray-600 hover:text-[#1F242D]'
+                      }`}
+                    >
+                      Image URL
+                    </button>
+                  </div>
+                </div>
+
+                {photoSourceMode === 'upload' ? (
+                  <div className="space-y-2">
+                    <label
+                      className={`flex flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition-colors cursor-pointer ${
+                        uploading
+                          ? 'border-gray-300 bg-gray-50 cursor-wait'
+                          : 'border-gray-300 bg-gray-50/70 hover:border-[#D62828]/60 hover:bg-red-50/30'
+                      }`}
+                    >
+                      <Upload className="h-5 w-5 text-[#D62828] mb-1.5" />
+                      <span className="text-sm font-semibold text-[#1F242D]">
+                        {uploading ? 'Uploading photo...' : 'Click to choose a photo from your device'}
+                      </span>
+                      <span className="text-xs text-gray-500 mt-0.5">
+                        JPG, PNG, or WebP · Max 8 MB
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        disabled={uploading}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          void handleDirectUpload(file);
+                        }}
+                      />
+                    </label>
+                    {form.image_url && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs">
+                        <span className="truncate text-gray-600">{form.image_url}</span>
+                        <button
+                          type="button"
+                          onClick={() => setForm((f) => ({ ...f, image_url: '' }))}
+                          className="shrink-0 font-semibold text-[#A4161A] hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <Input
+                      type="text"
+                      placeholder="https://example.com/gallery-photo.jpg or /path/photo.jpg"
+                      value={form.image_url}
+                      onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
+                    />
+                    <p className="mt-1 text-[11px] text-gray-500">
+                      Paste a direct public image URL (https://...) or a previously uploaded image path (/...).
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -603,9 +716,9 @@ export function AdminGalleryPage() {
                 </label>
               </div>
 
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || uploading}>
                 <Images className="h-4 w-4" />
-                {saving ? 'Saving...' : editingId ? 'Update Photo' : 'Add to Gallery'}
+                {saving ? 'Saving...' : uploading ? 'Uploading...' : editingId ? 'Update Photo' : 'Add to Gallery'}
               </Button>
             </div>
 
@@ -788,7 +901,8 @@ export function AdminPortalImagesPage() {
 
   const handleUpload = async (route: string, file?: File) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    if (!allowedTypes.has(file.type)) {
       toast.error('Please select a valid image file (JPG, PNG, or WebP).');
       return;
     }
@@ -798,7 +912,7 @@ export function AdminPortalImagesPage() {
     }
     setUploadingRoute(route);
     try {
-      const url = await uploadFileToStorage('public-media', file);
+      const url = await uploadAdminImageWithFallback('public-media', file);
       setImages((prev) => ({ ...prev, [route]: url }));
       toast.success('Photo uploaded — click Save All Changes to publish.');
     } catch (err: any) {
@@ -899,7 +1013,7 @@ export function AdminPortalImagesPage() {
                       {isUploading ? 'Uploading...' : 'Upload Photo'}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp"
                         className="sr-only"
                         disabled={isUploading}
                         onChange={(e) => {

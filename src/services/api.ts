@@ -295,32 +295,11 @@ export const lbcApi = {
             };
             totalVerifiedDonors = Number(c.verified_donors ?? totalVerifiedDonors);
           } else {
-            // Fallback before RPC is applied: count via safe public view first, then base table
-            const [donorCountRes, viewOpenRes, viewFulfilledRes] = await Promise.all([
-              client.from('public_donors_view').select('*', { count: 'exact', head: true }),
-              client.from('public_blood_requests_view').select('*', { count: 'exact', head: true }).in('status', ['pending', 'verified']),
-              client.from('public_blood_requests_view').select('*', { count: 'exact', head: true }).eq('status', 'fulfilled'),
-            ]);
+            // Fallback before RPC is applied: keep request details private (donor count only)
+            const donorCountRes = await client
+              .from('public_donors_view')
+              .select('*', { count: 'exact', head: true });
             if (typeof donorCountRes.count === 'number') totalVerifiedDonors = donorCountRes.count;
-
-            let openCount = Number(viewOpenRes.count || 0);
-            let fulfilledCount = Number(viewFulfilledRes.count || 0);
-            if (viewOpenRes.error || viewFulfilledRes.error) {
-              const [openReqRes, fulfilledReqRes] = await Promise.all([
-                client.from('blood_requests').select('*', { count: 'exact', head: true }).in('status', ['pending', 'verified']),
-                client.from('blood_requests').select('*', { count: 'exact', head: true }).eq('status', 'fulfilled'),
-              ]);
-              openCount = Number(openReqRes.count || 0);
-              fulfilledCount = Number(fulfilledReqRes.count || 0);
-            }
-            requestSummary = {
-              pending: openCount,
-              verified: 0,
-              open_pending: openCount,
-              fulfilled: fulfilledCount,
-              cancelled: 0,
-              total_handled: openCount + fulfilledCount,
-            };
           }
 
           return {
@@ -433,31 +412,16 @@ export const lbcApi = {
       return cachedQuery(
         'blood_requests:public',
         async () => {
-          const publicCols =
-            'id,target_donor_id,patient_name,required_blood_group,hospital_name,department,bed_number,location,province_id,district_id,required_date,contact_details,urgency,units_needed,additional_info,status,created_at';
-          const [viewRes, countsRes] = await Promise.all([
-            client
-              .from('public_blood_requests_view')
-              .select(publicCols)
-              .order('created_at', { ascending: false }),
-            client.rpc('get_public_portal_counts'),
-          ]);
+          const countsRes = await client.rpc('get_public_portal_counts');
+          let summary: BloodRequestSummary = {
+            pending: 0,
+            verified: 0,
+            open_pending: 0,
+            fulfilled: 0,
+            cancelled: 0,
+            total_handled: 0,
+          };
 
-          let list: BloodRequest[] = [];
-          if (!viewRes.error) {
-            list = (viewRes.data || []) as BloodRequest[];
-          } else {
-            // Fallback before migration 014 is applied
-            const baseRes = await client
-              .from('blood_requests')
-              .select(publicCols)
-              .in('status', ['pending', 'verified', 'fulfilled'])
-              .order('created_at', { ascending: false });
-            if (baseRes.error) throw new Error(baseRes.error.message);
-            list = (baseRes.data || []) as BloodRequest[];
-          }
-
-          let summary: BloodRequestSummary;
           if (!countsRes.error && countsRes.data && typeof countsRes.data === 'object') {
             const c = countsRes.data as Record<string, any>;
             const pending = Number(c.pending || 0);
@@ -472,22 +436,10 @@ export const lbcApi = {
               cancelled: Number(c.cancelled || 0),
               total_handled: Number(c.total_handled ?? openPending + fulfilled),
             };
-          } else {
-            const pending = list.filter((r) => r.status === 'pending').length;
-            const verified = list.filter((r) => r.status === 'verified').length;
-            const fulfilled = list.filter((r) => r.status === 'fulfilled').length;
-            summary = {
-              pending,
-              verified,
-              open_pending: pending + verified,
-              fulfilled,
-              cancelled: 0,
-              total_handled: pending + verified + fulfilled,
-            };
           }
 
           return {
-            requests: list,
+            requests: [],
             summary,
           };
         },

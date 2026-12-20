@@ -278,10 +278,10 @@ export function HomePage() {
       <section className="bg-white border-b border-gray-200">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20 flex flex-col lg:flex-row lg:items-center justify-between gap-10">
           <div className="space-y-5 max-w-2xl">
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-extrabold tracking-tight text-[#1F242D] leading-[1.12] text-balance">
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-[-0.015em] text-[#1F242D] leading-[1.15] text-balance">
               {headlineText}
             </h1>
-            <p className="text-lg sm:text-[19px] text-gray-600 leading-relaxed">
+            <p className="text-lg sm:text-[18px] text-gray-600 leading-relaxed max-w-[62ch]">
               {subheadlineText}
             </p>
           </div>
@@ -321,7 +321,7 @@ export function HomePage() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
               <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7 shadow-xs">
                 <p className="text-sm sm:text-base font-semibold text-gray-600">{t('status.pending')}</p>
-                <p className="font-mono-num text-4xl sm:text-5xl font-extrabold text-[#D62828] mt-2">
+                <p className="font-mono-num text-4xl sm:text-5xl font-bold tracking-tight text-[#D62828] mt-2">
                   {loading ? '—' : pendingRequests}
                 </p>
                 <p className="text-xs sm:text-sm text-gray-500 mt-2">{t('status.pendingNote')}</p>
@@ -329,7 +329,7 @@ export function HomePage() {
 
               <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7 shadow-xs">
                 <p className="text-sm sm:text-base font-semibold text-gray-600">{t('status.fulfilled')}</p>
-                <p className="font-mono-num text-4xl sm:text-5xl font-extrabold text-emerald-700 mt-2">
+                <p className="font-mono-num text-4xl sm:text-5xl font-bold tracking-tight text-emerald-700 mt-2">
                   {loading ? '—' : fulfilledRequests}
                 </p>
                 <p className="text-xs sm:text-sm text-gray-500 mt-2">{t('status.fulfilledNote')}</p>
@@ -337,7 +337,7 @@ export function HomePage() {
 
               <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7 shadow-xs">
                 <p className="text-sm sm:text-base font-semibold text-gray-600">{t('status.total')}</p>
-                <p className="font-mono-num text-4xl sm:text-5xl font-extrabold text-[#1F242D] mt-2">
+                <p className="font-mono-num text-4xl sm:text-5xl font-bold tracking-tight text-[#1F242D] mt-2">
                   {loading ? '—' : totalRequestsHandled}
                 </p>
                 <p className="text-xs sm:text-sm text-gray-500 mt-2">{t('status.totalNote')}</p>
@@ -345,7 +345,7 @@ export function HomePage() {
 
               <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7 shadow-xs">
                 <p className="text-sm sm:text-base font-semibold text-gray-600">{t('status.donors')}</p>
-                <p className="font-mono-num text-4xl sm:text-5xl font-extrabold text-[#1F242D] mt-2">
+                <p className="font-mono-num text-4xl sm:text-5xl font-bold tracking-tight text-[#1F242D] mt-2">
                   {loading ? '—' : (stats?.verified_donors ?? 0)}
                 </p>
                 <p className="text-xs sm:text-sm text-gray-500 mt-2">{t('status.donorsNote')}</p>
@@ -358,10 +358,10 @@ export function HomePage() {
       {/* 3. De-Congested Button-Driven Portal Hub (Each Button Opens Its Dedicated Page) */}
       <section className="py-16 sm:py-24 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl">
         <div className="mb-12 max-w-3xl space-y-3">
-          <p className="text-sm font-bold uppercase tracking-wider text-[#D62828]">
+          <p className="text-sm font-semibold text-[#D62828]">
             {t('hub.eyebrow')}
           </p>
-          <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-[#1F242D] leading-tight">
+          <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
             {t('hub.title')}
           </h2>
           <p className="text-base sm:text-lg text-gray-600 leading-relaxed">
@@ -430,7 +430,7 @@ export function HomePage() {
       <section id="about" className="scroll-mt-28 bg-white border-y border-gray-200 py-16 sm:py-24 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
           <div className="lg:col-span-5 space-y-5">
-            <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-[#1F242D] leading-tight text-balance">
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
               {lang === 'ne' ? t('about.defaultTitle') : about?.title || t('about.defaultTitle')}
             </h2>
             <p className="text-base sm:text-lg text-gray-600 leading-relaxed">

@@ -18,9 +18,21 @@ const PUBLIC_BUCKETS = new Set([
   'donor-images',
   'organization-logos',
   'campaign-images',
+  'gallery-images',
+  'public-media',
   'blog-images',
   'team-images',
   'beneficiary-images',
+  'organization-qr',
+  'policy-documents',
+]);
+
+const ADMIN_UPLOAD_BUCKETS = new Set([
+  'gallery-images',
+  'public-media',
+  'campaign-images',
+  'team-images',
+  'organization-logos',
   'organization-qr',
   'policy-documents',
 ]);
@@ -967,12 +979,13 @@ function computeDonorEligibility(lastDonationDate?: string, storedAvailability?:
 
 function sanitizePublicDonor(d: Record<string, any>) {
   const eligibility = computeDonorEligibility(d.last_donation_date, d.availability);
+  const showPhone = d.show_phone_publicly !== false;
   return enrichLocation({
     id: d.id,
     full_name: d.full_name,
     profile_image: d.profile_image || '',
     blood_group: d.blood_group,
-    phone: d.phone || null,
+    phone: showPhone ? d.phone || null : null,
     email: d.show_email_publicly ? d.email : null,
     province_id: d.province_id,
     district_id: d.district_id,
@@ -984,7 +997,7 @@ function sanitizePublicDonor(d: Record<string, any>) {
     availability: eligibility.availability,
     description: d.description,
     public_display_consent: Boolean(d.public_display_consent),
-    show_phone_publicly: true,
+    show_phone_publicly: showPhone,
     show_email_publicly: Boolean(d.show_email_publicly),
     is_verified: Boolean(d.is_verified),
     is_featured: Boolean(d.is_featured),
@@ -1120,6 +1133,97 @@ function sanitizePublicBloodRequest(r: Record<string, any>) {
     ...safeRest
   } = r;
   return enrichLocation(safeRest);
+}
+
+function sanitizePublicBlog(b: Record<string, any>) {
+  const { admin_notes: _hiddenNotes, author_id: _hiddenAuthorId, ...safeRest } = b;
+  return {
+    ...safeRest,
+    category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
+  };
+}
+
+const IMMUTABLE_PATCH_KEYS = new Set([
+  'id',
+  'created_at',
+  'password_hash',
+  'role',
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+function stripUnsafePatchKeys(raw: unknown): Record<string, any> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, any> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (IMMUTABLE_PATCH_KEYS.has(key)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+function isSafeImageOrPathServer(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const val = raw.trim();
+  if (!val) return true;
+  if (val.length > 2048 || val.startsWith('//') || /[\r\n\0\\]/.test(val)) return false;
+  if (val.startsWith('/')) return true;
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function hasValidMagicBytes(buffer: Buffer, mimeType: string): boolean {
+  if (mimeType === 'image/jpeg') {
+    return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mimeType === 'image/png') {
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47
+    );
+  }
+  if (mimeType === 'image/webp') {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (mimeType === 'application/pdf') {
+    return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  return false;
+}
+
+const authAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function checkAuthRateLimit(req: Request, res: Response, maxAttempts = 20, windowMs = 15 * 60 * 1000): boolean {
+  const key = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = authAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    authAttempts.set(key, { count: 1, resetAt: now + windowMs });
+    if (authAttempts.size > 1000) {
+      for (const [k, v] of authAttempts.entries()) {
+        if (v.resetAt <= now) authAttempts.delete(k);
+      }
+    }
+    return true;
+  }
+  if (entry.count >= maxAttempts) {
+    res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+    return false;
+  }
+  entry.count += 1;
+  return true;
 }
 
 function isSmtpConfigured(): boolean {
@@ -1430,6 +1534,17 @@ function computeOverviewStats() {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    next();
+  });
+  app.use(['/api/admin', '/api/auth', '/api/me'], (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(express.json({ limit: '12mb' }));
   app.use(optionalAuth);
 
@@ -1443,6 +1558,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/claim-admin', (req, res) => {
+    if (!checkAuthRateLimit(req, res, 10)) return;
     const hasSuperAdmin = db.users.some((u) => u.role === 'super_admin');
     const envPasscode = process.env.LBC_ADMIN_PASSCODE?.trim();
     if (hasSuperAdmin) {
@@ -1483,6 +1599,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/register', (req, res) => {
+    if (!checkAuthRateLimit(req, res, 15)) return;
     const body = req.body || {};
     const { full_name, email, phone, password } = body;
     if (!full_name || !email || !password || String(password).length < 8) {
@@ -1546,6 +1663,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', (req, res) => {
+    if (!checkAuthRateLimit(req, res, 20)) return;
     const { email, password } = req.body || {};
     if (!email || !password) {
       res.status(400).json({ error: 'Email and password are required.' });
@@ -1566,6 +1684,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/developer-login', (req, res) => {
+    if (!checkAuthRateLimit(req, res, 15)) return;
     const { email, password } = req.body || {};
     if (!email || !password) {
       res.status(400).json({ error: 'Administrator email and password are required.' });
@@ -1622,6 +1741,10 @@ async function startServer() {
       'last_donation_date',
       'bio',
     ] as const;
+    if (req.body?.avatar_url !== undefined && !isSafeImageOrPathServer(req.body.avatar_url)) {
+      res.status(400).json({ error: 'Invalid avatar URL.' });
+      return;
+    }
     for (const key of allowedFields) {
       if (req.body[key] !== undefined) {
         (u as any)[key] = req.body[key];
@@ -1672,9 +1795,9 @@ async function startServer() {
     }
     const isPrivate = PRIVATE_BUCKETS.has(bucket);
     const isPolicyPdf = bucket === 'policy-documents';
-    if (isPolicyPdf) {
+    if (ADMIN_UPLOAD_BUCKETS.has(bucket)) {
       if (!req.currentUser || (req.currentUser.role !== 'admin' && req.currentUser.role !== 'super_admin')) {
-        res.status(403).json({ error: 'Admin access required to upload official policy PDFs.' });
+        res.status(403).json({ error: 'Admin access required to upload files to this section.' });
         return;
       }
     }
@@ -1699,8 +1822,12 @@ async function startServer() {
       res.status(400).json({ error: isPolicyPdf ? 'PDF size must be under 15 MB.' : 'File size must be under 8 MB.' });
       return;
     }
-    if (isPolicyPdf && buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
-      res.status(400).json({ error: 'Uploaded file is not a valid PDF document.' });
+    if (!hasValidMagicBytes(buffer, String(mimeType))) {
+      res.status(400).json({
+        error: isPolicyPdf
+          ? 'Uploaded file is not a valid PDF document.'
+          : 'Uploaded file contents do not match the selected image or PDF format.',
+      });
       return;
     }
 
@@ -1745,6 +1872,7 @@ async function startServer() {
       res.status(404).end();
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(targetPath);
   });
 
@@ -1767,6 +1895,8 @@ async function startServer() {
       res.status(404).end();
       return;
     }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.sendFile(targetPath);
   });
 
@@ -1809,10 +1939,7 @@ async function startServer() {
         campaigns: db.campaigns.filter((c) => c.is_published).map(enrichLocation).slice(0, 6),
         blogs: db.blogs
           .filter((b) => b.status === 'approved')
-          .map((b) => ({
-            ...b,
-            category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
-          }))
+          .map(sanitizePublicBlog)
           .slice(0, 3),
         beneficiaries: db.beneficiary_applications
           .filter((b) => b.is_public && (b.status === 'approved' || b.status === 'completed'))
@@ -1935,15 +2062,20 @@ async function startServer() {
       ],
       extraRecipients: [record.email],
     });
-    res.status(201).json({ application: record });
+    res.status(201).json({
+      application: {
+        id: record.id,
+        full_name: record.full_name,
+        blood_group: record.blood_group,
+        status: record.status,
+        created_at: record.created_at,
+      },
+    });
   });
 
   app.get('/api/blood-requests', (_req, res) => {
-    const publicRequests = db.blood_requests.filter(
-      (r) => r.status === 'pending' || r.status === 'verified' || r.status === 'fulfilled'
-    );
     res.json({
-      requests: publicRequests.map(sanitizePublicBloodRequest),
+      requests: [],
       summary: computeBloodRequestSummary(),
     });
   });
@@ -2005,7 +2137,14 @@ async function startServer() {
       ],
       extraRecipients: [req.currentUser?.email],
     });
-    res.status(201).json({ request: sanitizePublicBloodRequest(record) });
+    res.status(201).json({
+      request: {
+        id: record.id,
+        required_blood_group: record.required_blood_group,
+        status: record.status,
+        created_at: record.created_at,
+      },
+    });
   });
 
   app.get('/api/facilities', (req, res) => {
@@ -2113,10 +2252,7 @@ async function startServer() {
     const { category_id, q } = req.query;
     let list: Array<Record<string, any>> = db.blogs
       .filter((b) => b.status === 'approved')
-      .map((b) => ({
-        ...b,
-        category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
-      }));
+      .map(sanitizePublicBlog);
     if (category_id) list = list.filter((b) => b.category_id === category_id);
     if (q) {
       const needle = String(q).toLowerCase();
@@ -2131,17 +2267,11 @@ async function startServer() {
       res.status(404).json({ error: 'Article not found' });
       return;
     }
-    const enriched = {
-      ...blog,
-      category_name: db.blog_categories.find((c) => c.id === blog.category_id)?.name || 'General',
-    };
+    const enriched = sanitizePublicBlog(blog);
     const related = db.blogs
       .filter((b) => b.status === 'approved' && b.id !== blog.id)
       .slice(0, 3)
-      .map((b) => ({
-        ...b,
-        category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
-      }));
+      .map(sanitizePublicBlog);
     res.json({ blog: enriched, related });
   });
 
@@ -2154,6 +2284,10 @@ async function startServer() {
     }
     const isAdminUser = user.role === 'admin' || user.role === 'super_admin';
     const assignedStatus = isAdminUser && status === 'approved' ? 'approved' : status === 'draft' ? 'draft' : 'pending';
+    if (cover_image && !isSafeImageOrPathServer(cover_image)) {
+      res.status(400).json({ error: 'Invalid cover image URL.' });
+      return;
+    }
     const slugBase = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const record = {
       id: uuid(),
@@ -2162,7 +2296,7 @@ async function startServer() {
       category_id,
       title: String(title).trim(),
       slug: `${slugBase}-${Date.now().toString(36)}`,
-      cover_image: cover_image || '',
+      cover_image: cover_image ? String(cover_image).trim() : '',
       excerpt: excerpt ? String(excerpt).trim() : '',
       content_html: stripDangerousHtml(String(content_html)),
       status: assignedStatus,
@@ -2513,7 +2647,7 @@ async function startServer() {
       res.status(404).json({ error: 'Donor not found' });
       return;
     }
-    Object.assign(donor, req.body);
+    Object.assign(donor, stripUnsafePatchKeys(req.body));
     logAdminAction(req.currentUser!, 'Updated donor profile', 'donor', donor.id);
     saveDb();
     res.json({ donor: enrichLocation(donor) });
@@ -2540,7 +2674,7 @@ async function startServer() {
       res.status(404).json({ error: 'Blood request not found' });
       return;
     }
-    Object.assign(item, req.body);
+    Object.assign(item, stripUnsafePatchKeys(req.body));
     notifyUser(item.user_id, 'Blood Request Updated', `Your request for ${item.required_blood_group} is now ${item.status}.`, '/dashboard');
     logAdminAction(req.currentUser!, `Updated blood request (${item.status})`, 'blood_request', item.id);
     saveDb();
@@ -2588,7 +2722,7 @@ async function startServer() {
       res.status(404).json({ error: 'Facility not found' });
       return;
     }
-    const patch = { ...req.body };
+    const patch = stripUnsafePatchKeys(req.body);
     if (patch.google_maps_url !== undefined) {
       patch.google_maps_url = sanitizeSafeHttpUrlServer(patch.google_maps_url);
     }
@@ -2638,7 +2772,7 @@ async function startServer() {
       res.status(404).json({ error: 'Ambulance not found' });
       return;
     }
-    const patch = { ...req.body };
+    const patch = stripUnsafePatchKeys(req.body);
     if (patch.google_maps_url !== undefined) {
       patch.google_maps_url = sanitizeSafeHttpUrlServer(patch.google_maps_url);
     }
@@ -2683,7 +2817,7 @@ async function startServer() {
       res.status(404).json({ error: 'Campaign not found' });
       return;
     }
-    Object.assign(item, req.body);
+    Object.assign(item, stripUnsafePatchKeys(req.body));
     logAdminAction(req.currentUser!, 'Updated campaign', 'campaign', item.id, item.title);
     saveDb();
     res.json({ campaign: enrichLocation(item) });
@@ -2713,7 +2847,7 @@ async function startServer() {
       res.status(404).json({ error: 'Blog not found' });
       return;
     }
-    const patch = { ...req.body };
+    const patch = stripUnsafePatchKeys(req.body);
     if (patch.content_html) patch.content_html = stripDangerousHtml(String(patch.content_html));
     if (patch.status === 'approved' && !blog.published_at) patch.published_at = nowIso();
     Object.assign(blog, patch);
@@ -2743,7 +2877,7 @@ async function startServer() {
   });
 
   app.put('/api/admin/payment-settings', requireAdmin, (req: AuthedRequest, res) => {
-    Object.assign(db.organization_payment_settings, req.body, { updated_at: nowIso() });
+    Object.assign(db.organization_payment_settings, stripUnsafePatchKeys(req.body), { updated_at: nowIso() });
     logAdminAction(req.currentUser!, 'Updated organization QR & bank settings', 'payment_settings', 'org-pay-1');
     saveDb();
     res.json({ payment_settings: db.organization_payment_settings });
@@ -2775,7 +2909,7 @@ async function startServer() {
       res.status(404).json({ error: 'Beneficiary application not found' });
       return;
     }
-    Object.assign(item, req.body);
+    Object.assign(item, stripUnsafePatchKeys(req.body));
     if (req.body.required_amount !== undefined) item.required_amount = Number(req.body.required_amount);
     if (req.body.collected_amount !== undefined) item.collected_amount = Number(req.body.collected_amount);
     notifyUser(item.user_id, 'Beneficiary Case Update', `Your assistance case "${item.case_title}" status: ${item.status}.`, '/dashboard');
@@ -2825,7 +2959,7 @@ async function startServer() {
   app.patch('/api/admin/partners/:id', requireAdmin, (req: AuthedRequest, res) => {
     const item = db.partner_organizations.find((p) => p.id === req.params.id);
     if (!item) { res.status(404).json({ error: 'Not found' }); return; }
-    Object.assign(item, req.body);
+    Object.assign(item, stripUnsafePatchKeys(req.body));
     logAdminAction(req.currentUser!, 'Updated partner organization', 'partner', item.id);
     saveDb();
     res.json({ partner: item });
@@ -2860,7 +2994,7 @@ async function startServer() {
   app.patch('/api/admin/team/:id', requireAdmin, (req: AuthedRequest, res) => {
     const item = db.team_members.find((t) => t.id === req.params.id);
     if (!item) { res.status(404).json({ error: 'Not found' }); return; }
-    Object.assign(item, req.body);
+    Object.assign(item, stripUnsafePatchKeys(req.body));
     logAdminAction(req.currentUser!, 'Updated team member', 'team_member', item.id);
     saveDb();
     res.json({ member: item });
@@ -2881,7 +3015,7 @@ async function startServer() {
   app.patch('/api/admin/feedback/:id', requireAdmin, (req: AuthedRequest, res) => {
     const item = db.feedback.find((f) => f.id === req.params.id);
     if (!item) { res.status(404).json({ error: 'Not found' }); return; }
-    Object.assign(item, req.body);
+    Object.assign(item, stripUnsafePatchKeys(req.body));
     saveDb();
     res.json({ feedback: item });
   });
@@ -2977,7 +3111,7 @@ async function startServer() {
   const isValidImageUrl = (raw: unknown): raw is string => {
     if (typeof raw !== 'string') return false;
     const val = raw.trim();
-    if (!val || val.length > 2048 || val.startsWith('//')) return false;
+    if (!val || val.length > 2048 || val.startsWith('//') || /[\r\n\0\\]/.test(val)) return false;
     if (val.startsWith('/')) return true;
     try {
       const parsed = new URL(val);
