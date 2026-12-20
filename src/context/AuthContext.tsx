@@ -74,24 +74,73 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const loadSupabaseProfile = useCallback(async (sbUser: {
+    id: string;
+    email?: string;
+    user_metadata?: Record<string, any>;
+    created_at?: string;
+    updated_at?: string;
+  }): Promise<{ profile: Profile; roleError: string | null }> => {
+    if (!supabase) {
+      throw new Error('Supabase client is not initialized.');
+    }
+    const [profileRes, roleRes] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', sbUser.id).maybeSingle(),
+      supabase.from('user_roles').select('role').eq('user_id', sbUser.id).maybeSingle(),
+    ]);
+
+    const rawRole = roleRes.data?.role;
+    const role: Profile['role'] =
+      rawRole === 'super_admin' || rawRole === 'admin' || rawRole === 'registered_user'
+        ? rawRole
+        : 'registered_user';
+
+    const email = sbUser.email || (profileRes.data as any)?.email || '';
+    const fallbackName =
+      sbUser.user_metadata?.full_name ||
+      (email ? email.split('@')[0] : 'Member');
+
+    const profile: Profile = profileRes.data
+      ? {
+          ...(profileRes.data as any),
+          email: (profileRes.data as any).email || email,
+          role,
+        }
+      : {
+          id: sbUser.id,
+          full_name: String(fallbackName),
+          email,
+          phone: sbUser.user_metadata?.phone || '',
+          role,
+          is_active: true,
+          created_at: sbUser.created_at || new Date().toISOString(),
+          updated_at: sbUser.updated_at || new Date().toISOString(),
+        };
+
+    return {
+      profile,
+      roleError: roleRes.error ? roleRes.error.message : null,
+    };
+  }, []);
+
   const refreshUser = useCallback(async () => {
     if (isSupabaseConfigured && supabase) {
       const { data: sessionData } = await supabase.auth.getSession();
-      const sbUser = sessionData.session?.user;
+      const session = sessionData.session;
+      setMemoryAuthToken(session?.access_token || null);
+      const sbUser = session?.user;
       if (!sbUser) {
         setUser(null);
         return;
       }
-      const [profileRes, roleRes] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', sbUser.id).single(),
-        supabase.from('user_roles').select('role').eq('user_id', sbUser.id).maybeSingle(),
-      ]);
-      if (profileRes.data) {
-        setUser({
-          ...(profileRes.data as any),
-          role: (roleRes.data?.role || 'registered_user') as Profile['role'],
-        });
+      const { profile } = await loadSupabaseProfile(sbUser);
+      if (profile.is_active === false) {
+        await supabase.auth.signOut();
+        setMemoryAuthToken(null);
+        setUser(null);
+        return;
       }
+      setUser(profile);
       return;
     }
 
@@ -110,7 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMemoryAuthToken(null);
       setUser(null);
     }
-  }, []);
+  }, [loadSupabaseProfile]);
 
   useEffect(() => {
     let active = true;
@@ -118,6 +167,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await Promise.all([refreshAdminStatus(), refreshUser()]);
       if (active) setLoading(false);
     })();
+
+    if (isSupabaseConfigured && supabase) {
+      const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+        setMemoryAuthToken(session?.access_token || null);
+        if (event === 'SIGNED_OUT') {
+          setUser(null);
+        }
+      });
+      return () => {
+        active = false;
+        sub.subscription.unsubscribe();
+      };
+    }
+
     return () => {
       active = false;
     };
@@ -125,9 +188,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.message);
-      await refreshUser();
+      setMemoryAuthToken(data.session?.access_token || null);
+      if (data.user) {
+        const { profile } = await loadSupabaseProfile(data.user);
+        if (profile.is_active === false) {
+          await supabase.auth.signOut();
+          setMemoryAuthToken(null);
+          setUser(null);
+          throw new Error('This account has been deactivated by an administrator.');
+        }
+        setUser(profile);
+      } else {
+        await refreshUser();
+      }
       return;
     }
     const res = await fetch('/api/auth/login', {
@@ -139,13 +214,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok) throw new Error(data.error || 'Login failed');
     setMemoryAuthToken(data.token);
     setUser(data.user);
-  }, [refreshUser]);
+  }, [loadSupabaseProfile, refreshUser]);
 
   const developerLogin = useCallback(async (email: string, password: string) => {
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.message);
-      await refreshUser();
+      if (!data.user || !data.session?.access_token) {
+        throw new Error('Sign in succeeded but no active session was returned.');
+      }
+      const { profile, roleError } = await loadSupabaseProfile(data.user);
+      if (roleError) {
+        await supabase.auth.signOut();
+        setMemoryAuthToken(null);
+        setUser(null);
+        throw new Error(`Could not verify your role in Supabase (public.user_roles): ${roleError}`);
+      }
+      if (profile.is_active === false) {
+        await supabase.auth.signOut();
+        setMemoryAuthToken(null);
+        setUser(null);
+        throw new Error('This administrator account has been deactivated.');
+      }
+      if (profile.role !== 'admin' && profile.role !== 'super_admin') {
+        await supabase.auth.signOut();
+        setMemoryAuthToken(null);
+        setUser(null);
+        throw new Error(
+          `Signed in as ${profile.email}, but this account does not have Admin access yet (current role: ${profile.role}). Assign the 'super_admin' role to this email in Supabase SQL Editor and sign in again.`
+        );
+      }
+      setMemoryAuthToken(data.session.access_token);
+      setUser(profile);
       return;
     }
     const res = await fetch('/api/auth/developer-login', {
@@ -157,17 +257,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok) throw new Error(data.error || 'Developer sign in failed');
     setMemoryAuthToken(data.token);
     setUser(data.user);
-  }, [refreshUser]);
+  }, [loadSupabaseProfile]);
 
   const register = useCallback(
     async (payload: RegisterPayload) => {
       if (isSupabaseConfigured && supabase) {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email: payload.email,
           password: payload.password,
           options: { data: { full_name: payload.full_name, phone: payload.phone } },
         });
         if (error) throw new Error(error.message);
+        setMemoryAuthToken(data.session?.access_token || null);
+        if (data.session?.user) {
+          // Persist additional profile fields safely (never send role).
+          const profileUpdate: Record<string, any> = {
+            full_name: payload.full_name,
+            phone: payload.phone || null,
+            nagrita_number: payload.nagrita_number || null,
+            blood_group: payload.blood_group || null,
+            address: payload.address || payload.permanent_address || null,
+          };
+          await supabase
+            .from('profiles')
+            .update(profileUpdate)
+            .eq('id', data.session.user.id);
+        }
         await refreshUser();
         return;
       }
@@ -210,7 +325,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfile = useCallback(async (patch: Partial<Profile>) => {
     if (isSupabaseConfigured && supabase && user) {
-      const { error } = await supabase.from('profiles').update(patch).eq('id', user.id);
+      const { role: _role, id: _id, is_active: _active, ...safePatch } = patch as any;
+      const { error } = await supabase.from('profiles').update(safePatch).eq('id', user.id);
       if (error) throw new Error(error.message);
       await refreshUser();
       return;

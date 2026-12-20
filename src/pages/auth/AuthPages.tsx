@@ -446,6 +446,7 @@ export function DeveloperLoginPage() {
   const [showAdminClaim, setShowAdminClaim] = useState(false);
   const [claimForm, setClaimForm] = useState({ full_name: '', email: '', password: '', passcode: '' });
   const [claiming, setClaiming] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const {
     register,
@@ -456,12 +457,15 @@ export function DeveloperLoginPage() {
   });
 
   const onSubmit = async (values: any) => {
+    setAuthError(null);
     try {
       await developerLogin(values.email, values.password);
       toast.success('Authenticated into Developer & Admin Console');
       navigate('/lbc/developer');
     } catch (err: any) {
-      toast.error(err.message || 'Administrator sign in failed');
+      const msg = err.message || 'Administrator sign in failed';
+      setAuthError(msg);
+      toast.error(msg);
     }
   };
 
@@ -500,11 +504,21 @@ export function DeveloperLoginPage() {
                 Admin &amp; Developer Sign In
               </CardTitle>
               <p className="text-xs text-gray-500 mt-1">
-                Restricted operations portal at <code className="font-mono-num text-[#A4161A]">/lbc/developer</code>. Public user accounts cannot access this console.
+                Restricted operations portal at <code className="font-mono-num text-[#A4161A]">/lbc/developer</code>. Only accounts with the <strong>admin</strong> or <strong>super_admin</strong> role can enter.
               </p>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
+            {authError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-[#A4161A]"
+              >
+                <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">{authError}</p>
+              </div>
+            )}
+
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-700">Administrator Email</label>
@@ -522,6 +536,12 @@ export function DeveloperLoginPage() {
                 {isSubmitting ? 'Verifying Credentials...' : 'Sign In to Developer Console'}
               </Button>
             </form>
+
+            {isSupabaseConfigured && (
+              <p className="text-[11px] text-gray-500 leading-relaxed bg-gray-50 border border-gray-200 rounded-md p-2.5">
+                <strong>Using Supabase Auth?</strong> Newly created Auth users start as <code className="font-mono-num">registered_user</code>. Assign <code className="font-mono-num">super_admin</code> in <code className="font-mono-num">public.user_roles</code> using <code className="font-mono-num">006_grant_super_admin_template.sql</code> before signing in here.
+              </p>
+            )}
 
             <div className="pt-3 border-t border-gray-100 text-center">
               <Link to="/" className="text-xs text-gray-500 hover:text-[#252525] hover:underline">

@@ -5,6 +5,8 @@ import {
   ArrowRight,
   Building2,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Droplet,
   HandHeart,
   MapPin,
@@ -17,13 +19,15 @@ import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { lbcApi } from '@/src/services/api';
-import { formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, isSafeHttpUrl, MEDICAL_ELIGIBILITY_NOTE, sanitizeDisplayPhone } from '@/src/lib/utils';
+import { formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, isSafeHttpUrl, isSafeImageUrl, MEDICAL_ELIGIBILITY_NOTE, sanitizeDisplayPhone } from '@/src/lib/utils';
 import type {
   BeneficiaryApplication,
   BlogPost,
   BloodRequestSummary,
   Campaign,
   Donor,
+  GalleryPhoto,
+  HeroSlide,
   OrganizationPaymentSettings,
   PartnerOrganization,
   SiteSettings,
@@ -51,24 +55,30 @@ interface HomepagePayload {
   team_members: TeamMember[];
   payment_settings: OrganizationPaymentSettings;
   verified_donations_recent: Array<{ id: string; donor_name: string; amount: number; payment_date: string; message?: string }>;
+  hero_slides?: HeroSlide[];
+  gallery_preview?: GalleryPhoto[];
 }
 
-const HERO_SLIDES = [
+const DEFAULT_HERO_SLIDES: Array<{ id: string; image_url: string; alt_text: string }> = [
   {
-    src: '/src/assets/images/hero_blood_donation_1797585672105.jpg',
-    alt: 'Voluntary blood donors and nurses at a Laxmi Blood Connect camp',
+    id: 'default-1',
+    image_url: '/src/assets/images/hero_blood_donation_1797585672105.jpg',
+    alt_text: 'Voluntary blood donors and nurses at a Laxmi Blood Connect camp',
   },
   {
-    src: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
-    alt: 'University campus blood donation mobilization drive in Nepal',
+    id: 'default-2',
+    image_url: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
+    alt_text: 'University campus blood donation mobilization drive in Nepal',
   },
   {
-    src: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
-    alt: 'Modern hospital blood bank storage and cross-matching laboratory',
+    id: 'default-3',
+    image_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+    alt_text: 'Modern hospital blood bank storage and cross-matching laboratory',
   },
   {
-    src: '/src/assets/images/blog_blood_science_1797585674387.jpg',
-    alt: 'Clinical blood screening and diagnostic laboratory testing',
+    id: 'default-4',
+    image_url: '/src/assets/images/blog_blood_science_1797585674387.jpg',
+    alt_text: 'Clinical blood screening and diagnostic laboratory testing',
   },
 ];
 
@@ -104,12 +114,26 @@ export function HomePage() {
   const [loading, setLoading] = useState(true);
   const [slideIndex, setSlideIndex] = useState(0);
 
+  const activeSlides = (() => {
+    const custom = (data?.hero_slides || []).filter((s) => s.is_active !== false && isSafeImageUrl(s.image_url));
+    return custom.length > 0 ? custom : DEFAULT_HERO_SLIDES;
+  })();
+
+  const galleryPreview = (data?.gallery_preview || []).filter((g) => isSafeImageUrl(g.image_url));
+
   useEffect(() => {
+    if (slideIndex >= activeSlides.length) {
+      setSlideIndex(0);
+    }
+  }, [activeSlides.length, slideIndex]);
+
+  useEffect(() => {
+    if (activeSlides.length <= 1) return;
     const timer = setInterval(() => {
-      setSlideIndex((prev) => (prev + 1) % HERO_SLIDES.length);
+      setSlideIndex((prev) => (prev + 1) % activeSlides.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, []);
+  }, [activeSlides.length]);
 
   useEffect(() => {
     lbcApi
@@ -132,16 +156,16 @@ export function HomePage() {
 
   return (
     <div className="bg-[#F8F9FA]">
-      {/* 1. First Full-Screen Pure Photo Slideshow (Zero Overlaid Buttons or Matter) */}
+      {/* 1. First Full-Screen Pure Photo Slideshow (Admin-Managed Image URLs) */}
       <section
         aria-label="Laxmi Blood Connect photo slideshow"
-        className="relative w-full h-[calc(100vh-7.25rem)] min-h-[440px] max-h-[820px] overflow-hidden bg-neutral-900"
+        className="group relative w-full h-[calc(100vh-7.25rem)] min-h-[440px] max-h-[820px] overflow-hidden bg-neutral-900"
       >
-        {HERO_SLIDES.map((slide, idx) => (
+        {activeSlides.map((slide, idx) => (
           <img
-            key={slide.src}
-            src={slide.src}
-            alt={slide.alt}
+            key={slide.id}
+            src={slide.image_url}
+            alt={slide.alt_text || 'Laxmi Blood Connect slideshow photo'}
             loading={idx === 0 ? 'eager' : 'lazy'}
             referrerPolicy="no-referrer"
             className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-1000 ${
@@ -149,6 +173,39 @@ export function HomePage() {
             }`}
           />
         ))}
+        {activeSlides.length > 1 && (
+          <>
+            <button
+              type="button"
+              aria-label="Previous slide"
+              onClick={() => setSlideIndex((prev) => (prev - 1 + activeSlides.length) % activeSlides.length)}
+              className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-black/40 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/60 transition-opacity cursor-pointer"
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next slide"
+              onClick={() => setSlideIndex((prev) => (prev + 1) % activeSlides.length)}
+              className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-black/40 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/60 transition-opacity cursor-pointer"
+            >
+              <ChevronRight className="h-5 w-5" />
+            </button>
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2">
+              {activeSlides.map((slide, idx) => (
+                <button
+                  key={slide.id}
+                  type="button"
+                  aria-label={`Show slide ${idx + 1}`}
+                  onClick={() => setSlideIndex(idx)}
+                  className={`h-2 rounded-full transition-all cursor-pointer ${
+                    idx === slideIndex ? 'w-7 bg-white' : 'w-2 bg-white/55 hover:bg-white/80'
+                  }`}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </section>
 
       {/* 2. Headline & Live Blood Request Status Tracker */}
@@ -466,6 +523,50 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* 6b. Photo Gallery Preview (Shown when Admin publishes photos) */}
+      {galleryPreview.length > 0 && (
+        <section className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#252525]">
+                Photo Gallery
+              </h2>
+              <p className="text-base text-gray-600 mt-1.5">
+                Highlights from our blood donation camps and community outreach.
+              </p>
+            </div>
+            <Button asChild variant="outline">
+              <Link to="/gallery">View Full Gallery</Link>
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {galleryPreview.map((photo) => (
+              <Link
+                key={photo.id}
+                to="/gallery"
+                className="group rounded-xl border border-gray-200 bg-white overflow-hidden hover:border-[#D62828]/50 transition-colors"
+              >
+                <div className="aspect-[4/3] bg-gray-100 overflow-hidden">
+                  <img
+                    src={photo.image_url}
+                    alt={photo.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                </div>
+                <div className="p-4">
+                  <p className="text-xs font-semibold text-[#D62828]">{photo.category}</p>
+                  <p className="font-display text-base font-bold text-[#252525] line-clamp-1 mt-0.5">
+                    {photo.title}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 7. Fundraising & Health Stories */}
       <section className="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl space-y-16">

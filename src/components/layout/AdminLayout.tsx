@@ -11,11 +11,13 @@ import {
   HandHeart,
   Handshake,
   HeartPulse,
+  Images,
   LayoutDashboard,
   Mail,
   MapPin,
   Menu,
   MessageSquare,
+  Presentation,
   QrCode,
   Settings,
   Users,
@@ -44,6 +46,8 @@ const ADMIN_NAV = [
   { to: '/lbc/developer/reports', label: '17. Reports & Analytics', icon: BarChart3 },
   { to: '/lbc/developer/settings', label: '18. Locations & Logs', icon: Settings },
   { to: '/lbc/developer/email-logs', label: '19. Email Alerts', icon: Mail },
+  { to: '/lbc/developer/hero-slides', label: '20. Hero Slideshow', icon: Presentation },
+  { to: '/lbc/developer/gallery', label: '21. Photo Gallery', icon: Images },
 ];
 
 export function AdminLayout() {

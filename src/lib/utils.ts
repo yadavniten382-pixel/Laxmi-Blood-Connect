@@ -28,6 +28,19 @@ export function isSafeHttpUrl(url?: string | null): boolean {
   }
 }
 
+export function isSafeImageUrl(url?: string | null): boolean {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('//')) return false;
+  if (trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export function getTelHref(phone?: string | null): string {
   const cleaned = String(phone || '').replace(/[^\d+]/g, '');
   return cleaned ? `tel:${cleaned}` : '#';

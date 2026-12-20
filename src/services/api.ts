@@ -16,6 +16,8 @@ import type {
   DonorApplication,
   EmailNotificationLog,
   FeedbackItem,
+  GalleryPhoto,
+  HeroSlide,
   MedicalFacility,
   Municipality,
   OrganizationDonation,
@@ -175,9 +177,11 @@ export const lbcApi = {
     team_members: TeamMember[];
     payment_settings: OrganizationPaymentSettings;
     verified_donations_recent: Array<{ id: string; donor_name: string; amount: number; payment_date: string; message?: string }>;
+    hero_slides?: HeroSlide[];
+    gallery_preview?: GalleryPhoto[];
   }> {
     if (isSupabaseConfigured && supabase) {
-      const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, hospRes, bbRes] = await Promise.all([
+      const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, slidesRes, galleryRes] = await Promise.all([
         supabase.from('site_settings').select('*'),
         supabase.from('public_donors_view').select('*').eq('is_featured', true).limit(6),
         supabase.from('partner_organizations').select('*').eq('is_published', true).order('display_order'),
@@ -187,8 +191,8 @@ export const lbcApi = {
         supabase.from('team_members').select('*').eq('is_active', true).order('display_order'),
         supabase.from('organization_payment_settings').select('*').eq('is_active', true).limit(1).maybeSingle(),
         supabase.from('donations').select('id,donor_name,amount,payment_date,message').eq('status', 'verified').limit(4),
-        supabase.from('hospitals').select('id', { count: 'exact', head: true }).eq('is_published', true),
-        supabase.from('blood_banks').select('id', { count: 'exact', head: true }).eq('is_published', true),
+        supabase.from('hero_slides').select('*').eq('is_active', true).order('display_order', { ascending: true }),
+        supabase.from('gallery_photos').select('*').eq('is_published', true).order('display_order', { ascending: true }).limit(6),
       ]);
       const settingsObj: Record<string, any> = {};
       for (const row of settingsRes.data || []) settingsObj[row.key] = row.value;
@@ -214,6 +218,8 @@ export const lbcApi = {
         team_members: (teamRes.data || []) as TeamMember[],
         payment_settings: (payRes.data || {}) as OrganizationPaymentSettings,
         verified_donations_recent: (donRes.data || []) as any[],
+        hero_slides: slidesRes.error ? [] : ((slidesRes.data || []) as HeroSlide[]),
+        gallery_preview: galleryRes.error ? [] : ((galleryRes.data || []) as GalleryPhoto[]),
       };
     }
     return cachedApiFetch('/api/public/homepage', 20 * 1000);
@@ -618,5 +624,154 @@ export const lbcApi = {
     logs: EmailNotificationLog[];
   }> {
     return apiFetch('/api/admin/email-notifications');
+  },
+
+  // Hero Slideshow (Image URL Only)
+  async getHeroSlides(): Promise<{ slides: HeroSlide[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('hero_slides')
+        .select('*')
+        .eq('is_active', true)
+        .order('display_order', { ascending: true });
+      if (error) return { slides: [] };
+      return { slides: (data || []) as HeroSlide[] };
+    }
+    return cachedApiFetch('/api/hero-slides', 20 * 1000);
+  },
+  async getAdminHeroSlides(): Promise<{ slides: HeroSlide[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('hero_slides')
+        .select('*')
+        .order('display_order', { ascending: true });
+      if (error) throw new Error(error.message);
+      return { slides: (data || []) as HeroSlide[] };
+    }
+    return apiFetch('/api/admin/hero-slides');
+  },
+  async createAdminHeroSlide(body: Partial<HeroSlide>): Promise<{ slide: HeroSlide }> {
+    invalidatePublicCache();
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('hero_slides')
+        .insert({
+          image_url: String(body.image_url || '').trim(),
+          alt_text: String(body.alt_text || '').trim(),
+          display_order: Number(body.display_order ?? 0),
+          is_active: body.is_active !== false,
+        })
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return { slide: data as HeroSlide };
+    }
+    return apiFetch('/api/admin/hero-slides', { method: 'POST', body: JSON.stringify(body) });
+  },
+  async updateAdminHeroSlide(id: string, body: Partial<HeroSlide>): Promise<{ slide: HeroSlide }> {
+    invalidatePublicCache();
+    if (isSupabaseConfigured && supabase) {
+      const patch: Record<string, any> = {};
+      if (body.image_url !== undefined) patch.image_url = String(body.image_url).trim();
+      if (body.alt_text !== undefined) patch.alt_text = String(body.alt_text).trim();
+      if (body.display_order !== undefined) patch.display_order = Number(body.display_order);
+      if (typeof body.is_active === 'boolean') patch.is_active = body.is_active;
+      const { data, error } = await supabase
+        .from('hero_slides')
+        .update(patch)
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return { slide: data as HeroSlide };
+    }
+    return apiFetch(`/api/admin/hero-slides/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+  },
+  async deleteAdminHeroSlide(id: string): Promise<void> {
+    invalidatePublicCache();
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('hero_slides').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+    await apiFetch(`/api/admin/hero-slides/${id}`, { method: 'DELETE' });
+  },
+
+  // Photo Gallery Collection (Image URL Only)
+  async getGalleryPhotos(category?: string): Promise<{ photos: GalleryPhoto[] }> {
+    if (isSupabaseConfigured && supabase) {
+      let query = supabase
+        .from('gallery_photos')
+        .select('*')
+        .eq('is_published', true)
+        .order('display_order', { ascending: true });
+      if (category) query = query.eq('category', category);
+      const { data, error } = await query;
+      if (error) return { photos: [] };
+      return { photos: (data || []) as GalleryPhoto[] };
+    }
+    const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+    return cachedApiFetch(`/api/gallery${qs}`, 20 * 1000);
+  },
+  async getAdminGallery(): Promise<{ photos: GalleryPhoto[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('gallery_photos')
+        .select('*')
+        .order('display_order', { ascending: true });
+      if (error) throw new Error(error.message);
+      return { photos: (data || []) as GalleryPhoto[] };
+    }
+    return apiFetch('/api/admin/gallery');
+  },
+  async createAdminGalleryPhoto(body: Partial<GalleryPhoto>): Promise<{ photo: GalleryPhoto }> {
+    invalidatePublicCache();
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('gallery_photos')
+        .insert({
+          title: String(body.title || '').trim(),
+          category: String(body.category || 'Community Drives').trim() || 'Community Drives',
+          caption: String(body.caption || '').trim() || null,
+          image_url: String(body.image_url || '').trim(),
+          display_order: Number(body.display_order ?? 0),
+          is_published: body.is_published !== false,
+        })
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return { photo: data as GalleryPhoto };
+    }
+    return apiFetch('/api/admin/gallery', { method: 'POST', body: JSON.stringify(body) });
+  },
+  async updateAdminGalleryPhoto(id: string, body: Partial<GalleryPhoto>): Promise<{ photo: GalleryPhoto }> {
+    invalidatePublicCache();
+    if (isSupabaseConfigured && supabase) {
+      const patch: Record<string, any> = {};
+      if (body.title !== undefined) patch.title = String(body.title).trim();
+      if (body.category !== undefined) patch.category = String(body.category).trim() || 'Community Drives';
+      if (body.caption !== undefined) patch.caption = String(body.caption).trim() || null;
+      if (body.image_url !== undefined) patch.image_url = String(body.image_url).trim();
+      if (body.display_order !== undefined) patch.display_order = Number(body.display_order);
+      if (typeof body.is_published === 'boolean') patch.is_published = body.is_published;
+      const { data, error } = await supabase
+        .from('gallery_photos')
+        .update(patch)
+        .eq('id', id)
+        .select()
+        .single();
+      if (error) throw new Error(error.message);
+      return { photo: data as GalleryPhoto };
+    }
+    return apiFetch(`/api/admin/gallery/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+  },
+  async deleteAdminGalleryPhoto(id: string): Promise<void> {
+    invalidatePublicCache();
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('gallery_photos').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+    await apiFetch(`/api/admin/gallery/${id}`, { method: 'DELETE' });
   },
 };

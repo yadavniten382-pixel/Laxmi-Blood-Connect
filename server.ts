@@ -109,6 +109,8 @@ interface LbcDatabase {
   feedback: Array<Record<string, any>>;
   notifications: Array<Record<string, any>>;
   email_notifications?: Array<Record<string, any>>;
+  hero_slides?: Array<Record<string, any>>;
+  gallery_photos?: Array<Record<string, any>>;
   site_settings: Record<string, any>;
   visitors_count?: number;
   visitors_real_tracked?: boolean;
@@ -821,6 +823,45 @@ function createInitialDb(): LbcDatabase {
     visitors_real_tracked: false,
     visitors_reset_v2: true,
     email_notifications: [],
+    hero_slides: [
+      {
+        id: 'slide-1',
+        image_url: '/src/assets/images/hero_blood_donation_1797585672105.jpg',
+        alt_text: 'Voluntary blood donors and nurses at a Laxmi Blood Connect camp',
+        display_order: 1,
+        is_active: true,
+        created_at: '2025-01-01T00:00:00.000Z',
+        updated_at: '2025-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'slide-2',
+        image_url: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
+        alt_text: 'University campus blood donation mobilization drive in Nepal',
+        display_order: 2,
+        is_active: true,
+        created_at: '2025-01-01T00:00:00.000Z',
+        updated_at: '2025-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'slide-3',
+        image_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+        alt_text: 'Modern hospital blood bank storage and cross-matching laboratory',
+        display_order: 3,
+        is_active: true,
+        created_at: '2025-01-01T00:00:00.000Z',
+        updated_at: '2025-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'slide-4',
+        image_url: '/src/assets/images/blog_blood_science_1797585674387.jpg',
+        alt_text: 'Clinical blood screening and diagnostic laboratory testing',
+        display_order: 4,
+        is_active: true,
+        created_at: '2025-01-01T00:00:00.000Z',
+        updated_at: '2025-01-01T00:00:00.000Z',
+      },
+    ],
+    gallery_photos: [],
     admin_activity_logs: [],
     file_registry: {},
   };
@@ -856,6 +897,14 @@ function loadDb(): LbcDatabase {
   }
   if (!Array.isArray(parsed.email_notifications)) {
     parsed.email_notifications = [];
+    changed = true;
+  }
+  if (!Array.isArray(parsed.hero_slides)) {
+    parsed.hero_slides = createInitialDb().hero_slides || [];
+    changed = true;
+  }
+  if (!Array.isArray(parsed.gallery_photos)) {
+    parsed.gallery_photos = [];
     changed = true;
   }
   for (const amb of parsed.ambulance_services || []) {
@@ -1336,17 +1385,131 @@ interface AuthedRequest extends Request {
   currentUser?: StoredUser;
 }
 
-function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
-  const header = req.headers.authorization;
-  if (header && header.startsWith('Bearer ')) {
-    const token = header.slice(7).trim();
-    const payload = verifyToken(token);
-    if (payload) {
-      const user = db.users.find((u) => u.id === payload.sub && u.is_active);
-      if (user) req.currentUser = user;
-    }
+const supabaseTokenCache = new Map<string, { user: StoredUser; expiresAt: number }>();
+
+function getSupabaseServerConfig(): { url: string; anonKey: string } | null {
+  const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
+  if (!url.startsWith('http') || anonKey.length <= 20) return null;
+  return { url, anonKey };
+}
+
+async function verifySupabaseAccessToken(token: string): Promise<StoredUser | null> {
+  const cfg = getSupabaseServerConfig();
+  if (!cfg || token.length < 20) return null;
+
+  const cacheKey = crypto.createHash('sha256').update(token).digest('hex');
+  const now = Date.now();
+  const cached = supabaseTokenCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.user;
   }
-  next();
+
+  try {
+    const headers = {
+      apikey: cfg.anonKey,
+      Authorization: `Bearer ${token}`,
+    };
+    const userRes = await fetch(`${cfg.url}/auth/v1/user`, {
+      headers,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!userRes.ok) return null;
+    const sbUser = (await userRes.json()) as {
+      id?: string;
+      email?: string;
+      user_metadata?: { full_name?: string; phone?: string };
+      created_at?: string;
+      updated_at?: string;
+    };
+    if (!sbUser?.id || !sbUser?.email) return null;
+
+    const [roleRes, profileRes] = await Promise.all([
+      fetch(`${cfg.url}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(sbUser.id)}&select=role&limit=1`, {
+        headers,
+        signal: AbortSignal.timeout(6000),
+      }),
+      fetch(`${cfg.url}/rest/v1/profiles?id=eq.${encodeURIComponent(sbUser.id)}&select=id,full_name,email,phone,avatar_url,blood_group,nagrita_number,address,is_active,created_at,updated_at&limit=1`, {
+        headers,
+        signal: AbortSignal.timeout(6000),
+      }),
+    ]);
+
+    let resolvedRole: UserRole = 'registered_user';
+    if (roleRes.ok) {
+      const roles = (await roleRes.json()) as Array<{ role?: string }>;
+      const candidate = roles?.[0]?.role;
+      if (candidate === 'super_admin' || candidate === 'admin' || candidate === 'registered_user') {
+        resolvedRole = candidate;
+      }
+    }
+
+    let profile: Record<string, any> | null = null;
+    if (profileRes.ok) {
+      const rows = (await profileRes.json()) as Array<Record<string, any>>;
+      profile = rows?.[0] || null;
+    }
+
+    if (profile && profile.is_active === false) {
+      return null;
+    }
+
+    const fallbackName =
+      sbUser.user_metadata?.full_name ||
+      sbUser.email.split('@')[0] ||
+      'User';
+
+    const verifiedUser: StoredUser = {
+      id: sbUser.id,
+      full_name: String(profile?.full_name || fallbackName),
+      email: String(profile?.email || sbUser.email),
+      phone: profile?.phone || sbUser.user_metadata?.phone || '',
+      avatar_url: profile?.avatar_url || undefined,
+      blood_group: profile?.blood_group || undefined,
+      nagrita_number: profile?.nagrita_number || undefined,
+      address: profile?.address || undefined,
+      role: resolvedRole,
+      is_active: true,
+      password_hash: '',
+      created_at: String(profile?.created_at || sbUser.created_at || nowIso()),
+      updated_at: String(profile?.updated_at || sbUser.updated_at || nowIso()),
+    };
+
+    if (supabaseTokenCache.size > 500) {
+      for (const [k, v] of supabaseTokenCache.entries()) {
+        if (v.expiresAt <= now) supabaseTokenCache.delete(k);
+      }
+      if (supabaseTokenCache.size > 500) supabaseTokenCache.clear();
+    }
+
+    // Keep short TTL for non-admin tokens so role promotions take effect quickly.
+    const ttlMs = resolvedRole === 'admin' || resolvedRole === 'super_admin' ? 60_000 : 10_000;
+    supabaseTokenCache.set(cacheKey, { user: verifiedUser, expiresAt: now + ttlMs });
+    return verifiedUser;
+  } catch {
+    return null;
+  }
+}
+
+async function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
+  try {
+    const header = req.headers.authorization;
+    if (header && header.startsWith('Bearer ')) {
+      const token = header.slice(7).trim();
+      const payload = verifyToken(token);
+      if (payload) {
+        const user = db.users.find((u) => u.id === payload.sub && u.is_active);
+        if (user) req.currentUser = user;
+      } else if (token.includes('.')) {
+        const sbUser = await verifySupabaseAccessToken(token);
+        if (sbUser) req.currentUser = sbUser;
+      }
+    }
+  } catch {
+    // Fail closed: leave req.currentUser undefined
+  } finally {
+    next();
+  }
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -1788,6 +1951,13 @@ async function startServer() {
           .filter((d) => d.status === 'verified')
           .slice(0, 4)
           .map((d) => ({ id: d.id, donor_name: d.donor_name, amount: d.amount, payment_date: d.payment_date, message: d.message })),
+        hero_slides: (db.hero_slides || [])
+          .filter((s) => s.is_active !== false)
+          .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0)),
+        gallery_preview: (db.gallery_photos || [])
+          .filter((g) => g.is_published !== false)
+          .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0))
+          .slice(0, 6),
       });
     }
     sendCachedPayload(req, res, cachedHomepagePayload, 'public, max-age=10');
@@ -2832,6 +3002,176 @@ async function startServer() {
       notification_email: getOrgNotificationEmail(),
       logs: Array.isArray(db.email_notifications) ? db.email_notifications : [],
     });
+  });
+
+  // 17. Hero Slideshow & Photo Gallery (Image URL Only)
+  const isValidImageUrl = (raw: unknown): raw is string => {
+    if (typeof raw !== 'string') return false;
+    const val = raw.trim();
+    if (!val || val.length > 2048 || val.startsWith('//')) return false;
+    if (val.startsWith('/')) return true;
+    try {
+      const parsed = new URL(val);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  };
+
+  app.get('/api/hero-slides', (_req, res) => {
+    const slides = (db.hero_slides || [])
+      .filter((s) => s.is_active !== false)
+      .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
+    res.json({ slides });
+  });
+
+  app.get('/api/gallery', (req, res) => {
+    const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    let photos = (db.gallery_photos || [])
+      .filter((g) => g.is_published !== false)
+      .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
+    if (category) {
+      photos = photos.filter((g) => g.category === category);
+    }
+    res.json({ photos });
+  });
+
+  app.get('/api/admin/hero-slides', requireAdmin, (_req, res) => {
+    const slides = (db.hero_slides || [])
+      .slice()
+      .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
+    res.json({ slides });
+  });
+
+  app.post('/api/admin/hero-slides', requireAdmin, (req: AuthedRequest, res) => {
+    const { image_url, alt_text, display_order, is_active } = req.body || {};
+    if (!isValidImageUrl(image_url)) {
+      res.status(400).json({ error: 'Please provide a valid image URL (https://, http://, or local /path). Data/base64 images are not allowed.' });
+      return;
+    }
+    if (!Array.isArray(db.hero_slides)) db.hero_slides = [];
+    const ts = nowIso();
+    const slide = {
+      id: uuid(),
+      image_url: image_url.trim(),
+      alt_text: String(alt_text || '').trim().slice(0, 300),
+      display_order: Number.isFinite(Number(display_order)) ? Number(display_order) : db.hero_slides.length + 1,
+      is_active: is_active !== false,
+      created_at: ts,
+      updated_at: ts,
+    };
+    db.hero_slides.push(slide);
+    logAdminAction(req.currentUser!, `Added hero slide`, 'hero_slide', slide.id);
+    saveDb();
+    res.status(201).json({ slide });
+  });
+
+  app.patch('/api/admin/hero-slides/:id', requireAdmin, (req: AuthedRequest, res) => {
+    if (!Array.isArray(db.hero_slides)) db.hero_slides = [];
+    const slide = db.hero_slides.find((s) => s.id === req.params.id);
+    if (!slide) {
+      res.status(404).json({ error: 'Slide not found' });
+      return;
+    }
+    const { image_url, alt_text, display_order, is_active } = req.body || {};
+    if (image_url !== undefined) {
+      if (!isValidImageUrl(image_url)) {
+        res.status(400).json({ error: 'Please provide a valid image URL (https://, http://, or local /path). Data/base64 images are not allowed.' });
+        return;
+      }
+      slide.image_url = image_url.trim();
+    }
+    if (alt_text !== undefined) slide.alt_text = String(alt_text || '').trim().slice(0, 300);
+    if (display_order !== undefined && Number.isFinite(Number(display_order))) slide.display_order = Number(display_order);
+    if (typeof is_active === 'boolean') slide.is_active = is_active;
+    slide.updated_at = nowIso();
+    logAdminAction(req.currentUser!, `Updated hero slide`, 'hero_slide', slide.id);
+    saveDb();
+    res.json({ slide });
+  });
+
+  app.delete('/api/admin/hero-slides/:id', requireAdmin, (req: AuthedRequest, res) => {
+    if (!Array.isArray(db.hero_slides)) db.hero_slides = [];
+    db.hero_slides = db.hero_slides.filter((s) => s.id !== req.params.id);
+    logAdminAction(req.currentUser!, `Deleted hero slide`, 'hero_slide', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/gallery', requireAdmin, (_req, res) => {
+    const photos = (db.gallery_photos || [])
+      .slice()
+      .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
+    res.json({ photos });
+  });
+
+  app.post('/api/admin/gallery', requireAdmin, (req: AuthedRequest, res) => {
+    const { title, category, caption, image_url, display_order, is_published } = req.body || {};
+    if (!title || !String(title).trim()) {
+      res.status(400).json({ error: 'Photo title is required.' });
+      return;
+    }
+    if (!isValidImageUrl(image_url)) {
+      res.status(400).json({ error: 'Please provide a valid image URL (https://, http://, or local /path). Data/base64 images are not allowed.' });
+      return;
+    }
+    if (!Array.isArray(db.gallery_photos)) db.gallery_photos = [];
+    const ts = nowIso();
+    const photo = {
+      id: uuid(),
+      title: String(title).trim().slice(0, 180),
+      category: String(category || 'Community Drives').trim().slice(0, 80) || 'Community Drives',
+      caption: String(caption || '').trim().slice(0, 500),
+      image_url: image_url.trim(),
+      display_order: Number.isFinite(Number(display_order)) ? Number(display_order) : db.gallery_photos.length + 1,
+      is_published: is_published !== false,
+      created_at: ts,
+      updated_at: ts,
+    };
+    db.gallery_photos.push(photo);
+    logAdminAction(req.currentUser!, `Added gallery photo "${photo.title}"`, 'gallery_photo', photo.id);
+    saveDb();
+    res.status(201).json({ photo });
+  });
+
+  app.patch('/api/admin/gallery/:id', requireAdmin, (req: AuthedRequest, res) => {
+    if (!Array.isArray(db.gallery_photos)) db.gallery_photos = [];
+    const photo = db.gallery_photos.find((g) => g.id === req.params.id);
+    if (!photo) {
+      res.status(404).json({ error: 'Gallery photo not found' });
+      return;
+    }
+    const { title, category, caption, image_url, display_order, is_published } = req.body || {};
+    if (title !== undefined) {
+      if (!String(title).trim()) {
+        res.status(400).json({ error: 'Photo title cannot be empty.' });
+        return;
+      }
+      photo.title = String(title).trim().slice(0, 180);
+    }
+    if (category !== undefined) photo.category = String(category || 'Community Drives').trim().slice(0, 80) || 'Community Drives';
+    if (caption !== undefined) photo.caption = String(caption || '').trim().slice(0, 500);
+    if (image_url !== undefined) {
+      if (!isValidImageUrl(image_url)) {
+        res.status(400).json({ error: 'Please provide a valid image URL (https://, http://, or local /path). Data/base64 images are not allowed.' });
+        return;
+      }
+      photo.image_url = image_url.trim();
+    }
+    if (display_order !== undefined && Number.isFinite(Number(display_order))) photo.display_order = Number(display_order);
+    if (typeof is_published === 'boolean') photo.is_published = is_published;
+    photo.updated_at = nowIso();
+    logAdminAction(req.currentUser!, `Updated gallery photo "${photo.title}"`, 'gallery_photo', photo.id);
+    saveDb();
+    res.json({ photo });
+  });
+
+  app.delete('/api/admin/gallery/:id', requireAdmin, (req: AuthedRequest, res) => {
+    if (!Array.isArray(db.gallery_photos)) db.gallery_photos = [];
+    db.gallery_photos = db.gallery_photos.filter((g) => g.id !== req.params.id);
+    logAdminAction(req.currentUser!, `Deleted gallery photo`, 'gallery_photo', req.params.id);
+    saveDb();
+    res.json({ ok: true });
   });
 
   // ==========================================================================

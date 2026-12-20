@@ -17,6 +17,7 @@ import { AmbulancesPage } from '@/src/pages/public/AmbulancesPage';
 import { CampaignDetailPage, CampaignsPage } from '@/src/pages/public/CampaignsPage';
 import { BlogDetailPage, BlogsPage } from '@/src/pages/public/BlogsPage';
 import { FundraisingPage } from '@/src/pages/public/FundraisingPage';
+import { GalleryPage } from '@/src/pages/public/GalleryPage';
 import { DeveloperLoginPage, ForgotPasswordPage, LoginPage, RegisterPage } from '@/src/pages/auth/AuthPages';
 import { UserDashboardPage } from '@/src/pages/dashboard/UserDashboardPage';
 import { AdminOverviewPage } from '@/src/pages/admin/AdminOverviewPage';
@@ -43,6 +44,7 @@ import {
   AdminSettingsPage,
   AdminTeamPage,
 } from '@/src/pages/admin/AdminOrgModules';
+import { AdminGalleryPage, AdminHeroSlidesPage } from '@/src/pages/admin/AdminMediaModules';
 
 export default function App() {
   return (
@@ -62,6 +64,7 @@ export default function App() {
             <Route path="/blogs" element={<BlogsPage />} />
             <Route path="/blogs/:slug" element={<BlogDetailPage />} />
             <Route path="/fundraising" element={<FundraisingPage />} />
+            <Route path="/gallery" element={<GalleryPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -95,6 +98,8 @@ export default function App() {
               <Route path="reports" element={<AdminReportsPage />} />
               <Route path="settings" element={<AdminSettingsPage />} />
               <Route path="email-logs" element={<AdminEmailNotificationsPage />} />
+              <Route path="hero-slides" element={<AdminHeroSlidesPage />} />
+              <Route path="gallery" element={<AdminGalleryPage />} />
             </Route>
           </Route>
 

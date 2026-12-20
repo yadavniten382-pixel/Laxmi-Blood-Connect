@@ -1,0 +1,714 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  ImagePlus,
+  Images,
+  Pencil,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/src/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
+import { Input, Textarea } from '@/src/components/ui/input';
+import { lbcApi } from '@/src/services/api';
+import { isSafeImageUrl } from '@/src/lib/utils';
+import type { GalleryPhoto, HeroSlide } from '@/src/types/lbc';
+
+const GALLERY_CATEGORY_PRESETS = [
+  'Community Drives',
+  'Blood Camps',
+  'Hospital Visits',
+  'Volunteers',
+  'Awareness Events',
+  'Awards & Recognition',
+];
+
+function ImagePreview({ url, alt }: { url: string; alt?: string }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [url]);
+
+  if (!url.trim() || !isSafeImageUrl(url)) {
+    return (
+      <div className="aspect-[16/9] w-full rounded-lg border border-dashed border-gray-300 bg-gray-50 flex flex-col items-center justify-center text-xs text-gray-500 p-4 text-center">
+        <ImagePlus className="h-6 w-6 mb-1.5 text-gray-400" />
+        Paste a valid image URL (https://...) to preview
+      </div>
+    );
+  }
+
+  if (failed) {
+    return (
+      <div className="aspect-[16/9] w-full rounded-lg border border-red-200 bg-red-50 flex flex-col items-center justify-center text-xs text-[#A4161A] p-4 text-center">
+        Unable to load preview from this URL. Make sure it points directly to a public image file.
+      </div>
+    );
+  }
+
+  return (
+    <div className="aspect-[16/9] w-full rounded-lg border border-gray-200 bg-gray-100 overflow-hidden">
+      <img
+        src={url.trim()}
+        alt={alt || 'Preview'}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="h-full w-full object-cover"
+      />
+    </div>
+  );
+}
+
+export function AdminHeroSlidesPage() {
+  const [slides, setSlides] = useState<HeroSlide[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    image_url: '',
+    alt_text: '',
+    display_order: 1,
+    is_active: true,
+  });
+
+  const loadSlides = async () => {
+    setLoadError(null);
+    try {
+      const res = await lbcApi.getAdminHeroSlides();
+      setSlides(res.slides || []);
+    } catch (err: any) {
+      setLoadError(err.message || 'Failed to load hero slides');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadSlides();
+  }, []);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setForm({
+      image_url: '',
+      alt_text: '',
+      display_order: slides.length + 1,
+      is_active: true,
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = form.image_url.trim();
+    if (!isSafeImageUrl(url)) {
+      toast.error('Please enter a valid image URL starting with https://, http://, or /. Data/base64 URLs are not stored.');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (editingId) {
+        await lbcApi.updateAdminHeroSlide(editingId, { ...form, image_url: url });
+        toast.success('Hero slide updated');
+      } else {
+        await lbcApi.createAdminHeroSlide({ ...form, image_url: url });
+        toast.success('Hero slide added to public slideshow');
+      }
+      await loadSlides();
+      setEditingId(null);
+      setForm({
+        image_url: '',
+        alt_text: '',
+        display_order: slides.length + 2,
+        is_active: true,
+      });
+    } catch (err: any) {
+      toast.error(err.message || 'Could not save hero slide');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEdit = (slide: HeroSlide) => {
+    setEditingId(slide.id);
+    setForm({
+      image_url: slide.image_url,
+      alt_text: slide.alt_text || '',
+      display_order: Number(slide.display_order || 0),
+      is_active: slide.is_active !== false,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleToggleActive = async (slide: HeroSlide) => {
+    try {
+      await lbcApi.updateAdminHeroSlide(slide.id, { is_active: !slide.is_active });
+      toast.success(slide.is_active ? 'Slide hidden from homepage' : 'Slide published to homepage');
+      await loadSlides();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update slide');
+    }
+  };
+
+  const handleMove = async (index: number, direction: -1 | 1) => {
+    const swapIdx = index + direction;
+    if (swapIdx < 0 || swapIdx >= slides.length) return;
+    const current = slides[index];
+    const target = slides[swapIdx];
+    try {
+      await Promise.all([
+        lbcApi.updateAdminHeroSlide(current.id, { display_order: target.display_order }),
+        lbcApi.updateAdminHeroSlide(target.id, { display_order: current.display_order }),
+      ]);
+      await loadSlides();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to reorder slides');
+    }
+  };
+
+  const handleDelete = async (slide: HeroSlide) => {
+    try {
+      await lbcApi.deleteAdminHeroSlide(slide.id);
+      toast.success('Hero slide deleted');
+      if (editingId === slide.id) resetForm();
+      await loadSlides();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete slide');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold text-[#252525]">Hero Slideshow Manager</h1>
+        <p className="text-sm text-gray-600 mt-1">
+          Manage the full-screen photo slideshow on the public homepage. Only the image URL is saved in the database.
+        </p>
+      </div>
+
+      {loadError && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">Setup needed in Supabase</p>
+          <p className="text-xs mt-1">
+            {loadError}. Run <code className="font-mono-num">supabase/migrations/007_hero_slides_and_gallery.sql</code> in your Supabase SQL Editor to create the <code className="font-mono-num">hero_slides</code> table.
+          </p>
+        </div>
+      )}
+
+      {/* Add / Edit Slide Form */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle className="text-lg">
+            {editingId ? 'Edit Slideshow Photo' : 'Add Slideshow Photo URL'}
+          </CardTitle>
+          {editingId && (
+            <Button type="button" size="sm" variant="ghost" onClick={resetForm}>
+              <X className="h-4 w-4" />
+              Cancel Edit
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-700">Image URL *</label>
+                <Input
+                  type="url"
+                  required
+                  placeholder="https://example.com/photo.jpg"
+                  value={form.image_url}
+                  onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
+                />
+                <p className="mt-1 text-[11px] text-gray-500">
+                  Paste a direct public image URL (https://...) or local asset path (/...). Only this URL is saved in the database.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-700">Description / Alt Text</label>
+                <Input
+                  placeholder="Voluntary blood donation camp in Sarlahi"
+                  value={form.alt_text}
+                  onChange={(e) => setForm((f) => ({ ...f, alt_text: e.target.value }))}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-700">Display Order</label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.display_order}
+                    onChange={(e) => setForm((f) => ({ ...f, display_order: Number(e.target.value || 0) }))}
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-sm text-gray-700 pb-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.is_active}
+                    onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
+                    className="h-4 w-4 rounded border-gray-300 text-[#D62828]"
+                  />
+                  Show on public homepage
+                </label>
+              </div>
+
+              <Button type="submit" disabled={saving}>
+                <ImagePlus className="h-4 w-4" />
+                {saving ? 'Saving...' : editingId ? 'Update Slide' : 'Add Slide to Slideshow'}
+              </Button>
+            </div>
+
+            <div className="lg:col-span-5 space-y-2">
+              <p className="text-xs font-semibold text-gray-700">Live Preview</p>
+              <ImagePreview url={form.image_url} alt={form.alt_text} />
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {/* Slides List */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Slideshow Photos ({slides.length})</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <p className="text-sm text-gray-500 py-6 text-center">Loading slides...</p>
+          ) : slides.length === 0 ? (
+            <p className="text-sm text-gray-500 py-8 text-center">
+              No slides added yet. Add your first image URL above to customize the homepage slideshow.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {slides.map((slide, idx) => (
+                <div
+                  key={slide.id}
+                  className={`rounded-xl border overflow-hidden flex flex-col bg-white ${
+                    slide.is_active ? 'border-gray-200' : 'border-dashed border-gray-300 opacity-75'
+                  }`}
+                >
+                  <div className="aspect-[16/9] bg-gray-100 overflow-hidden relative">
+                    <img
+                      src={slide.image_url}
+                      alt={slide.alt_text || 'Hero slide'}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white">
+                      #{slide.display_order}
+                    </span>
+                    <span
+                      className={`absolute top-2 right-2 rounded px-2 py-0.5 text-[11px] font-bold ${
+                        slide.is_active ? 'bg-emerald-600 text-white' : 'bg-gray-600 text-white'
+                      }`}
+                    >
+                      {slide.is_active ? 'Active' : 'Hidden'}
+                    </span>
+                  </div>
+                  <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-[#252525] line-clamp-1">
+                        {slide.alt_text || 'Untitled Slide'}
+                      </p>
+                      <a
+                        href={isSafeImageUrl(slide.image_url) ? slide.image_url : '#'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-[#D62828] max-w-full"
+                      >
+                        <span className="truncate">{slide.image_url}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100">
+                      <Button size="sm" variant="outline" onClick={() => handleMove(idx, -1)} disabled={idx === 0} aria-label="Move up">
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => handleMove(idx, 1)} disabled={idx === slides.length - 1} aria-label="Move down">
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => handleToggleActive(slide)}>
+                        {slide.is_active ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        {slide.is_active ? 'Hide' : 'Show'}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => handleEdit(slide)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-[#A4161A] ml-auto" onClick={() => handleDelete(slide)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export function AdminGalleryPage() {
+  const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [filterCategory, setFilterCategory] = useState('All');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    title: '',
+    category: 'Community Drives',
+    image_url: '',
+    caption: '',
+    display_order: 1,
+    is_published: true,
+  });
+
+  const loadPhotos = async () => {
+    setLoadError(null);
+    try {
+      const res = await lbcApi.getAdminGallery();
+      setPhotos(res.photos || []);
+    } catch (err: any) {
+      setLoadError(err.message || 'Failed to load gallery photos');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPhotos();
+  }, []);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(['All']);
+    for (const p of photos) {
+      if (p.category) set.add(p.category);
+    }
+    return Array.from(set);
+  }, [photos]);
+
+  const filtered = useMemo(() => {
+    if (filterCategory === 'All') return photos;
+    return photos.filter((p) => p.category === filterCategory);
+  }, [photos, filterCategory]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setForm({
+      title: '',
+      category: 'Community Drives',
+      image_url: '',
+      caption: '',
+      display_order: photos.length + 1,
+      is_published: true,
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = form.image_url.trim();
+    if (!form.title.trim()) {
+      toast.error('Please enter a title for the photo.');
+      return;
+    }
+    if (!isSafeImageUrl(url)) {
+      toast.error('Please enter a valid image URL starting with https://, http://, or /. Data/base64 URLs are not stored.');
+      return;
+    }
+    setSaving(true);
+    try {
+      if (editingId) {
+        await lbcApi.updateAdminGalleryPhoto(editingId, { ...form, image_url: url });
+        toast.success('Gallery photo updated');
+      } else {
+        await lbcApi.createAdminGalleryPhoto({ ...form, image_url: url });
+        toast.success('Photo added to public gallery');
+      }
+      await loadPhotos();
+      setEditingId(null);
+      setForm({
+        title: '',
+        category: form.category || 'Community Drives',
+        image_url: '',
+        caption: '',
+        display_order: photos.length + 2,
+        is_published: true,
+      });
+    } catch (err: any) {
+      toast.error(err.message || 'Could not save gallery photo');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEdit = (photo: GalleryPhoto) => {
+    setEditingId(photo.id);
+    setForm({
+      title: photo.title,
+      category: photo.category || 'Community Drives',
+      image_url: photo.image_url,
+      caption: photo.caption || '',
+      display_order: Number(photo.display_order || 0),
+      is_published: photo.is_published !== false,
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleTogglePublished = async (photo: GalleryPhoto) => {
+    try {
+      await lbcApi.updateAdminGalleryPhoto(photo.id, { is_published: !photo.is_published });
+      toast.success(photo.is_published ? 'Photo hidden from public gallery' : 'Photo published');
+      await loadPhotos();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update status');
+    }
+  };
+
+  const handleDelete = async (photo: GalleryPhoto) => {
+    try {
+      await lbcApi.deleteAdminGalleryPhoto(photo.id);
+      toast.success('Photo deleted from gallery');
+      if (editingId === photo.id) resetForm();
+      await loadPhotos();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete photo');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">Photo Gallery Collection</h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Add and organize photos for the public <strong>/gallery</strong> page. Only the image URL is saved in the database.
+          </p>
+        </div>
+        <Button asChild size="sm" variant="outline">
+          <a href="/gallery" target="_blank" rel="noopener noreferrer">
+            <ExternalLink className="h-3.5 w-3.5" />
+            Open Public Gallery
+          </a>
+        </Button>
+      </div>
+
+      {loadError && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">Setup needed in Supabase</p>
+          <p className="text-xs mt-1">
+            {loadError}. Run <code className="font-mono-num">supabase/migrations/007_hero_slides_and_gallery.sql</code> in your Supabase SQL Editor to create the <code className="font-mono-num">gallery_photos</code> table.
+          </p>
+        </div>
+      )}
+
+      {/* Add / Edit Photo Form */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle className="text-lg">
+            {editingId ? 'Edit Gallery Photo' : 'Add Photo URL to Collection'}
+          </CardTitle>
+          {editingId && (
+            <Button type="button" size="sm" variant="ghost" onClick={resetForm}>
+              <X className="h-4 w-4" />
+              Cancel Edit
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-700">Title *</label>
+                  <Input
+                    required
+                    placeholder="Malangwa Youth Blood Drive"
+                    value={form.title}
+                    onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-700">Category / Album</label>
+                  <Input
+                    list="lbc-gallery-categories"
+                    placeholder="Community Drives"
+                    value={form.category}
+                    onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
+                  />
+                  <datalist id="lbc-gallery-categories">
+                    {GALLERY_CATEGORY_PRESETS.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-700">Image URL *</label>
+                <Input
+                  type="url"
+                  required
+                  placeholder="https://example.com/gallery-photo.jpg"
+                  value={form.image_url}
+                  onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
+                />
+                <p className="mt-1 text-[11px] text-gray-500">
+                  Paste a direct public image URL (https://...) or local asset path (/...). Only this URL is saved in the database.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-700">Caption (Optional)</label>
+                <Textarea
+                  placeholder="Brief description of the event or moment..."
+                  value={form.caption}
+                  onChange={(e) => setForm((f) => ({ ...f, caption: e.target.value }))}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-700">Display Order</label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.display_order}
+                    onChange={(e) => setForm((f) => ({ ...f, display_order: Number(e.target.value || 0) }))}
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-sm text-gray-700 pb-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.is_published}
+                    onChange={(e) => setForm((f) => ({ ...f, is_published: e.target.checked }))}
+                    className="h-4 w-4 rounded border-gray-300 text-[#D62828]"
+                  />
+                  Publish on public gallery
+                </label>
+              </div>
+
+              <Button type="submit" disabled={saving}>
+                <Images className="h-4 w-4" />
+                {saving ? 'Saving...' : editingId ? 'Update Photo' : 'Add to Gallery'}
+              </Button>
+            </div>
+
+            <div className="lg:col-span-5 space-y-2">
+              <p className="text-xs font-semibold text-gray-700">Live Preview</p>
+              <ImagePreview url={form.image_url} alt={form.title} />
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {/* Gallery Grid */}
+      <Card>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 space-y-0">
+          <CardTitle className="text-lg">Collection ({filtered.length})</CardTitle>
+          {categories.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setFilterCategory(cat)}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold cursor-pointer ${
+                    filterCategory === cat
+                      ? 'bg-[#D62828] text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <p className="text-sm text-gray-500 py-6 text-center">Loading gallery...</p>
+          ) : filtered.length === 0 ? (
+            <p className="text-sm text-gray-500 py-8 text-center">
+              No photos in this collection yet. Add your first photo URL above.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filtered.map((photo) => (
+                <div
+                  key={photo.id}
+                  className={`rounded-xl border overflow-hidden flex flex-col bg-white ${
+                    photo.is_published ? 'border-gray-200' : 'border-dashed border-gray-300 opacity-75'
+                  }`}
+                >
+                  <div className="aspect-[4/3] bg-gray-100 overflow-hidden relative">
+                    <img
+                      src={photo.image_url}
+                      alt={photo.title}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white">
+                      #{photo.display_order}
+                    </span>
+                    <span
+                      className={`absolute top-2 right-2 rounded px-2 py-0.5 text-[11px] font-bold ${
+                        photo.is_published ? 'bg-emerald-600 text-white' : 'bg-gray-600 text-white'
+                      }`}
+                    >
+                      {photo.is_published ? 'Published' : 'Hidden'}
+                    </span>
+                  </div>
+                  <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-[#D62828]">{photo.category}</p>
+                      <p className="text-sm font-bold text-[#252525] line-clamp-1">{photo.title}</p>
+                      {photo.caption && (
+                        <p className="text-xs text-gray-600 line-clamp-2">{photo.caption}</p>
+                      )}
+                      <a
+                        href={isSafeImageUrl(photo.image_url) ? photo.image_url : '#'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-gray-500 hover:text-[#D62828] max-w-full"
+                      >
+                        <span className="truncate">{photo.image_url}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100">
+                      <Button size="sm" variant="outline" onClick={() => handleTogglePublished(photo)}>
+                        {photo.is_published ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        {photo.is_published ? 'Hide' : 'Publish'}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => handleEdit(photo)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                      <Button size="sm" variant="ghost" className="text-[#A4161A] ml-auto" onClick={() => handleDelete(photo)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

@@ -114,6 +114,7 @@ export function PublicLayout() {
   ];
 
   const moreNav = [
+    { to: '/gallery', label: 'Photo Gallery' },
     { to: '/hospitals', label: 'Hospitals & Blood Banks' },
     { to: '/ambulances', label: 'Emergency Ambulances' },
     { to: '/blogs', label: 'Health Blog & Guides' },
@@ -178,8 +179,8 @@ export function PublicLayout() {
                 <Mail className="h-3.5 w-3.5" />
               </a>
               <Link
-                to="/campaigns"
-                aria-label="Laxmi Blood Connects campaigns gallery"
+                to="/gallery"
+                aria-label="Laxmi Blood Connects photo gallery"
                 className="flex h-6 w-6 items-center justify-center rounded-[2px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
               >
                 <Instagram className="h-3.5 w-3.5" />
@@ -389,6 +390,7 @@ export function PublicLayout() {
           <div>
             <h4 className="text-sm font-semibold text-white mb-3">Community & Relief</h4>
             <ul className="space-y-2 text-sm text-red-100">
+              <li><Link to="/gallery" className="hover:text-white">Photo Gallery</Link></li>
               <li><Link to="/campaigns" className="hover:text-white">Blood Donation Campaigns</Link></li>
               <li><Link to="/blogs" className="hover:text-white">Medical & Community Blogs</Link></li>
               <li><Link to="/fundraising" className="hover:text-white">Donate to LBC</Link></li>
