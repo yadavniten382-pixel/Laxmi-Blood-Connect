@@ -1,0 +1,165 @@
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+import DOMPurify from 'dompurify';
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+export function sanitizeHtml(dirtyHtml: string): string {
+  return DOMPurify.sanitize(dirtyHtml, {
+    ALLOWED_TAGS: [
+      'p', 'br', 'strong', 'b', 'em', 'i', 'u',
+      'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'a',
+    ],
+    ALLOWED_ATTR: ['href', 'target', 'rel'],
+    ALLOW_DATA_ATTR: false,
+  });
+}
+
+export function isSafeHttpUrl(url?: string | null): boolean {
+  if (!url) return false;
+  if (url.startsWith('/')) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function getTelHref(phone?: string | null): string {
+  const cleaned = String(phone || '').replace(/[^\d+]/g, '');
+  return cleaned ? `tel:${cleaned}` : '#';
+}
+
+export function getWhatsAppUrl(phone?: string | null, text?: string): string {
+  let digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '#';
+  if (digits.length === 10 && digits.startsWith('9')) {
+    digits = `977${digits}`;
+  }
+  const base = `https://wa.me/${digits}`;
+  return text ? `${base}?text=${encodeURIComponent(text)}` : base;
+}
+
+export function parseGoogleMapsCoordinates(url: string): { lat: number; lng: number } | null {
+  if (!url) return null;
+  const patterns = [
+    /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /[?&](?:q|query|ll|destination)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
+  ];
+  for (const re of patterns) {
+    const match = url.match(re);
+    if (match) {
+      const lat = Number(match[1]);
+      const lng = Number(match[2]);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+        return { lat, lng };
+      }
+    }
+  }
+  return null;
+}
+
+export function getGoogleMapsDirectionUrl(opts: {
+  google_maps_url?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  name?: string;
+  address?: string;
+}): string {
+  if (opts.google_maps_url && isSafeHttpUrl(opts.google_maps_url)) {
+    return opts.google_maps_url;
+  }
+  if (
+    typeof opts.latitude === 'number' &&
+    typeof opts.longitude === 'number' &&
+    Number.isFinite(opts.latitude) &&
+    Number.isFinite(opts.longitude)
+  ) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${opts.latitude},${opts.longitude}`;
+  }
+  const query = [opts.name, opts.address].filter(Boolean).join(', ');
+  if (query) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}`;
+  }
+  return 'https://www.google.com/maps';
+}
+
+export function sanitizeDisplayPhone(raw?: string | null, fallback = '+977 970-9030500'): string {
+  const val = String(raw || '').trim();
+  if (!val || val === '102') return fallback;
+  const cleaned = val.replace(/\b102\s*\/\s*/g, '').replace(/\s*\/\s*102\b/g, '').trim();
+  return cleaned || fallback;
+}
+
+export function formatCurrencyNPR(amount: number): string {
+  return `NPR ${new Intl.NumberFormat('en-NP', {
+    maximumFractionDigits: 0,
+  }).format(amount)}`;
+}
+
+export function formatDate(dateStr?: string | null): string {
+  if (!dateStr) return 'Not recorded';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
+
+export const MEDICAL_ELIGIBILITY_NOTE =
+  'Medical Notice: Donor profiles reflect voluntary self-reported availability and screening records. Final donor medical eligibility, hemoglobin checks, and blood cross-matching compatibility must always be determined by qualified medical professionals at a licensed hospital or blood bank.';
+
+export function getDonorEligibilityInfo(
+  lastDonationDate?: string | null,
+  storedAvailability?: 'available' | 'recently_donated' | 'unavailable'
+) {
+  let nextEligibleDate: Date | null = null;
+  let daysRemaining = 0;
+  let inRecoveryWindow = false;
+
+  if (lastDonationDate) {
+    const parsed = new Date(lastDonationDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      const eligible = new Date(parsed.getTime());
+      eligible.setMonth(eligible.getMonth() + 3);
+      nextEligibleDate = eligible;
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const eligibleDay = new Date(eligible.getTime());
+      eligibleDay.setHours(0, 0, 0, 0);
+
+      if (today.getTime() < eligibleDay.getTime()) {
+        inRecoveryWindow = true;
+        daysRemaining = Math.ceil((eligibleDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      }
+    }
+  }
+
+  let effectiveAvailability: 'available' | 'recently_donated' | 'unavailable' = storedAvailability || 'available';
+  if (storedAvailability !== 'unavailable') {
+    if (inRecoveryWindow) {
+      effectiveAvailability = 'recently_donated';
+    } else if (storedAvailability === 'recently_donated' && lastDonationDate) {
+      effectiveAvailability = 'available';
+    }
+  }
+
+  return {
+    effectiveAvailability,
+    inRecoveryWindow,
+    daysRemaining,
+    nextEligibleDate,
+    nextEligibleDateFormatted: nextEligibleDate
+      ? nextEligibleDate.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+      : null,
+  };
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Laxmi Blood Connect (LBC)",
+  "description": "Blood donation directory, emergency requests, hospital & ambulance finder, campaigns, and humanitarian assistance platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

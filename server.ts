@@ -1,0 +1,2862 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import nodemailer from 'nodemailer';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { createServer as createViteServer } from 'vite';
+
+const PORT = Number(process.env.PORT || 3000);
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DB_FILE = path.resolve(DATA_DIR, 'lbc-store.json');
+const UPLOAD_ROOT = path.resolve(DATA_DIR, 'uploads');
+
+const PUBLIC_BUCKETS = new Set([
+  'profile-images',
+  'donor-images',
+  'organization-logos',
+  'campaign-images',
+  'blog-images',
+  'team-images',
+  'beneficiary-images',
+  'organization-qr',
+]);
+
+const PRIVATE_BUCKETS = new Set(['donation-receipts', 'beneficiary-documents']);
+
+const ALLOWED_IMAGE_MIME = new Map<string, string>([
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+]);
+
+const ALLOWED_DOC_MIME = new Map<string, string>([
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+  ['application/pdf', 'pdf'],
+]);
+
+type UserRole = 'super_admin' | 'admin' | 'registered_user';
+
+interface StoredUser {
+  id: string;
+  full_name: string;
+  email: string;
+  phone?: string;
+  avatar_url?: string;
+  date_of_birth?: string;
+  nagrita_number?: string;
+  blood_group?: string;
+  province_id?: string;
+  district_id?: string;
+  municipality_id?: string;
+  ward_id?: string;
+  address?: string;
+  permanent_province_id?: string;
+  permanent_district_id?: string;
+  permanent_municipality_id?: string;
+  permanent_ward_id?: string;
+  permanent_address?: string;
+  temporary_same_as_permanent?: boolean;
+  temporary_province_id?: string;
+  temporary_district_id?: string;
+  temporary_municipality_id?: string;
+  temporary_ward_id?: string;
+  temporary_address?: string;
+  has_donated_before?: boolean;
+  last_donation_date?: string;
+  availability?: string;
+  bio?: string;
+  role: UserRole;
+  is_active: boolean;
+  password_hash: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface StoredFileMeta {
+  bucket: string;
+  fileName: string;
+  mimeType: string;
+  ownerId: string | null;
+  createdAt: string;
+}
+
+interface LbcDatabase {
+  users: StoredUser[];
+  provinces: Array<{ id: string; name: string; code: string; is_active: boolean }>;
+  districts: Array<{ id: string; province_id: string; name: string; is_active: boolean }>;
+  municipalities: Array<{ id: string; district_id: string; name: string; municipality_type: string; is_active: boolean }>;
+  wards: Array<{ id: string; municipality_id: string; ward_number: number; name: string; is_active: boolean }>;
+  donor_applications: Array<Record<string, any>>;
+  donors: Array<Record<string, any>>;
+  blood_requests: Array<Record<string, any>>;
+  hospitals: Array<Record<string, any>>;
+  blood_banks: Array<Record<string, any>>;
+  ambulance_services: Array<Record<string, any>>;
+  campaigns: Array<Record<string, any>>;
+  blog_categories: Array<{ id: string; name: string; slug: string }>;
+  blogs: Array<Record<string, any>>;
+  organization_payment_settings: Record<string, any>;
+  donations: Array<Record<string, any>>;
+  beneficiary_applications: Array<Record<string, any>>;
+  beneficiary_donations: Array<Record<string, any>>;
+  partner_organizations: Array<Record<string, any>>;
+  team_members: Array<Record<string, any>>;
+  feedback: Array<Record<string, any>>;
+  notifications: Array<Record<string, any>>;
+  email_notifications?: Array<Record<string, any>>;
+  site_settings: Record<string, any>;
+  visitors_count?: number;
+  visitors_real_tracked?: boolean;
+  visitors_reset_v2?: boolean;
+  admin_activity_logs: Array<Record<string, any>>;
+  file_registry: Record<string, StoredFileMeta>;
+}
+
+function uuid(): string {
+  return crypto.randomUUID();
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const [salt, key] = stored.split(':');
+  if (!salt || !key) return false;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(key, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+function signToken(payload: { sub: string; exp: number }): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyToken(token: string): { sub: string; exp: number } | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as { sub: string; exp: number };
+    if (!parsed.sub || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function stripDangerousHtml(input: string): string {
+  return String(input || '')
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, '')
+    .replace(/on\w+\s*=\s*(['"]).*?\1/gi, '')
+    .replace(/javascript:/gi, '');
+}
+
+function loadOfficialNepalLocations(): {
+  provinces: Array<{ id: string; name: string; code: string; is_active: boolean }>;
+  districts: Array<{ id: string; province_id: string; name: string; is_active: boolean }>;
+  municipalities: Array<{ id: string; district_id: string; name: string; municipality_type: string; is_active: boolean }>;
+} {
+  const locPath = path.resolve(process.cwd(), 'src/constants/nepalLocations.json');
+  const raw = fs.readFileSync(locPath, 'utf8');
+  return JSON.parse(raw);
+}
+
+function createInitialDb(): LbcDatabase {
+  const { provinces, districts, municipalities } = loadOfficialNepalLocations();
+
+  const wards: Array<{ id: string; municipality_id: string; ward_number: number; name: string; is_active: boolean }> = [];
+  for (const m of municipalities.slice(0, 12)) {
+    for (let w = 1; w <= 10; w += 1) {
+      wards.push({
+        id: `ward-${m.id}-${w}`,
+        municipality_id: m.id,
+        ward_number: w,
+        name: `Ward ${w}`,
+        is_active: true,
+      });
+    }
+  }
+
+  const ts = nowIso();
+
+  return {
+    users: [],
+    provinces,
+    districts,
+    municipalities,
+    wards,
+    donor_applications: [],
+    donors: [
+      {
+        id: 'donor-1',
+        full_name: 'Srijana Adhikari',
+        profile_image: '/src/assets/images/donor_community_avatar_1797585674080.jpg',
+        blood_group: 'O+',
+        phone: '+977-9841002211',
+        email: 'srijana@example.org',
+        province_id: 'prov-3',
+        district_id: 'dist-ktm',
+        municipality_id: 'mun-ktm',
+        ward_id: 'ward-mun-ktm-4',
+        address: 'Baluwatar, Ward 4',
+        last_donation_date: '2026-06-15',
+        availability: 'available',
+        description: 'Regular voluntary blood donor since 2021. Available for Kathmandu Valley hospital emergencies.',
+        public_display_consent: true,
+        show_phone_publicly: true,
+        show_email_publicly: false,
+        is_verified: true,
+        is_featured: true,
+        total_donations: 8,
+        created_at: ts,
+      },
+      {
+        id: 'donor-2',
+        full_name: 'Ramesh Gurung',
+        profile_image: '',
+        blood_group: 'O-',
+        phone: '+977-9856011442',
+        email: 'ramesh@example.org',
+        province_id: 'prov-4',
+        district_id: 'dist-kas',
+        municipality_id: 'mun-pok',
+        ward_id: 'ward-mun-pok-6',
+        address: 'Lakeside, Ward 6',
+        last_donation_date: '2026-05-10',
+        availability: 'available',
+        description: 'Universal negative donor coordinated with Pokhara regional hospitals.',
+        public_display_consent: true,
+        show_phone_publicly: true,
+        show_email_publicly: false,
+        is_verified: true,
+        is_featured: true,
+        total_donations: 12,
+        created_at: ts,
+      },
+      {
+        id: 'donor-3',
+        full_name: 'Prakash Thapa',
+        profile_image: '',
+        blood_group: 'A+',
+        phone: '+977-9845123490',
+        email: 'prakash@example.org',
+        province_id: 'prov-3',
+        district_id: 'dist-lal',
+        municipality_id: 'mun-lal',
+        ward_id: 'ward-mun-lal-3',
+        address: 'Pulchowk, Ward 3',
+        last_donation_date: '2026-07-20',
+        availability: 'available',
+        description: 'Community youth coordinator assisting emergency platelet and whole blood requests.',
+        public_display_consent: true,
+        show_phone_publicly: true,
+        show_email_publicly: false,
+        is_verified: true,
+        is_featured: true,
+        total_donations: 5,
+        created_at: ts,
+      },
+      {
+        id: 'donor-4',
+        full_name: 'Anjali Chaudhary',
+        profile_image: '',
+        blood_group: 'B-',
+        phone: '+977-9801987654',
+        email: 'anjali@example.org',
+        province_id: 'prov-1',
+        district_id: 'dist-mor',
+        municipality_id: 'mun-bir',
+        ward_id: 'ward-mun-bir-2',
+        address: 'Traffic Chowk, Ward 2',
+        last_donation_date: '2026-11-15',
+        availability: 'recently_donated',
+        description: 'Donated recently at Koshi regional blood camp. Available again 3 months from last donation date.',
+        public_display_consent: true,
+        show_phone_publicly: true,
+        show_email_publicly: false,
+        is_verified: true,
+        is_featured: false,
+        total_donations: 4,
+        created_at: ts,
+      },
+    ],
+    blood_requests: [
+      {
+        id: 'req-1',
+        patient_name: 'Hari Bahadur Karki',
+        required_blood_group: 'O-',
+        hospital_name: 'Tribhuvan University Teaching Hospital',
+        location: 'Maharajgunj, Kathmandu',
+        province_id: 'prov-3',
+        district_id: 'dist-ktm',
+        required_date: '2026-12-19',
+        contact_details: '+977-9841223344',
+        urgency: 'critical',
+        units_needed: 2,
+        additional_info: 'Scheduled cardiac surgery unit requirement. Family coordinates directly at blood bank counter.',
+        status: 'verified',
+        created_at: ts,
+      },
+      {
+        id: 'req-2',
+        patient_name: 'Mina Shrestha',
+        required_blood_group: 'B+',
+        hospital_name: 'Patan Hospital',
+        location: 'Lagankhel, Lalitpur',
+        province_id: 'prov-3',
+        district_id: 'dist-lal',
+        required_date: '2026-12-20',
+        contact_details: '+977-9803445566',
+        urgency: 'urgent',
+        units_needed: 1,
+        additional_info: 'Maternity ward transfusion support.',
+        status: 'verified',
+        created_at: ts,
+      },
+    ],
+    hospitals: [
+      {
+        id: 'hosp-1',
+        kind: 'hospital',
+        name: 'Tribhuvan University Teaching Hospital (TUTH)',
+        facility_type: 'Tertiary Referral Hospital',
+        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+        province_id: 'prov-3',
+        district_id: 'dist-ktm',
+        municipality_id: 'mun-ktm',
+        ward_id: 'ward-mun-ktm-3',
+        full_address: 'Maharajgunj Road, Ward 3, Kathmandu',
+        contact_number: '+977-01-4412303',
+        services: ['24/7 Emergency', 'Hospital Blood Bank', 'Component Separation', 'Trauma Surgery'],
+        opening_hours: '24 Hours Daily',
+        latitude: 27.7362,
+        longitude: 85.3304,
+        website: 'https://iom.edu.np',
+        is_published: true,
+        created_at: ts,
+      },
+      {
+        id: 'hosp-2',
+        kind: 'hospital',
+        name: 'Patan Academy of Health Sciences (Patan Hospital)',
+        facility_type: 'General Teaching Hospital',
+        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+        province_id: 'prov-3',
+        district_id: 'dist-lal',
+        municipality_id: 'mun-lal',
+        ward_id: 'ward-mun-lal-5',
+        full_address: 'Lagankhel, Ward 5, Lalitpur',
+        contact_number: '+977-01-5522295',
+        services: ['Emergency Transfusion', 'Cross-Matching Lab', 'Maternal Care'],
+        opening_hours: '24 Hours Daily',
+        latitude: 27.6683,
+        longitude: 85.3206,
+        website: 'https://pahs.edu.np',
+        is_published: true,
+        created_at: ts,
+      },
+      {
+        id: 'hosp-3',
+        kind: 'hospital',
+        name: 'Western Regional Hospital (Pokhara Academy)',
+        facility_type: 'Provincial Referral Hospital',
+        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+        province_id: 'prov-4',
+        district_id: 'dist-kas',
+        municipality_id: 'mun-pok',
+        ward_id: 'ward-mun-pok-10',
+        full_address: 'Ramghat, Ward 10, Pokhara',
+        contact_number: '+977-061-520066',
+        services: ['24/7 Emergency', 'Surgical Blood Support', 'Dialysis'],
+        opening_hours: '24 Hours Daily',
+        latitude: 28.2141,
+        longitude: 83.9977,
+        website: '',
+        is_published: true,
+        created_at: ts,
+      },
+    ],
+    blood_banks: [
+      {
+        id: 'bb-1',
+        kind: 'blood_bank',
+        name: 'Central Blood Transfusion Service — Soaltee Mode',
+        facility_type: 'National Blood Bank',
+        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+        province_id: 'prov-3',
+        district_id: 'dist-ktm',
+        municipality_id: 'mun-ktm',
+        ward_id: 'ward-mun-ktm-10',
+        full_address: 'Soaltee Mode, Kalimati, Kathmandu',
+        contact_number: '+977-01-4288485',
+        services: ['Whole Blood', 'Plateletpheresis', 'FFP & Packed RBC', 'Serology Screening'],
+        opening_hours: '24 Hours Daily',
+        latitude: 27.6987,
+        longitude: 85.2952,
+        website: '',
+        is_published: true,
+        created_at: ts,
+      },
+      {
+        id: 'bb-2',
+        kind: 'blood_bank',
+        name: 'Pokhara Regional Blood Transfusion Center',
+        facility_type: 'Regional Blood Bank',
+        logo_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+        province_id: 'prov-4',
+        district_id: 'dist-kas',
+        municipality_id: 'mun-pok',
+        ward_id: 'ward-mun-pok-10',
+        full_address: 'Ramghat Hospital Compound, Pokhara',
+        contact_number: '+977-061-521091',
+        services: ['Blood Storage', 'Cross-Matching', 'Mobile Camp Support'],
+        opening_hours: '24 Hours Daily',
+        latitude: 28.2128,
+        longitude: 83.9985,
+        website: '',
+        is_published: true,
+        created_at: ts,
+      },
+    ],
+    ambulance_services: [
+      {
+        id: 'amb-1',
+        service_name: 'Kathmandu Rapid Cardiac & Trauma Ambulance',
+        provider_name: 'Nepal Ambulance Service',
+        contact_number: '+977 970-9030500',
+        province_id: 'prov-3',
+        district_id: 'dist-ktm',
+        municipality_id: 'mun-ktm',
+        address: 'Bansbari / Central Valley Dispatch, Kathmandu',
+        service_details: 'EMT-staffed ALS ambulance with oxygen, AED, and emergency blood transport cooler.',
+        availability_status: 'available',
+        vehicle_photo: '',
+        latitude: 27.7433,
+        longitude: 85.3446,
+        is_published: true,
+        created_at: ts,
+      },
+      {
+        id: 'amb-2',
+        service_name: 'Lalitpur Community Emergency Unit',
+        provider_name: 'Lalitpur District Relief Corps',
+        contact_number: '+977-9801022044',
+        province_id: 'prov-3',
+        district_id: 'dist-lal',
+        municipality_id: 'mun-lal',
+        address: 'Jawalakhel Chowk, Lalitpur',
+        service_details: '24-hour patient transport and urgent blood sample transfer across Lalitpur.',
+        availability_status: 'available',
+        vehicle_photo: '',
+        latitude: 27.6736,
+        longitude: 85.3136,
+        is_published: true,
+        created_at: ts,
+      },
+      {
+        id: 'amb-3',
+        service_name: 'Pokhara Valley Highway Rescue Ambulance',
+        provider_name: 'Kaski Humanitarian Network',
+        contact_number: '+977-9856022311',
+        province_id: 'prov-4',
+        district_id: 'dist-kas',
+        municipality_id: 'mun-pok',
+        address: 'Prithvi Chowk, Pokhara',
+        service_details: 'Basic life support ambulance serving Pokhara Metropolitan & Prithvi Highway.',
+        availability_status: 'on_call',
+        vehicle_photo: '',
+        latitude: 28.2096,
+        longitude: 83.9856,
+        is_published: true,
+        created_at: ts,
+      },
+    ],
+    campaigns: [
+      {
+        id: 'camp-1',
+        title: 'Winter University Blood Mobilization Drive 2026',
+        description: 'Joint voluntary blood collection camp organized with student medical volunteers and regional transfusion technicians to strengthen winter blood reserves.',
+        cover_image: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
+        gallery: [
+          { id: 'cg-1', image_url: '/src/assets/images/campaign_community_drive_1797585672551.jpg', caption: 'Volunteer registration desk at campus courtyard' },
+          { id: 'cg-2', image_url: '/src/assets/images/hero_blood_donation_1797585672105.jpg', caption: 'Donor screening and nurse-assisted collection' },
+        ],
+        event_date: '2026-12-26',
+        event_time: '08:00 AM - 03:00 PM',
+        venue: 'Kirtipur Central Campus Quadrangle',
+        province_id: 'prov-3',
+        district_id: 'dist-ktm',
+        municipality_id: 'mun-kir',
+        organizer: 'Laxmi Blood Connect & Youth Medical Circle',
+        supporting_partners: 'National Blood Transfusion Center, Kirtipur Health Post',
+        campaign_results: 'Registration open for 200+ expected voluntary donors.',
+        total_participants: 64,
+        blood_units_collected: 0,
+        units_verified: false,
+        status: 'upcoming',
+        is_published: true,
+        created_at: ts,
+      },
+      {
+        id: 'camp-2',
+        title: 'Bagmati Hospital Reserve Replenishment Week',
+        description: 'Multi-ward community camp currently collecting screened whole blood units for emergency trauma and maternal care departments.',
+        cover_image: '/src/assets/images/hero_blood_donation_1797585672105.jpg',
+        gallery: [
+          { id: 'cg-3', image_url: '/src/assets/images/hero_blood_donation_1797585672105.jpg', caption: 'Morning donor check-in in Kathmandu' },
+        ],
+        event_date: '2026-12-18',
+        event_time: '09:00 AM - 04:00 PM',
+        venue: 'Malangwa Civic Hall, Sarlahi',
+        province_id: 'prov-2',
+        district_id: 'dist-sar',
+        municipality_id: 'mun-mal',
+        organizer: 'Laxmi Blood Connect (LBC)',
+        supporting_partners: 'Nepal Clinical Lab Association',
+        campaign_results: 'Active collection underway with certified phlebotomy team.',
+        total_participants: 112,
+        blood_units_collected: 89,
+        units_verified: true,
+        status: 'ongoing',
+        is_published: true,
+        created_at: ts,
+      },
+      {
+        id: 'camp-3',
+        title: 'Pokhara Autumn Lifesaver Camp',
+        description: 'Completed regional blood drive in Kaski District delivering verified units directly to Western Regional Hospital blood bank.',
+        cover_image: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
+        gallery: [
+          { id: 'cg-4', image_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg', caption: 'Cold-chain storage handoff at regional lab' },
+        ],
+        event_date: '2026-10-14',
+        event_time: '08:30 AM - 02:30 PM',
+        venue: 'Prithvi Chowk Civic Grounds, Pokhara',
+        province_id: 'prov-4',
+        district_id: 'dist-kas',
+        municipality_id: 'mun-pok',
+        organizer: 'LBC Gandaki Chapter',
+        supporting_partners: 'Pokhara Regional Blood Bank',
+        campaign_results: '148 units screened, verified, and transferred to hospital cold storage.',
+        total_participants: 185,
+        blood_units_collected: 148,
+        units_verified: true,
+        status: 'completed',
+        is_published: true,
+        created_at: ts,
+      },
+    ],
+    blog_categories: [
+      { id: 'bcat-1', name: 'Blood Donation Guide', slug: 'blood-donation-guide' },
+      { id: 'bcat-2', name: 'Medical Research', slug: 'medical-research' },
+      { id: 'bcat-3', name: 'Community Stories', slug: 'community-stories' },
+      { id: 'bcat-4', name: 'Emergency Preparedness', slug: 'emergency-preparedness' },
+    ],
+    blogs: [
+      {
+        id: 'blog-1',
+        author_id: null,
+        author_name: 'Dr. Kamala Acharya',
+        category_id: 'bcat-1',
+        title: 'What Happens to Your Donated Unit: Screening, Separation, and Storage',
+        slug: 'what-happens-to-your-donated-unit',
+        cover_image: '/src/assets/images/blog_blood_science_1797585674387.jpg',
+        excerpt: 'Understanding how one voluntary 350ml blood donation is tested, separated into components, and safely matched for three hospital patients.',
+        content_html: '<p>Every voluntary blood donation undergoes rigorous laboratory screening before reaching a hospital bedside. Within hours of collection, certified technologists test blood group compatibility and screen for transfusion-transmissible infections.</p><h2>Component Separation</h2><p>Whole blood is commonly separated via centrifugation into packed red blood cells, fresh frozen plasma, and platelet concentrates—allowing a single donation to support trauma surgery, oncology care, and obstetric emergencies.</p><blockquote>Safe blood starts with voluntary, non-remunerated donors who maintain regular donation intervals and honest health histories.</blockquote><p>Always consult medical staff at the collection site for hemoglobin verification and post-donation hydration guidance.</p>',
+        status: 'approved',
+        published_at: '2026-11-28T09:00:00.000Z',
+        created_at: ts,
+      },
+      {
+        id: 'blog-2',
+        author_id: null,
+        author_name: 'Bikram KC',
+        category_id: 'bcat-4',
+        title: 'Coordinating Rare Negative Blood Requests During Mountain Travel Emergencies',
+        slug: 'coordinating-rare-negative-blood-requests',
+        cover_image: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
+        excerpt: 'How regional hospital directories and verified donor registries reduce critical dispatch delays across provinces.',
+        content_html: '<p>When a trauma patient requires O-negative or B-negative blood outside major urban hubs, families often lose precious hours calling fragmented phone lists. Structured province-to-ward directories help emergency coordinators identify nearby verified blood banks and willing donors swiftly.</p><h3>Essential Steps for Families</h3><ul><li>Confirm the exact blood group, component type, and cross-match requisition slip from the attending hospital.</li><li>Contact the nearest regional blood bank first before mobilizing individual replacement donors.</li><li>Verify ambulance cold-chain transport protocols if transferring units between districts.</li></ul>',
+        status: 'approved',
+        published_at: '2026-12-05T11:30:00.000Z',
+        created_at: ts,
+      },
+    ],
+    organization_payment_settings: {
+      id: 'org-pay-1',
+      organization_name: 'Laxmi Blood Connect (LBC)',
+      qr_code_url: '',
+      bank_name: 'Nepal Rastra Partner Bank Ltd.',
+      account_name: 'Laxmi Blood Connect Humanitarian Trust',
+      account_number: '0140098765432101',
+      branch: 'Malangwa, Sarlahi, Nepal, 45800',
+      payment_instructions: 'Scan the official LBC QR code or transfer directly to our trust bank account. After completing your transfer, submit the transaction reference number and receipt image below for manual admin verification.',
+      donation_purpose: 'Funds mobile blood camp medical supplies, insulated blood transport coolers, 24/7 emergency coordination, and direct patient assistance.',
+      donation_info: 'Every receipt is manually reviewed and verified by an LBC finance administrator. No automated payment claims are made prior to verification.',
+      updated_at: ts,
+    },
+    donations: [
+      {
+        id: 'don-1',
+        donor_name: 'Nabin Maharjan',
+        phone: '+977-9841554433',
+        email: 'nabin@example.org',
+        amount: 5000,
+        transaction_reference: 'ESW-8841209',
+        payment_date: '2026-12-10',
+        receipt_url: '',
+        message: 'For winter blood camp cold-chain supplies.',
+        status: 'verified',
+        created_at: ts,
+      },
+      {
+        id: 'don-2',
+        donor_name: 'Ritu Basnet',
+        phone: '+977-9808112299',
+        email: '',
+        amount: 2500,
+        transaction_reference: 'FONE-449012',
+        payment_date: '2026-12-15',
+        receipt_url: '',
+        message: 'In support of emergency ambulance fuel fund.',
+        status: 'verified',
+        created_at: ts,
+      },
+    ],
+    beneficiary_applications: [
+      {
+        id: 'ben-1',
+        full_name: 'Sita Maya Tamang',
+        public_display_name: 'Sita Maya T. (Sindhupalchok)',
+        case_title: 'Thalassemia Monthly Transfusion & Chelation Support',
+        contact_number: '+977-9849000111',
+        email: 'sita.family@example.org',
+        province_id: 'prov-3',
+        district_id: 'dist-ktm',
+        municipality_id: 'mun-ktm',
+        address: 'Jorpati, Kathmandu',
+        reason_for_assistance: 'Chronic pediatric hematology treatment and transfusion co-pay',
+        required_amount: 120000,
+        collected_amount: 78500,
+        detailed_description: 'Supporting ongoing monthly blood filtration sets, diagnostic CBC monitoring, and iron-chelation medication for an 8-year-old thalassemia patient receiving care in Kathmandu.',
+        medical_document_url: '',
+        applicant_photo_url: '/src/assets/images/donor_community_avatar_1797585674080.jpg',
+        bank_details: 'Verified Medical Escrow — Hospital Billing Desk',
+        private_qr_url: '',
+        status: 'approved',
+        is_public: true,
+        created_at: ts,
+      },
+      {
+        id: 'ben-2',
+        full_name: 'Dinesh BK',
+        public_display_name: 'Dinesh B. (Kaski)',
+        case_title: 'Emergency Orthopedic Trauma & Blood Replacement Recovery',
+        contact_number: '+977-9856000222',
+        email: '',
+        province_id: 'prov-4',
+        district_id: 'dist-kas',
+        municipality_id: 'mun-pok',
+        address: 'Hemja, Pokhara',
+        reason_for_assistance: 'Post-accident surgical blood component & ICU support',
+        required_amount: 85000,
+        collected_amount: 42000,
+        detailed_description: 'Assistance covering ICU recovery fees and specialized cross-matched blood units following a highway construction injury in Kaski district.',
+        medical_document_url: '',
+        applicant_photo_url: '',
+        bank_details: 'Verified Family Account — Pokhara',
+        private_qr_url: '',
+        status: 'approved',
+        is_public: true,
+        created_at: ts,
+      },
+    ],
+    beneficiary_donations: [],
+    partner_organizations: [
+      {
+        id: 'part-1',
+        name: 'Nepal Clinical Pathology Alliance',
+        logo_url: '',
+        description: 'Provides laboratory cross-matching oversight and volunteer technician training for regional blood camps.',
+        website: 'https://example.org',
+        contact_info: 'partners@laxmibloodconnect.org',
+        partnership_category: 'Medical & Diagnostic',
+        display_order: 1,
+        is_published: true,
+      },
+      {
+        id: 'part-2',
+        name: 'Himalayan Youth Civic Forum',
+        logo_url: '',
+        description: 'Mobilizes university student volunteers across Bagmati and Gandaki provinces for quarterly blood drives.',
+        website: 'https://example.org',
+        contact_info: 'youth@laxmibloodconnect.org',
+        partnership_category: 'Community Mobilization',
+        display_order: 2,
+        is_published: true,
+      },
+      {
+        id: 'part-3',
+        name: 'Valley Emergency Transport Collective',
+        logo_url: '',
+        description: 'Coordinates rapid inter-hospital ambulance transfers and insulated blood carrier logistics.',
+        website: 'https://example.org',
+        contact_info: 'logistics@laxmibloodconnect.org',
+        partnership_category: 'Emergency Logistics',
+        display_order: 3,
+        is_published: true,
+      },
+    ],
+    team_members: [
+      {
+        id: 'team-1',
+        full_name: 'Dr. Laxmi Narayan Poudel',
+        profile_image: '/src/assets/images/team_director_portrait_1797585671221.jpg',
+        designation: 'Founder & Medical Director',
+        team_category: 'core',
+        description: 'Hematology advisor overseeing clinical compliance, donor safety protocols, and hospital partnerships.',
+        social_links: { linkedin: 'https://linkedin.com', email: 'director@laxmibloodconnect.org' },
+        display_order: 1,
+        is_active: true,
+      },
+      {
+        id: 'team-2',
+        full_name: 'Sunita Rana Magar',
+        profile_image: '/src/assets/images/donor_community_avatar_1797585674080.jpg',
+        designation: 'Head of Emergency Dispatch & Donor Relations',
+        team_category: 'executive',
+        description: 'Coordinates 24/7 urgent blood request verification and province-wide donor mobilization.',
+        social_links: { email: 'dispatch@laxmibloodconnect.org' },
+        display_order: 2,
+        is_active: true,
+      },
+      {
+        id: 'team-3',
+        full_name: 'Dipendra Joshi',
+        profile_image: '',
+        designation: 'Humanitarian Relief & Finance Verification Lead',
+        team_category: 'executive',
+        description: 'Audits beneficiary medical documentation and manually verifies public donation receipts.',
+        social_links: { email: 'finance@laxmibloodconnect.org' },
+        display_order: 3,
+        is_active: true,
+      },
+      {
+        id: 'team-4',
+        full_name: 'Aarav Bhattarai',
+        profile_image: '',
+        designation: 'Provincial Campus Volunteer Coordinator',
+        team_category: 'volunteer',
+        description: 'Leads student volunteer orientation and mobile blood camp logistics.',
+        social_links: {},
+        display_order: 4,
+        is_active: true,
+      },
+    ],
+    feedback: [
+      {
+        id: 'fb-1',
+        name: 'Kiran Gautam',
+        email: 'kiran@example.org',
+        category: 'Donor Directory',
+        rating: 5,
+        message: 'Found an O-positive donor near Patan Hospital within 25 minutes during our family emergency.',
+        status: 'reviewed',
+        created_at: ts,
+      },
+    ],
+    notifications: [],
+    site_settings: {
+      emergency_banner: {
+        enabled: false,
+        message: '',
+        cta_text: 'Find Donors Now',
+        cta_link: '/donors',
+      },
+      hero: {
+        headline: 'Every Drop Connects a Life Across Nepal.',
+        subheadline: 'Laxmi Blood Connect unites voluntary blood donors, verified hospitals, emergency ambulances, and community fundraising into one transparent humanitarian network.',
+        primary_cta: 'Find Blood Now',
+        secondary_cta: 'Become a Donor',
+      },
+      about: {
+        title: 'About Laxmi Blood Connect (LBC)',
+        summary: 'Founded to eliminate preventable delays in emergency blood access, LBC coordinates voluntary donor registries, hospital blood banks, and verified humanitarian medical assistance across all seven provinces.',
+        mission: 'To build a transparent, zero-cost, rapid-response blood donor and medical assistance network accessible to every family.',
+        vision: 'A Nepal where no patient waits in crisis for safe, screened blood or urgent humanitarian support.',
+      },
+      contact: {
+        email: 'contact@laxmibloodconnect.org',
+        phone: '+977 970-9030500',
+        emergency_hotline: '+977 970-9030500',
+        address: 'Malangwa, Sarlahi, Nepal, 45800',
+        hours: '24/7 Emergency Coordination Desk',
+      },
+    },
+    visitors_count: 0,
+    visitors_real_tracked: false,
+    visitors_reset_v2: true,
+    email_notifications: [],
+    admin_activity_logs: [],
+    file_registry: {},
+  };
+}
+
+function loadDb(): LbcDatabase {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
+  if (!fs.existsSync(DB_FILE)) {
+    const initial = createInitialDb();
+    fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), 'utf8');
+    return initial;
+  }
+  const raw = fs.readFileSync(DB_FILE, 'utf8');
+  const parsed = JSON.parse(raw) as LbcDatabase;
+
+  // Migrate legacy Kathmandu/Putalisadak contact defaults and ensure Sarlahi/Malangwa + visitor count exist
+  let changed = false;
+  if (parsed.site_settings?.contact) {
+    const c = parsed.site_settings.contact;
+    if (String(c.address || '').includes('Putalisadak')) {
+      c.address = 'Malangwa, Sarlahi, Nepal, 45800';
+      changed = true;
+    }
+    if (c.phone === '+977-01-4428910') {
+      c.phone = '+977 970-9030500';
+      changed = true;
+    }
+    if (!c.emergency_hotline || String(c.emergency_hotline).includes('102')) {
+      c.emergency_hotline = c.phone || '+977 970-9030500';
+      changed = true;
+    }
+  }
+  if (!Array.isArray(parsed.email_notifications)) {
+    parsed.email_notifications = [];
+    changed = true;
+  }
+  for (const amb of parsed.ambulance_services || []) {
+    if (String(amb.contact_number || '').trim() === '102') {
+      amb.contact_number = '+977 970-9030500';
+      amb.provider_name = String(amb.provider_name || '').replace(/\s*\(102\)\s*/g, '').trim() || 'Nepal Ambulance Service';
+      changed = true;
+    }
+  }
+  if (parsed.organization_payment_settings?.branch === 'Putalisadak, Kathmandu') {
+    parsed.organization_payment_settings.branch = 'Malangwa, Sarlahi, Nepal, 45800';
+    changed = true;
+  }
+  const legacyCamp = (parsed.campaigns || []).find((c) => String(c.venue || '').includes('Putalisadak'));
+  if (legacyCamp) {
+    legacyCamp.venue = 'Malangwa Civic Hall, Sarlahi';
+    legacyCamp.province_id = 'prov-2';
+    legacyCamp.district_id = 'dist-sar';
+    legacyCamp.municipality_id = 'mun-mal';
+    changed = true;
+  }
+  if (parsed.districts && !parsed.districts.some((d) => d.id === 'dist-sar')) {
+    parsed.districts.push({ id: 'dist-sar', province_id: 'prov-2', name: 'Sarlahi', is_active: true });
+    changed = true;
+  }
+  if (parsed.municipalities && !parsed.municipalities.some((m) => m.id === 'mun-mal')) {
+    parsed.municipalities.push({
+      id: 'mun-mal',
+      district_id: 'dist-sar',
+      name: 'Malangwa Municipality',
+      municipality_type: 'Municipality',
+      is_active: true,
+    });
+    for (let w = 1; w <= 10; w += 1) {
+      parsed.wards.push({
+        id: `ward-mun-mal-${w}`,
+        municipality_id: 'mun-mal',
+        ward_number: w,
+        name: `Ward ${w}`,
+        is_active: true,
+      });
+    }
+    changed = true;
+  }
+  if (!parsed.visitors_reset_v2) {
+    parsed.visitors_count = 0;
+    parsed.visitors_real_tracked = false;
+    parsed.visitors_reset_v2 = true;
+    changed = true;
+  }
+  if (parsed.site_settings?.emergency_banner) {
+    const eb = parsed.site_settings.emergency_banner;
+    if (String(eb.message || '').startsWith('Urgent need for O-')) {
+      eb.enabled = false;
+      eb.message = '';
+      changed = true;
+    }
+  }
+  for (const d of parsed.donors || []) {
+    if (['donor-2', 'donor-4'].includes(d.id) && !d.show_phone_publicly) {
+      d.show_phone_publicly = true;
+      changed = true;
+    }
+  }
+  // Merge complete official Nepal 7 provinces, 77 districts, and 753 local levels while preserving admin-added records
+  try {
+    const official = loadOfficialNepalLocations();
+    const provMap = new Map((parsed.provinces || []).map((p) => [p.id, p]));
+    for (const p of official.provinces) {
+      const existing = provMap.get(p.id);
+      if (!existing) {
+        parsed.provinces.push(p);
+        changed = true;
+      } else if (existing.name !== p.name) {
+        existing.name = p.name;
+        changed = true;
+      }
+    }
+    const distIds = new Set((parsed.districts || []).map((d) => d.id));
+    for (const d of official.districts) {
+      if (!distIds.has(d.id)) {
+        parsed.districts.push(d);
+        changed = true;
+      }
+    }
+    const munIds = new Set((parsed.municipalities || []).map((m) => m.id));
+    for (const m of official.municipalities) {
+      if (!munIds.has(m.id)) {
+        parsed.municipalities.push(m);
+        changed = true;
+      }
+    }
+  } catch (err) {
+    console.warn('Could not merge official Nepal locations:', err);
+  }
+  if (changed) {
+    fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2), 'utf8');
+  }
+  return parsed;
+}
+
+let db: LbcDatabase = loadDb();
+
+interface CachedPayload {
+  raw: string;
+  gzip: Buffer;
+}
+
+let cachedLocationsPayload: CachedPayload | null = null;
+let cachedHomepagePayload: CachedPayload | null = null;
+let writeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function invalidateResponseCaches(): void {
+  cachedLocationsPayload = null;
+  cachedHomepagePayload = null;
+}
+
+function buildCachedPayload(data: unknown): CachedPayload {
+  const raw = JSON.stringify(data);
+  return { raw, gzip: zlib.gzipSync(raw) };
+}
+
+function sendCachedPayload(req: Request, res: Response, payload: CachedPayload, cacheControl: string): void {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', cacheControl);
+  res.setHeader('Vary', 'Accept-Encoding');
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (acceptEncoding.includes('gzip')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.send(payload.gzip);
+    return;
+  }
+  res.send(payload.raw);
+}
+
+function computeBloodRequestSummary() {
+  let pending = 0;
+  let verified = 0;
+  let fulfilled = 0;
+  let cancelled = 0;
+  for (const r of db.blood_requests) {
+    if (r.status === 'fulfilled') fulfilled += 1;
+    else if (r.status === 'verified') verified += 1;
+    else if (r.status === 'cancelled') cancelled += 1;
+    else pending += 1;
+  }
+  const open_pending = pending + verified;
+  return {
+    pending,
+    verified,
+    open_pending,
+    fulfilled,
+    cancelled,
+    total_handled: open_pending + fulfilled,
+  };
+}
+
+function saveDb(): void {
+  invalidateResponseCaches();
+  if (writeTimer) clearTimeout(writeTimer);
+  writeTimer = setTimeout(() => {
+    writeTimer = null;
+    fs.writeFile(DB_FILE, JSON.stringify(db, null, 2), 'utf8', (err) => {
+      if (err) console.error('Failed to persist lbc-store.json:', err);
+    });
+  }, 60);
+}
+
+function enrichLocation<T extends Record<string, any>>(item: T): T & { province_name?: string; district_name?: string; municipality_name?: string } {
+  const province = db.provinces.find((p) => p.id === item.province_id);
+  const district = db.districts.find((d) => d.id === item.district_id);
+  const municipality = db.municipalities.find((m) => m.id === item.municipality_id);
+  return {
+    ...item,
+    province_name: province?.name || item.province_name || '',
+    district_name: district?.name || item.district_name || '',
+    municipality_name: municipality?.name || item.municipality_name || '',
+  };
+}
+
+function computeDonorEligibility(lastDonationDate?: string, storedAvailability?: string) {
+  let nextEligibleIso: string | null = null;
+  let inRecovery = false;
+  if (lastDonationDate) {
+    const parsed = new Date(lastDonationDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      const eligible = new Date(parsed.getTime());
+      eligible.setMonth(eligible.getMonth() + 3);
+      nextEligibleIso = eligible.toISOString().slice(0, 10);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const eligibleDay = new Date(eligible.getTime());
+      eligibleDay.setHours(0, 0, 0, 0);
+      if (today.getTime() < eligibleDay.getTime()) {
+        inRecovery = true;
+      }
+    }
+  }
+  let availability = storedAvailability || 'available';
+  if (availability !== 'unavailable') {
+    if (inRecovery) {
+      availability = 'recently_donated';
+    } else if (availability === 'recently_donated' && lastDonationDate) {
+      availability = 'available';
+    }
+  }
+  return { availability, next_eligible_date: inRecovery ? nextEligibleIso : null };
+}
+
+function sanitizePublicDonor(d: Record<string, any>) {
+  const eligibility = computeDonorEligibility(d.last_donation_date, d.availability);
+  return enrichLocation({
+    id: d.id,
+    full_name: d.full_name,
+    profile_image: d.profile_image || '',
+    blood_group: d.blood_group,
+    phone: d.phone || null,
+    email: d.show_email_publicly ? d.email : null,
+    province_id: d.province_id,
+    district_id: d.district_id,
+    municipality_id: d.municipality_id,
+    ward_id: d.ward_id,
+    address: d.address,
+    last_donation_date: d.last_donation_date,
+    next_eligible_date: eligibility.next_eligible_date,
+    availability: eligibility.availability,
+    description: d.description,
+    public_display_consent: Boolean(d.public_display_consent),
+    show_phone_publicly: true,
+    show_email_publicly: Boolean(d.show_email_publicly),
+    is_verified: Boolean(d.is_verified),
+    is_featured: Boolean(d.is_featured),
+    total_donations: Number(d.total_donations || 0),
+    created_at: d.created_at,
+  });
+}
+
+function sanitizePublicBeneficiary(b: Record<string, any>) {
+  return enrichLocation({
+    id: b.id,
+    full_name: b.public_display_name || b.full_name,
+    public_display_name: b.public_display_name || b.full_name,
+    case_title: b.case_title,
+    province_id: b.province_id,
+    district_id: b.district_id,
+    municipality_id: b.municipality_id,
+    reason_for_assistance: b.reason_for_assistance,
+    required_amount: Number(b.required_amount || 0),
+    collected_amount: Number(b.collected_amount || 0),
+    detailed_description: b.detailed_description,
+    applicant_photo_url: b.applicant_photo_url || '',
+    status: b.status,
+    is_public: Boolean(b.is_public),
+    created_at: b.created_at,
+  });
+}
+
+function publicUserShape(u: StoredUser) {
+  const eligibility = computeDonorEligibility(u.last_donation_date, u.availability);
+  return {
+    id: u.id,
+    full_name: u.full_name,
+    email: u.email,
+    phone: u.phone || '',
+    avatar_url: u.avatar_url || '',
+    date_of_birth: u.date_of_birth || '',
+    nagrita_number: u.nagrita_number || '',
+    blood_group: u.blood_group || '',
+    province_id: u.province_id || u.permanent_province_id || '',
+    district_id: u.district_id || u.permanent_district_id || '',
+    municipality_id: u.municipality_id || u.permanent_municipality_id || '',
+    ward_id: u.ward_id || u.permanent_ward_id || '',
+    address: u.address || u.permanent_address || '',
+    permanent_province_id: u.permanent_province_id || u.province_id || '',
+    permanent_district_id: u.permanent_district_id || u.district_id || '',
+    permanent_municipality_id: u.permanent_municipality_id || u.municipality_id || '',
+    permanent_ward_id: u.permanent_ward_id || u.ward_id || '',
+    permanent_address: u.permanent_address || u.address || '',
+    temporary_same_as_permanent: u.temporary_same_as_permanent ?? true,
+    temporary_province_id: u.temporary_province_id || '',
+    temporary_district_id: u.temporary_district_id || '',
+    temporary_municipality_id: u.temporary_municipality_id || '',
+    temporary_ward_id: u.temporary_ward_id || '',
+    temporary_address: u.temporary_address || '',
+    has_donated_before: Boolean(u.has_donated_before),
+    last_donation_date: u.last_donation_date || '',
+    availability: eligibility.availability,
+    bio: u.bio || '',
+    role: u.role,
+    is_active: u.is_active,
+    created_at: u.created_at,
+    updated_at: u.updated_at,
+  };
+}
+
+function logAdminAction(admin: StoredUser, action: string, entityType: string, entityId?: string, details?: string) {
+  db.admin_activity_logs.unshift({
+    id: uuid(),
+    admin_id: admin.id,
+    admin_name: admin.full_name,
+    action,
+    entity_type: entityType,
+    entity_id: entityId || '',
+    details: details || '',
+    created_at: nowIso(),
+  });
+  if (db.admin_activity_logs.length > 250) {
+    db.admin_activity_logs = db.admin_activity_logs.slice(0, 250);
+  }
+}
+
+function notifyUser(userId: string | null | undefined, title: string, message: string, link?: string) {
+  if (!userId) return;
+  db.notifications.unshift({
+    id: uuid(),
+    user_id: userId,
+    title,
+    message,
+    link: link || '/dashboard',
+    is_read: false,
+    created_at: nowIso(),
+  });
+}
+
+function notifyAdmins(title: string, message: string, link?: string) {
+  for (const u of db.users) {
+    if (u.role === 'admin' || u.role === 'super_admin') {
+      notifyUser(u.id, title, message, link || '/lbc/developer');
+    }
+  }
+}
+
+function escapeHtml(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeSafeHttpUrlServer(raw: unknown): string {
+  const val = String(raw ?? '').trim();
+  if (!val) return '';
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+function sanitizePublicBloodRequest(r: Record<string, any>) {
+  const { nagrita_number: _hiddenNagrita, ...safeRest } = r;
+  return enrichLocation(safeRest);
+}
+
+function isSmtpConfigured(): boolean {
+  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+
+function getOrgNotificationEmail(): string {
+  return (
+    process.env.NOTIFICATION_EMAIL ||
+    db.site_settings?.contact?.email ||
+    'contact@laxmibloodconnect.org'
+  ).trim();
+}
+
+function isValidEmailAddress(email?: string | null): boolean {
+  return Boolean(email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
+}
+
+async function dispatchEmailNotification(opts: {
+  eventType: 'donor_application' | 'blood_request' | 'donation' | 'beneficiary_application' | 'beneficiary_donation';
+  subject: string;
+  lines: string[];
+  extraRecipients?: Array<string | undefined | null>;
+}) {
+  const recipientSet = new Set<string>();
+  const orgEmail = getOrgNotificationEmail();
+  if (isValidEmailAddress(orgEmail)) recipientSet.add(orgEmail);
+  for (const u of db.users) {
+    if ((u.role === 'admin' || u.role === 'super_admin') && isValidEmailAddress(u.email)) {
+      recipientSet.add(u.email.trim());
+    }
+  }
+  const recipients = Array.from(recipientSet);
+  const submitterRecipients = Array.from(
+    new Set(
+      (opts.extraRecipients || [])
+        .map((e) => String(e || '').trim())
+        .filter((e) => isValidEmailAddress(e) && !recipientSet.has(e))
+    )
+  );
+
+  const textBody = [
+    'Laxmi Blood Connects (LBC) Notification',
+    '-------------------------------------',
+    ...opts.lines,
+    '',
+    'This is an automated alert from Laxmi Blood Connects.',
+    `Contact: ${db.site_settings?.contact?.phone || '+977 970-9030500'}`,
+  ].join('\n');
+
+  const htmlBody = `
+    <div style="font-family:system-ui,-apple-system,sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;">
+      <h2 style="color:#A4161A;margin:0 0 12px;">Laxmi Blood Connects</h2>
+      <p style="font-size:15px;font-weight:600;color:#252525;margin:0 0 16px;">${escapeHtml(opts.subject)}</p>
+      <div style="background:#F8F9FA;padding:16px;border-radius:8px;font-size:14px;line-height:1.6;color:#252525;">
+        ${opts.lines.map((line) => `<p style="margin:4px 0;">${escapeHtml(line)}</p>`).join('')}
+      </div>
+      <p style="font-size:12px;color:#6b7280;margin-top:16px;">
+        Contact: ${escapeHtml(db.site_settings?.contact?.phone || '+977 970-9030500')} · ${escapeHtml(db.site_settings?.contact?.address || 'Malangwa, Sarlahi, Nepal, 45800')}
+      </p>
+    </div>
+  `;
+
+  const logEntry: Record<string, any> = {
+    id: uuid(),
+    event_type: opts.eventType,
+    subject: opts.subject,
+    recipients: [...recipients, ...submitterRecipients],
+    body_preview: opts.lines.join(' | ').slice(0, 320),
+    status: 'queued_unconfigured',
+    created_at: nowIso(),
+  };
+
+  if (isSmtpConfigured()) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT || 587),
+        secure: String(process.env.SMTP_SECURE || 'false') === 'true',
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      });
+      const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER;
+      if (recipients.length > 0) {
+        await transporter.sendMail({
+          from: fromAddress,
+          to: recipients.join(', '),
+          subject: `[LBC Alert] ${opts.subject}`,
+          text: textBody,
+          html: htmlBody,
+        });
+      }
+      for (const subEmail of submitterRecipients) {
+        await transporter.sendMail({
+          from: fromAddress,
+          to: subEmail,
+          subject: `[LBC Confirmation] ${opts.subject}`,
+          text: textBody,
+          html: htmlBody,
+        });
+      }
+      logEntry.status = 'sent';
+    } catch (err: any) {
+      logEntry.status = 'failed';
+      logEntry.error = String(err?.message || 'SMTP delivery failed');
+    }
+  }
+
+  if (!Array.isArray(db.email_notifications)) db.email_notifications = [];
+  db.email_notifications.unshift(logEntry);
+  if (db.email_notifications.length > 200) {
+    db.email_notifications = db.email_notifications.slice(0, 200);
+  }
+  saveDb();
+}
+
+interface AuthedRequest extends Request {
+  currentUser?: StoredUser;
+}
+
+function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice(7).trim();
+    const payload = verifyToken(token);
+    if (payload) {
+      const user = db.users.find((u) => u.id === payload.sub && u.is_active);
+      if (user) req.currentUser = user;
+    }
+  }
+  next();
+}
+
+function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.currentUser) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  next();
+}
+
+function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.currentUser) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  if (req.currentUser.role !== 'admin' && req.currentUser.role !== 'super_admin') {
+    res.status(403).json({ error: 'Administrator privileges required' });
+    return;
+  }
+  next();
+}
+
+function requireSuperAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.currentUser || req.currentUser.role !== 'super_admin') {
+    res.status(403).json({ error: 'Super Admin privileges required' });
+    return;
+  }
+  next();
+}
+
+function computeOverviewStats() {
+  const verifiedOrgDonations = db.donations.filter((d) => d.status === 'verified');
+  const verifiedBenDonations = db.beneficiary_donations.filter((d) => d.status === 'verified');
+  const totalVerifiedAmount =
+    verifiedOrgDonations.reduce((acc, d) => acc + Number(d.amount || 0), 0) +
+    verifiedBenDonations.reduce((acc, d) => acc + Number(d.amount || 0), 0);
+
+  return {
+    totalUsers: db.users.length,
+    totalDonors: db.donors.length,
+    approvedDonors: db.donors.filter((d) => d.public_display_consent).length,
+    pendingDonorApplications: db.donor_applications.filter((a) => a.status === 'pending').length,
+    totalBloodRequests: db.blood_requests.length,
+    totalCampaigns: db.campaigns.length,
+    completedCampaigns: db.campaigns.filter((c) => c.status === 'completed').length,
+    ongoingCampaigns: db.campaigns.filter((c) => c.status === 'ongoing').length,
+    upcomingCampaigns: db.campaigns.filter((c) => c.status === 'upcoming').length,
+    totalVerifiedDonationsAmount: totalVerifiedAmount,
+    totalVerifiedDonationsCount: verifiedOrgDonations.length + verifiedBenDonations.length,
+    pendingReceiptVerifications:
+      db.donations.filter((d) => d.status === 'pending_verification').length +
+      db.beneficiary_donations.filter((d) => d.status === 'pending_verification').length,
+    pendingBeneficiaryApplications: db.beneficiary_applications.filter((b) => b.status === 'pending' || b.status === 'under_review').length,
+    pendingBlogSubmissions: db.blogs.filter((b) => b.status === 'pending').length,
+    totalHospitals: db.hospitals.length,
+    totalBloodBanks: db.blood_banks.length,
+    totalAmbulances: db.ambulance_services.length,
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '12mb' }));
+  app.use(optionalAuth);
+
+  // ==========================================================================
+  // AUTHENTICATION & ADMIN BOOTSTRAP
+  // ==========================================================================
+  app.get('/api/auth/admin-status', (_req, res) => {
+    const hasSuperAdmin = db.users.some((u) => u.role === 'super_admin');
+    const envPasscodeConfigured = Boolean(process.env.LBC_ADMIN_PASSCODE && process.env.LBC_ADMIN_PASSCODE.trim().length > 0);
+    res.json({ hasSuperAdmin, envPasscodeConfigured });
+  });
+
+  app.post('/api/auth/claim-admin', (req, res) => {
+    const hasSuperAdmin = db.users.some((u) => u.role === 'super_admin');
+    const envPasscode = process.env.LBC_ADMIN_PASSCODE?.trim();
+    if (hasSuperAdmin) {
+      res.status(409).json({ error: 'An administrator account has already been claimed.' });
+      return;
+    }
+    const { full_name, email, password, passcode } = req.body || {};
+    if (envPasscode && passcode !== envPasscode) {
+      res.status(403).json({ error: 'Configured administrator passcode did not match.' });
+      return;
+    }
+    if (!full_name || !email || !password || String(password).length < 8) {
+      res.status(400).json({ error: 'Full name, valid email, and password (8+ chars) are required.' });
+      return;
+    }
+    const normalizedEmail = String(email).trim().toLowerCase();
+    if (db.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+    const ts = nowIso();
+    const adminUser: StoredUser = {
+      id: uuid(),
+      full_name: String(full_name).trim(),
+      email: normalizedEmail,
+      phone: '',
+      role: 'super_admin',
+      is_active: true,
+      password_hash: hashPassword(String(password)),
+      created_at: ts,
+      updated_at: ts,
+    };
+    db.users.push(adminUser);
+    logAdminAction(adminUser, 'Claimed initial Super Admin account', 'user', adminUser.id);
+    saveDb();
+    const token = signToken({ sub: adminUser.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });
+    res.status(201).json({ token, user: publicUserShape(adminUser) });
+  });
+
+  app.post('/api/auth/register', (req, res) => {
+    const body = req.body || {};
+    const { full_name, email, phone, password } = body;
+    if (!full_name || !email || !password || String(password).length < 8) {
+      res.status(400).json({ error: 'Name, email, and password (minimum 8 characters) are required.' });
+      return;
+    }
+    const normalizedEmail = String(email).trim().toLowerCase();
+    if (db.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+    const tempSame = body.temporary_same_as_permanent !== false;
+    const permProv = String(body.permanent_province_id || body.province_id || '').trim();
+    const permDist = String(body.permanent_district_id || body.district_id || '').trim();
+    const permMun = String(body.permanent_municipality_id || body.municipality_id || '').trim();
+    const permWard = String(body.permanent_ward_id || body.ward_id || '').trim();
+    const permAddr = String(body.permanent_address || body.address || '').trim();
+    const hasDonated = Boolean(body.has_donated_before);
+    const lastDonation = hasDonated ? String(body.last_donation_date || '').trim() : '';
+    const eligibility = computeDonorEligibility(lastDonation, 'available');
+
+    const ts = nowIso();
+    const newUser: StoredUser = {
+      id: uuid(),
+      full_name: String(full_name).trim(),
+      email: normalizedEmail,
+      phone: phone ? String(phone).trim() : '',
+      date_of_birth: body.date_of_birth ? String(body.date_of_birth).trim() : '',
+      nagrita_number: body.nagrita_number ? String(body.nagrita_number).trim() : '',
+      blood_group: body.blood_group ? String(body.blood_group).trim() : '',
+      permanent_province_id: permProv,
+      permanent_district_id: permDist,
+      permanent_municipality_id: permMun,
+      permanent_ward_id: permWard,
+      permanent_address: permAddr,
+      temporary_same_as_permanent: tempSame,
+      temporary_province_id: tempSame ? permProv : String(body.temporary_province_id || '').trim(),
+      temporary_district_id: tempSame ? permDist : String(body.temporary_district_id || '').trim(),
+      temporary_municipality_id: tempSame ? permMun : String(body.temporary_municipality_id || '').trim(),
+      temporary_ward_id: tempSame ? permWard : String(body.temporary_ward_id || '').trim(),
+      temporary_address: tempSame ? permAddr : String(body.temporary_address || '').trim(),
+      province_id: tempSame ? permProv : String(body.temporary_province_id || permProv).trim(),
+      district_id: tempSame ? permDist : String(body.temporary_district_id || permDist).trim(),
+      municipality_id: tempSame ? permMun : String(body.temporary_municipality_id || permMun).trim(),
+      ward_id: tempSame ? permWard : String(body.temporary_ward_id || permWard).trim(),
+      address: String(body.address || permAddr).trim(),
+      has_donated_before: hasDonated,
+      last_donation_date: lastDonation,
+      availability: eligibility.availability,
+      role: 'registered_user',
+      is_active: true,
+      password_hash: hashPassword(String(password)),
+      created_at: ts,
+      updated_at: ts,
+    };
+    db.users.push(newUser);
+    notifyUser(newUser.id, 'Welcome to Laxmi Blood Connect', 'Your profile is saved. Whenever you click Donate Blood, your details will auto-fill automatically.');
+    saveDb();
+    const token = signToken({ sub: newUser.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });
+    res.status(201).json({ token, user: publicUserShape(newUser) });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    if (!user || !verifyPassword(String(password), user.password_hash)) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+    if (!user.is_active) {
+      res.status(403).json({ error: 'This account has been deactivated by an administrator.' });
+      return;
+    }
+    const token = signToken({ sub: user.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });
+    res.json({ token, user: publicUserShape(user) });
+  });
+
+  app.post('/api/auth/developer-login', (req, res) => {
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      res.status(400).json({ error: 'Administrator email and password are required.' });
+      return;
+    }
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    if (!user || !verifyPassword(String(password), user.password_hash)) {
+      res.status(401).json({ error: 'Invalid administrator credentials.' });
+      return;
+    }
+    if (!user.is_active) {
+      res.status(403).json({ error: 'This account has been deactivated.' });
+      return;
+    }
+    if (user.role !== 'admin' && user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Access denied. Public user accounts cannot access the Developer/Admin Console.' });
+      return;
+    }
+    const token = signToken({ sub: user.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });
+    res.json({ token, user: publicUserShape(user) });
+  });
+
+  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
+    res.json({ user: publicUserShape(req.currentUser!) });
+  });
+
+  app.patch('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
+    const u = req.currentUser!;
+    const allowedFields = [
+      'full_name',
+      'phone',
+      'avatar_url',
+      'date_of_birth',
+      'nagrita_number',
+      'blood_group',
+      'province_id',
+      'district_id',
+      'municipality_id',
+      'ward_id',
+      'address',
+      'permanent_province_id',
+      'permanent_district_id',
+      'permanent_municipality_id',
+      'permanent_ward_id',
+      'permanent_address',
+      'temporary_same_as_permanent',
+      'temporary_province_id',
+      'temporary_district_id',
+      'temporary_municipality_id',
+      'temporary_ward_id',
+      'temporary_address',
+      'has_donated_before',
+      'last_donation_date',
+      'bio',
+    ] as const;
+    for (const key of allowedFields) {
+      if (req.body[key] !== undefined) {
+        (u as any)[key] = req.body[key];
+      }
+    }
+    if (u.temporary_same_as_permanent) {
+      u.temporary_province_id = u.permanent_province_id || u.province_id || '';
+      u.temporary_district_id = u.permanent_district_id || u.district_id || '';
+      u.temporary_municipality_id = u.permanent_municipality_id || u.municipality_id || '';
+      u.temporary_ward_id = u.permanent_ward_id || u.ward_id || '';
+      u.temporary_address = u.permanent_address || u.address || '';
+    }
+    if (u.has_donated_before === false) {
+      u.last_donation_date = '';
+    }
+    const eligibility = computeDonorEligibility(u.last_donation_date, u.availability);
+    u.availability = eligibility.availability;
+    u.updated_at = nowIso();
+    saveDb();
+    res.json({ user: publicUserShape(u) });
+  });
+
+  app.post('/api/auth/change-password', requireAuth, (req: AuthedRequest, res) => {
+    const { current_password, new_password } = req.body || {};
+    if (!current_password || !new_password || String(new_password).length < 8) {
+      res.status(400).json({ error: 'Current password and new password (8+ chars) are required.' });
+      return;
+    }
+    const u = req.currentUser!;
+    if (!verifyPassword(String(current_password), u.password_hash)) {
+      res.status(400).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+    u.password_hash = hashPassword(String(new_password));
+    u.updated_at = nowIso();
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // ==========================================================================
+  // SECURE FILE UPLOAD & ACCESS CONTROL
+  // ==========================================================================
+  app.post('/api/upload', (req: AuthedRequest, res) => {
+    const { bucket, mimeType, base64Data } = req.body || {};
+    if (!bucket || (!PUBLIC_BUCKETS.has(bucket) && !PRIVATE_BUCKETS.has(bucket))) {
+      res.status(400).json({ error: 'Invalid storage bucket specified.' });
+      return;
+    }
+    const isPrivate = PRIVATE_BUCKETS.has(bucket);
+    const allowedMap = isPrivate ? ALLOWED_DOC_MIME : ALLOWED_IMAGE_MIME;
+    const ext = allowedMap.get(String(mimeType));
+    if (!ext) {
+      res.status(400).json({ error: 'Unsupported file type. Allowed: JPG, PNG, WebP' + (isPrivate ? ', PDF' : '') });
+      return;
+    }
+    if (!base64Data || typeof base64Data !== 'string') {
+      res.status(400).json({ error: 'Missing file content.' });
+      return;
+    }
+    const cleanBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length === 0 || buffer.length > 8 * 1024 * 1024) {
+      res.status(400).json({ error: 'File size must be under 8 MB.' });
+      return;
+    }
+
+    const bucketDir = path.resolve(UPLOAD_ROOT, bucket);
+    if (!bucketDir.startsWith(UPLOAD_ROOT + path.sep)) {
+      res.status(400).json({ error: 'Invalid bucket path.' });
+      return;
+    }
+    fs.mkdirSync(bucketDir, { recursive: true });
+    const safeFileName = `${uuid()}.${ext}`;
+    const destPath = path.resolve(bucketDir, safeFileName);
+    if (!destPath.startsWith(bucketDir + path.sep)) {
+      res.status(400).json({ error: 'Invalid file path.' });
+      return;
+    }
+    fs.writeFileSync(destPath, buffer);
+    const key = `${bucket}/${safeFileName}`;
+    db.file_registry[key] = {
+      bucket,
+      fileName: safeFileName,
+      mimeType: String(mimeType),
+      ownerId: req.currentUser?.id || null,
+      createdAt: nowIso(),
+    };
+    saveDb();
+
+    const url = isPrivate
+      ? `/api/files/private/${bucket}/${safeFileName}`
+      : `/api/files/public/${bucket}/${safeFileName}`;
+    res.status(201).json({ url, bucket, fileName: safeFileName });
+  });
+
+  app.get('/api/files/public/:bucket/:fileName', (req, res) => {
+    const { bucket, fileName } = req.params;
+    if (!PUBLIC_BUCKETS.has(bucket) || fileName.includes('..') || fileName.includes('/')) {
+      res.status(404).end();
+      return;
+    }
+    const targetPath = path.resolve(UPLOAD_ROOT, bucket, fileName);
+    const bucketDir = path.resolve(UPLOAD_ROOT, bucket);
+    if (!targetPath.startsWith(bucketDir + path.sep) || !fs.existsSync(targetPath)) {
+      res.status(404).end();
+      return;
+    }
+    res.sendFile(targetPath);
+  });
+
+  app.get('/api/files/private/:bucket/:fileName', requireAuth, (req: AuthedRequest, res) => {
+    const { bucket, fileName } = req.params;
+    if (!PRIVATE_BUCKETS.has(bucket) || fileName.includes('..') || fileName.includes('/')) {
+      res.status(404).end();
+      return;
+    }
+    const meta = db.file_registry[`${bucket}/${fileName}`];
+    const user = req.currentUser!;
+    const isAdminUser = user.role === 'admin' || user.role === 'super_admin';
+    if (!isAdminUser && meta?.ownerId !== user.id) {
+      res.status(403).json({ error: 'Access denied to private document.' });
+      return;
+    }
+    const targetPath = path.resolve(UPLOAD_ROOT, bucket, fileName);
+    const bucketDir = path.resolve(UPLOAD_ROOT, bucket);
+    if (!targetPath.startsWith(bucketDir + path.sep) || !fs.existsSync(targetPath)) {
+      res.status(404).end();
+      return;
+    }
+    res.sendFile(targetPath);
+  });
+
+  // ==========================================================================
+  // PUBLIC ENDPOINTS
+  // ==========================================================================
+  app.get('/api/locations', (req, res) => {
+    if (!cachedLocationsPayload) {
+      cachedLocationsPayload = buildCachedPayload({
+        provinces: db.provinces.filter((p) => p.is_active),
+        districts: db.districts.filter((d) => d.is_active),
+        municipalities: db.municipalities.filter((m) => m.is_active),
+        wards: db.wards.filter((w) => w.is_active),
+      });
+    }
+    sendCachedPayload(req, res, cachedLocationsPayload, 'public, max-age=300');
+  });
+
+  app.get('/api/public/homepage', (req, res) => {
+    if (!cachedHomepagePayload) {
+      const stats = computeOverviewStats();
+      const requestSummary = computeBloodRequestSummary();
+      const totalBloodUnits = db.campaigns.reduce((acc, c) => acc + (c.units_verified ? Number(c.blood_units_collected || 0) : 0), 0);
+      cachedHomepagePayload = buildCachedPayload({
+        site_settings: db.site_settings,
+        visitors_count: db.visitors_count ?? 0,
+        blood_request_summary: requestSummary,
+        stats: {
+          verified_donors: stats.approvedDonors,
+          blood_requests_pending: requestSummary.open_pending,
+          blood_requests_fulfilled: requestSummary.fulfilled,
+          blood_requests_total: requestSummary.total_handled,
+          blood_units_collected: totalBloodUnits,
+          active_campaigns: stats.ongoingCampaigns + stats.upcomingCampaigns,
+          completed_campaigns: stats.completedCampaigns,
+          verified_donations_npr: stats.totalVerifiedDonationsAmount,
+        },
+        featured_donors: db.donors.filter((d) => d.public_display_consent && d.is_featured).slice(0, 6).map(sanitizePublicDonor),
+        partners: db.partner_organizations.filter((p) => p.is_published).sort((a, b) => a.display_order - b.display_order),
+        campaigns: db.campaigns.filter((c) => c.is_published).map(enrichLocation).slice(0, 6),
+        blogs: db.blogs
+          .filter((b) => b.status === 'approved')
+          .map((b) => ({
+            ...b,
+            category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
+          }))
+          .slice(0, 3),
+        beneficiaries: db.beneficiary_applications
+          .filter((b) => b.is_public && (b.status === 'approved' || b.status === 'completed'))
+          .map(sanitizePublicBeneficiary)
+          .slice(0, 4),
+        team_members: db.team_members.filter((t) => t.is_active).sort((a, b) => a.display_order - b.display_order),
+        payment_settings: db.organization_payment_settings,
+        verified_donations_recent: db.donations
+          .filter((d) => d.status === 'verified')
+          .slice(0, 4)
+          .map((d) => ({ id: d.id, donor_name: d.donor_name, amount: d.amount, payment_date: d.payment_date, message: d.message })),
+      });
+    }
+    sendCachedPayload(req, res, cachedHomepagePayload, 'public, max-age=10');
+  });
+
+  app.post('/api/public/visit', (_req, res) => {
+    db.visitors_count = (db.visitors_count ?? 0) + 1;
+    db.visitors_real_tracked = true;
+    saveDb();
+    res.json({ visitors_count: db.visitors_count });
+  });
+
+  app.get('/api/donors', (req, res) => {
+    const { blood_group, province_id, district_id, municipality_id, availability, q } = req.query;
+    let list = db.donors.filter((d) => d.public_display_consent === true).map(sanitizePublicDonor);
+    if (blood_group) list = list.filter((d) => d.blood_group === blood_group);
+    if (province_id) list = list.filter((d) => d.province_id === province_id);
+    if (district_id) list = list.filter((d) => d.district_id === district_id);
+    if (municipality_id) list = list.filter((d) => d.municipality_id === municipality_id);
+    if (availability) list = list.filter((d) => d.availability === availability);
+    if (q) {
+      const needle = String(q).toLowerCase();
+      list = list.filter((d) =>
+        d.full_name.toLowerCase().includes(needle) ||
+        d.address.toLowerCase().includes(needle) ||
+        (d.district_name || '').toLowerCase().includes(needle)
+      );
+    }
+    res.json({ donors: list });
+  });
+
+  app.post('/api/donor-applications', (req: AuthedRequest, res) => {
+    const body = req.body || {};
+    if (!body.full_name || !body.blood_group || !body.phone || !body.province_id || !body.district_id || !body.municipality_id || !body.address || !body.date_of_birth) {
+      res.status(400).json({ error: 'All required donor fields must be filled.' });
+      return;
+    }
+    if (!body.nagrita_number || String(body.nagrita_number).trim().length < 3) {
+      res.status(400).json({ error: 'Nagrita (Citizenship) number is required.' });
+      return;
+    }
+    const ts = nowIso();
+    const record = {
+      id: uuid(),
+      user_id: req.currentUser?.id || null,
+      full_name: String(body.full_name).trim(),
+      profile_image: body.profile_image || '',
+      date_of_birth: String(body.date_of_birth),
+      nagrita_number: String(body.nagrita_number).trim().slice(0, 40),
+      blood_group: body.blood_group,
+      phone: String(body.phone).trim(),
+      email: body.email ? String(body.email).trim() : '',
+      province_id: body.province_id,
+      district_id: body.district_id,
+      municipality_id: body.municipality_id,
+      ward_id: body.ward_id || '',
+      address: String(body.address).trim(),
+      last_donation_date: body.last_donation_date || '',
+      availability: computeDonorEligibility(body.last_donation_date, body.availability || 'available').availability,
+      description: body.description ? String(body.description).trim() : '',
+      public_display_consent: Boolean(body.public_display_consent),
+      show_phone_publicly: body.show_phone_publicly !== undefined ? Boolean(body.show_phone_publicly) : true,
+      show_email_publicly: Boolean(body.show_email_publicly),
+      status: 'pending',
+      admin_notes: '',
+      created_at: ts,
+      updated_at: ts,
+    };
+    db.donor_applications.unshift(record);
+    notifyAdmins('New Donor Application', `${record.full_name} (${record.blood_group}) applied to join the donor registry.`, '/lbc/developer/donors');
+    notifyUser(req.currentUser?.id, 'Donor Application Received', 'Your donor application is pending administrator verification.', '/dashboard');
+    saveDb();
+    void dispatchEmailNotification({
+      eventType: 'donor_application',
+      subject: `New Blood Donor Application: ${record.full_name} (${record.blood_group})`,
+      lines: [
+        `Applicant: ${record.full_name}`,
+        `Blood Group: ${record.blood_group}`,
+        `Phone: ${record.phone}`,
+        `Email: ${record.email || 'Not provided'}`,
+        `Address: ${record.address}`,
+        `Nagrita Number: Provided securely (review inside Developer Console)`,
+        `Status: Pending admin verification`,
+      ],
+      extraRecipients: [record.email],
+    });
+    res.status(201).json({ application: record });
+  });
+
+  app.get('/api/blood-requests', (_req, res) => {
+    const publicRequests = db.blood_requests.filter((r) => r.status === 'verified' || r.status === 'fulfilled');
+    res.json({
+      requests: publicRequests.map(sanitizePublicBloodRequest),
+      summary: computeBloodRequestSummary(),
+    });
+  });
+
+  app.post('/api/blood-requests', (req: AuthedRequest, res) => {
+    const body = req.body || {};
+    if (!body.patient_name || !body.required_blood_group || !body.hospital_name || !body.location || !body.required_date || !body.contact_details) {
+      res.status(400).json({ error: 'Required blood request fields are missing.' });
+      return;
+    }
+    if (!body.nagrita_number || String(body.nagrita_number).trim().length < 3) {
+      res.status(400).json({ error: 'Nagrita (Citizenship) number is required.' });
+      return;
+    }
+    const ts = nowIso();
+    const record = {
+      id: uuid(),
+      user_id: req.currentUser?.id || null,
+      target_donor_id: body.target_donor_id || null,
+      patient_name: String(body.patient_name).trim(),
+      nagrita_number: String(body.nagrita_number).trim().slice(0, 40),
+      required_blood_group: body.required_blood_group,
+      hospital_name: String(body.hospital_name).trim(),
+      location: String(body.location).trim(),
+      province_id: body.province_id || '',
+      district_id: body.district_id || '',
+      required_date: String(body.required_date),
+      contact_details: String(body.contact_details).trim(),
+      urgency: body.urgency || 'urgent',
+      units_needed: Number(body.units_needed || 1),
+      additional_info: body.additional_info ? String(body.additional_info).trim() : '',
+      status: 'pending',
+      admin_notes: '',
+      created_at: ts,
+    };
+    db.blood_requests.unshift(record);
+    notifyAdmins('Urgent Blood Request', `${record.required_blood_group} requested at ${record.hospital_name} (${record.urgency}).`, '/lbc/developer/blood-requests');
+    notifyUser(req.currentUser?.id, 'Blood Request Submitted', `Request for ${record.required_blood_group} is awaiting coordinator verification.`, '/dashboard');
+    saveDb();
+    void dispatchEmailNotification({
+      eventType: 'blood_request',
+      subject: `Blood Request (${record.urgency.toUpperCase()}): ${record.required_blood_group} at ${record.hospital_name}`,
+      lines: [
+        `Patient / Requester: ${record.patient_name}`,
+        `Blood Group Needed: ${record.required_blood_group} (${record.units_needed} unit${record.units_needed > 1 ? 's' : ''})`,
+        `Hospital: ${record.hospital_name}`,
+        `Location: ${record.location}`,
+        `Required Date: ${record.required_date}`,
+        `Urgency: ${record.urgency}`,
+        `Contact Details: ${record.contact_details}`,
+        `Nagrita Number: Provided securely (review inside Developer Console)`,
+        record.additional_info ? `Notes: ${record.additional_info}` : 'Notes: None',
+      ],
+      extraRecipients: [req.currentUser?.email],
+    });
+    res.status(201).json({ request: sanitizePublicBloodRequest(record) });
+  });
+
+  app.get('/api/facilities', (req, res) => {
+    const { kind, province_id, district_id, municipality_id, q } = req.query;
+    const combined: Array<Record<string, any>> = [
+      ...db.hospitals.filter((h) => h.is_published).map((h) => ({ ...enrichLocation(h), kind: 'hospital' })),
+      ...db.blood_banks.filter((b) => b.is_published).map((b) => ({ ...enrichLocation(b), kind: 'blood_bank' })),
+    ];
+    let list = combined;
+    if (kind === 'hospital' || kind === 'blood_bank') list = list.filter((f) => f.kind === kind);
+    if (province_id) list = list.filter((f) => f.province_id === province_id);
+    if (district_id) list = list.filter((f) => f.district_id === district_id);
+    if (municipality_id) list = list.filter((f) => f.municipality_id === municipality_id);
+    if (q) {
+      const needle = String(q).toLowerCase();
+      list = list.filter((f) => f.name.toLowerCase().includes(needle) || f.full_address.toLowerCase().includes(needle));
+    }
+    res.json({ facilities: list });
+  });
+
+  app.get('/api/ambulances', (req, res) => {
+    const { province_id, district_id, municipality_id, q } = req.query;
+    let list = db.ambulance_services.filter((a) => a.is_published).map(enrichLocation);
+    if (province_id) list = list.filter((a) => a.province_id === province_id);
+    if (district_id) list = list.filter((a) => a.district_id === district_id);
+    if (municipality_id) list = list.filter((a) => a.municipality_id === municipality_id);
+    if (q) {
+      const needle = String(q).toLowerCase();
+      list = list.filter((a) => a.service_name.toLowerCase().includes(needle) || a.provider_name.toLowerCase().includes(needle) || a.address.toLowerCase().includes(needle));
+    }
+    res.json({ ambulances: list });
+  });
+
+  app.get('/api/campaigns', (req, res) => {
+    const { status } = req.query;
+    let list = db.campaigns.filter((c) => c.is_published).map(enrichLocation);
+    if (status && ['upcoming', 'ongoing', 'completed'].includes(String(status))) {
+      list = list.filter((c) => c.status === status);
+    }
+    res.json({ campaigns: list });
+  });
+
+  app.get('/api/campaigns/:id', (req, res) => {
+    const campaign = db.campaigns.find((c) => c.id === req.params.id && c.is_published);
+    if (!campaign) {
+      res.status(404).json({ error: 'Campaign not found' });
+      return;
+    }
+    res.json({ campaign: enrichLocation(campaign) });
+  });
+
+  app.get('/api/blogs', (req, res) => {
+    const { category_id, q } = req.query;
+    let list: Array<Record<string, any>> = db.blogs
+      .filter((b) => b.status === 'approved')
+      .map((b) => ({
+        ...b,
+        category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
+      }));
+    if (category_id) list = list.filter((b) => b.category_id === category_id);
+    if (q) {
+      const needle = String(q).toLowerCase();
+      list = list.filter((b) => b.title.toLowerCase().includes(needle) || (b.excerpt || '').toLowerCase().includes(needle));
+    }
+    res.json({ blogs: list, categories: db.blog_categories });
+  });
+
+  app.get('/api/blogs/:slug', (req, res) => {
+    const blog = db.blogs.find((b) => (b.slug === req.params.slug || b.id === req.params.slug) && b.status === 'approved');
+    if (!blog) {
+      res.status(404).json({ error: 'Article not found' });
+      return;
+    }
+    const enriched = {
+      ...blog,
+      category_name: db.blog_categories.find((c) => c.id === blog.category_id)?.name || 'General',
+    };
+    const related = db.blogs
+      .filter((b) => b.status === 'approved' && b.id !== blog.id)
+      .slice(0, 3)
+      .map((b) => ({
+        ...b,
+        category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
+      }));
+    res.json({ blog: enriched, related });
+  });
+
+  app.post('/api/blogs', requireAuth, (req: AuthedRequest, res) => {
+    const user = req.currentUser!;
+    const { title, category_id, cover_image, excerpt, content_html, status } = req.body || {};
+    if (!title || !category_id || !content_html) {
+      res.status(400).json({ error: 'Title, category, and article content are required.' });
+      return;
+    }
+    const isAdminUser = user.role === 'admin' || user.role === 'super_admin';
+    const assignedStatus = isAdminUser && status === 'approved' ? 'approved' : status === 'draft' ? 'draft' : 'pending';
+    const slugBase = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const record = {
+      id: uuid(),
+      author_id: user.id,
+      author_name: user.full_name,
+      category_id,
+      title: String(title).trim(),
+      slug: `${slugBase}-${Date.now().toString(36)}`,
+      cover_image: cover_image || '',
+      excerpt: excerpt ? String(excerpt).trim() : '',
+      content_html: stripDangerousHtml(String(content_html)),
+      status: assignedStatus,
+      admin_notes: '',
+      published_at: assignedStatus === 'approved' ? nowIso() : undefined,
+      created_at: nowIso(),
+    };
+    db.blogs.unshift(record);
+    if (assignedStatus === 'pending') {
+      notifyAdmins('New Blog Submission', `"${record.title}" by ${user.full_name} awaits editorial review.`, '/lbc/developer/blogs');
+    }
+    saveDb();
+    res.status(201).json({ blog: record });
+  });
+
+  app.get('/api/fundraising', (_req, res) => {
+    res.json({
+      payment_settings: db.organization_payment_settings,
+      beneficiaries: db.beneficiary_applications
+        .filter((b) => b.is_public && (b.status === 'approved' || b.status === 'completed'))
+        .map(sanitizePublicBeneficiary),
+      verified_donations: db.donations
+        .filter((d) => d.status === 'verified')
+        .slice(0, 12)
+        .map((d) => ({
+          id: d.id,
+          donor_name: d.donor_name,
+          amount: d.amount,
+          payment_date: d.payment_date,
+          message: d.message,
+        })),
+    });
+  });
+
+  app.post('/api/donations', (req: AuthedRequest, res) => {
+    const body = req.body || {};
+    if (!body.donor_name || !body.phone || !body.amount || !body.transaction_reference || !body.payment_date || !body.receipt_url) {
+      res.status(400).json({ error: 'All required donation fields and transaction receipt upload are required.' });
+      return;
+    }
+    const record = {
+      id: uuid(),
+      user_id: req.currentUser?.id || null,
+      donor_name: String(body.donor_name).trim(),
+      phone: String(body.phone).trim(),
+      email: body.email ? String(body.email).trim() : '',
+      amount: Number(body.amount),
+      transaction_reference: String(body.transaction_reference).trim(),
+      payment_date: String(body.payment_date),
+      receipt_url: String(body.receipt_url),
+      message: body.message ? String(body.message).trim() : '',
+      status: 'pending_verification',
+      admin_notes: '',
+      created_at: nowIso(),
+    };
+    db.donations.unshift(record);
+    notifyAdmins('New Donation Receipt', `NPR ${record.amount} submitted by ${record.donor_name} for manual verification.`, '/lbc/developer/donations');
+    notifyUser(req.currentUser?.id, 'Donation Receipt Submitted', `Your NPR ${record.amount} transfer is pending finance verification.`, '/dashboard');
+    saveDb();
+    void dispatchEmailNotification({
+      eventType: 'donation',
+      subject: `New Fundraising Donation Received: NPR ${record.amount} from ${record.donor_name}`,
+      lines: [
+        `Donor Name: ${record.donor_name}`,
+        `Amount: NPR ${record.amount}`,
+        `Phone: ${record.phone}`,
+        `Email: ${record.email || 'Not provided'}`,
+        `Transaction Reference: ${record.transaction_reference}`,
+        `Payment Date: ${record.payment_date}`,
+        record.message ? `Message: ${record.message}` : 'Message: None',
+        `Status: Pending receipt verification`,
+      ],
+      extraRecipients: [record.email],
+    });
+    res.status(201).json({ donation: record });
+  });
+
+  app.post('/api/beneficiaries', (req: AuthedRequest, res) => {
+    const body = req.body || {};
+    if (!body.full_name || !body.case_title || !body.contact_number || !body.province_id || !body.district_id || !body.municipality_id || !body.address || !body.reason_for_assistance || !body.required_amount || !body.detailed_description || !body.medical_document_url || !body.bank_details) {
+      res.status(400).json({ error: 'Please complete all required beneficiary fields and upload supporting medical documentation.' });
+      return;
+    }
+    const record = {
+      id: uuid(),
+      user_id: req.currentUser?.id || null,
+      full_name: String(body.full_name).trim(),
+      public_display_name: body.public_display_name ? String(body.public_display_name).trim() : String(body.full_name).trim(),
+      case_title: String(body.case_title).trim(),
+      contact_number: String(body.contact_number).trim(),
+      email: body.email ? String(body.email).trim() : '',
+      province_id: body.province_id,
+      district_id: body.district_id,
+      municipality_id: body.municipality_id,
+      address: String(body.address).trim(),
+      reason_for_assistance: String(body.reason_for_assistance).trim(),
+      required_amount: Number(body.required_amount),
+      collected_amount: 0,
+      detailed_description: String(body.detailed_description).trim(),
+      medical_document_url: String(body.medical_document_url),
+      applicant_photo_url: body.applicant_photo_url || '',
+      bank_details: String(body.bank_details).trim(),
+      private_qr_url: body.private_qr_url || '',
+      status: 'pending',
+      is_public: false,
+      admin_notes: '',
+      created_at: nowIso(),
+    };
+    db.beneficiary_applications.unshift(record);
+    notifyAdmins('New Beneficiary Application', `${record.case_title} requires medical document review.`, '/lbc/developer/beneficiaries');
+    notifyUser(req.currentUser?.id, 'Beneficiary Application Submitted', 'Your assistance request has been encrypted in private storage for admin review.', '/dashboard');
+    saveDb();
+    void dispatchEmailNotification({
+      eventType: 'beneficiary_application',
+      subject: `New Financial Assistance Application: ${record.case_title}`,
+      lines: [
+        `Applicant: ${record.full_name}`,
+        `Case Title: ${record.case_title}`,
+        `Contact Number: ${record.contact_number}`,
+        `Email: ${record.email || 'Not provided'}`,
+        `Required Amount: NPR ${record.required_amount}`,
+        `Reason: ${record.reason_for_assistance}`,
+      ],
+      extraRecipients: [record.email],
+    });
+    res.status(201).json({ application: sanitizePublicBeneficiary(record) });
+  });
+
+  app.post('/api/beneficiary-donations', (req: AuthedRequest, res) => {
+    const body = req.body || {};
+    const target = db.beneficiary_applications.find((b) => b.id === body.beneficiary_id && b.is_public);
+    if (!target) {
+      res.status(404).json({ error: 'Beneficiary case not found.' });
+      return;
+    }
+    if (!body.donor_name || !body.phone || !body.amount || !body.transaction_reference || !body.payment_date || !body.receipt_url) {
+      res.status(400).json({ error: 'All required support fields and payment receipt are required.' });
+      return;
+    }
+    const record = {
+      id: uuid(),
+      beneficiary_id: target.id,
+      beneficiary_title: target.case_title,
+      user_id: req.currentUser?.id || null,
+      donor_name: String(body.donor_name).trim(),
+      phone: String(body.phone).trim(),
+      email: body.email ? String(body.email).trim() : '',
+      amount: Number(body.amount),
+      transaction_reference: String(body.transaction_reference).trim(),
+      payment_date: String(body.payment_date),
+      receipt_url: String(body.receipt_url),
+      message: body.message ? String(body.message).trim() : '',
+      status: 'pending_verification',
+      created_at: nowIso(),
+    };
+    db.beneficiary_donations.unshift(record);
+    notifyAdmins('Beneficiary Support Receipt', `NPR ${record.amount} pledged to "${target.case_title}" awaits verification.`, '/lbc/developer/beneficiaries');
+    saveDb();
+    void dispatchEmailNotification({
+      eventType: 'beneficiary_donation',
+      subject: `Beneficiary Support Donation: NPR ${record.amount} for "${target.case_title}"`,
+      lines: [
+        `Case: ${target.case_title}`,
+        `Donor Name: ${record.donor_name}`,
+        `Amount: NPR ${record.amount}`,
+        `Phone: ${record.phone}`,
+        `Email: ${record.email || 'Not provided'}`,
+        `Transaction Reference: ${record.transaction_reference}`,
+        `Payment Date: ${record.payment_date}`,
+        record.message ? `Message: ${record.message}` : 'Message: None',
+      ],
+      extraRecipients: [record.email],
+    });
+    res.status(201).json({ donation: record });
+  });
+
+  app.get('/api/partners', (_req, res) => {
+    res.json({ partners: db.partner_organizations.filter((p) => p.is_published).sort((a, b) => a.display_order - b.display_order) });
+  });
+
+  app.get('/api/team', (_req, res) => {
+    res.json({ team: db.team_members.filter((t) => t.is_active).sort((a, b) => a.display_order - b.display_order) });
+  });
+
+  app.post('/api/feedback', (req: AuthedRequest, res) => {
+    const body = req.body || {};
+    if (!body.name || !body.category || !body.rating || !body.message) {
+      res.status(400).json({ error: 'Name, category, rating, and message are required.' });
+      return;
+    }
+    const record = {
+      id: uuid(),
+      user_id: req.currentUser?.id || null,
+      name: String(body.name).trim(),
+      email: body.email ? String(body.email).trim() : '',
+      category: String(body.category).trim(),
+      rating: Math.max(1, Math.min(5, Number(body.rating))),
+      message: String(body.message).trim(),
+      status: 'new',
+      created_at: nowIso(),
+    };
+    db.feedback.unshift(record);
+    notifyAdmins('New User Feedback', `${record.name} submitted ${record.rating}/5 feedback (${record.category}).`, '/lbc/developer/feedback');
+    saveDb();
+    res.status(201).json({ feedback: record });
+  });
+
+  // ==========================================================================
+  // REGISTERED USER DASHBOARD ENDPOINTS (/api/me/*)
+  // ==========================================================================
+  app.get('/api/me/dashboard', requireAuth, (req: AuthedRequest, res) => {
+    const uid = req.currentUser!.id;
+    res.json({
+      profile: publicUserShape(req.currentUser!),
+      donor_applications: db.donor_applications.filter((d) => d.user_id === uid).map(enrichLocation),
+      blood_requests: db.blood_requests.filter((r) => r.user_id === uid).map(enrichLocation),
+      blogs: db.blogs.filter((b) => b.author_id === uid).map((b) => ({
+        ...b,
+        category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
+      })),
+      donations: db.donations.filter((d) => d.user_id === uid),
+      beneficiary_applications: db.beneficiary_applications.filter((b) => b.user_id === uid).map(enrichLocation),
+      feedback: db.feedback.filter((f) => f.user_id === uid),
+      notifications: db.notifications.filter((n) => n.user_id === uid),
+    });
+  });
+
+  app.post('/api/me/notifications/:id/read', requireAuth, (req: AuthedRequest, res) => {
+    const notif = db.notifications.find((n) => n.id === req.params.id && n.user_id === req.currentUser!.id);
+    if (notif) {
+      notif.is_read = true;
+      saveDb();
+    }
+    res.json({ ok: true });
+  });
+
+  // ==========================================================================
+  // ADMIN PORTAL ENDPOINTS (/api/admin/*)
+  // ==========================================================================
+  app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+    const stats = computeOverviewStats();
+    const bloodGroupCounts = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => ({
+      blood_group: bg,
+      donors: db.donors.filter((d) => d.blood_group === bg).length,
+      requests: db.blood_requests.filter((r) => r.required_blood_group === bg).length,
+    }));
+    const campaignSummary = [
+      { name: 'Upcoming', count: stats.upcomingCampaigns },
+      { name: 'Ongoing', count: stats.ongoingCampaigns },
+      { name: 'Completed', count: stats.completedCampaigns },
+    ];
+    res.json({
+      stats,
+      charts: { bloodGroupCounts, campaignSummary },
+      activity_logs: db.admin_activity_logs.slice(0, 30),
+    });
+  });
+
+  // 1. Users & Roles
+  app.get('/api/admin/users', requireAdmin, (_req, res) => {
+    res.json({ users: db.users.map(publicUserShape) });
+  });
+
+  app.patch('/api/admin/users/:id/role', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const target = db.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    const { role, is_active } = req.body || {};
+    if (role && ['super_admin', 'admin', 'registered_user'].includes(role)) {
+      target.role = role;
+    }
+    if (typeof is_active === 'boolean') {
+      target.is_active = is_active;
+    }
+    target.updated_at = nowIso();
+    logAdminAction(req.currentUser!, `Updated user role/status (${target.role})`, 'user', target.id);
+    saveDb();
+    res.json({ user: publicUserShape(target) });
+  });
+
+  // 2. Donor Applications & Approved Donors
+  app.get('/api/admin/donors', requireAdmin, (_req, res) => {
+    res.json({
+      applications: db.donor_applications.map(enrichLocation),
+      donors: db.donors.map(enrichLocation),
+    });
+  });
+
+  app.patch('/api/admin/donor-applications/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const appItem = db.donor_applications.find((a) => a.id === req.params.id);
+    if (!appItem) {
+      res.status(404).json({ error: 'Donor application not found' });
+      return;
+    }
+    const { status, admin_notes } = req.body || {};
+    if (!['pending', 'approved', 'rejected'].includes(status)) {
+      res.status(400).json({ error: 'Invalid status' });
+      return;
+    }
+    appItem.status = status;
+    appItem.admin_notes = admin_notes || '';
+    appItem.updated_at = nowIso();
+
+    if (status === 'approved') {
+      const existing = db.donors.find((d) => d.application_id === appItem.id);
+      if (!existing) {
+        db.donors.unshift({
+          id: uuid(),
+          application_id: appItem.id,
+          user_id: appItem.user_id || null,
+          full_name: appItem.full_name,
+          profile_image: appItem.profile_image || '',
+          blood_group: appItem.blood_group,
+          phone: appItem.phone,
+          email: appItem.email,
+          province_id: appItem.province_id,
+          district_id: appItem.district_id,
+          municipality_id: appItem.municipality_id,
+          ward_id: appItem.ward_id,
+          address: appItem.address,
+          last_donation_date: appItem.last_donation_date,
+          availability: appItem.availability,
+          description: appItem.description,
+          public_display_consent: appItem.public_display_consent,
+          show_phone_publicly: appItem.show_phone_publicly,
+          show_email_publicly: appItem.show_email_publicly,
+          is_verified: true,
+          is_featured: false,
+          total_donations: 1,
+          created_at: nowIso(),
+        });
+      }
+      notifyUser(appItem.user_id, 'Donor Application Approved', 'Your voluntary blood donor profile has been verified by LBC.', '/donors');
+    } else if (status === 'rejected') {
+      notifyUser(appItem.user_id, 'Donor Application Update', `Your donor application status: Rejected. ${admin_notes || ''}`, '/dashboard');
+    }
+
+    logAdminAction(req.currentUser!, `Set donor application ${status}`, 'donor_application', appItem.id);
+    saveDb();
+    res.json({ application: appItem });
+  });
+
+  app.patch('/api/admin/donors/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const donor = db.donors.find((d) => d.id === req.params.id);
+    if (!donor) {
+      res.status(404).json({ error: 'Donor not found' });
+      return;
+    }
+    Object.assign(donor, req.body);
+    logAdminAction(req.currentUser!, 'Updated donor profile', 'donor', donor.id);
+    saveDb();
+    res.json({ donor: enrichLocation(donor) });
+  });
+
+  app.delete('/api/admin/donors/:id', requireAdmin, (req: AuthedRequest, res) => {
+    db.donors = db.donors.filter((d) => d.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted donor record', 'donor', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 3. Blood Requests
+  app.get('/api/admin/blood-requests', requireAdmin, (_req, res) => {
+    res.json({
+      requests: db.blood_requests.map(enrichLocation),
+      summary: computeBloodRequestSummary(),
+    });
+  });
+
+  app.patch('/api/admin/blood-requests/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.blood_requests.find((r) => r.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Blood request not found' });
+      return;
+    }
+    Object.assign(item, req.body);
+    notifyUser(item.user_id, 'Blood Request Updated', `Your request for ${item.required_blood_group} is now ${item.status}.`, '/dashboard');
+    logAdminAction(req.currentUser!, `Updated blood request (${item.status})`, 'blood_request', item.id);
+    saveDb();
+    res.json({ request: item });
+  });
+
+  app.delete('/api/admin/blood-requests/:id', requireAdmin, (req: AuthedRequest, res) => {
+    db.blood_requests = db.blood_requests.filter((r) => r.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted blood request', 'blood_request', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 4 & 5. Hospitals & Blood Banks
+  app.get('/api/admin/facilities', requireAdmin, (_req, res) => {
+    res.json({
+      hospitals: db.hospitals.map((h) => ({ ...enrichLocation(h), kind: 'hospital' })),
+      blood_banks: db.blood_banks.map((b) => ({ ...enrichLocation(b), kind: 'blood_bank' })),
+    });
+  });
+
+  app.post('/api/admin/facilities/:kind', requireAdmin, (req: AuthedRequest, res) => {
+    const { kind } = req.params;
+    const collection = kind === 'blood_bank' ? db.blood_banks : db.hospitals;
+    const item = {
+      id: uuid(),
+      kind: kind === 'blood_bank' ? 'blood_bank' : 'hospital',
+      ...req.body,
+      google_maps_url: sanitizeSafeHttpUrlServer(req.body.google_maps_url),
+      services: Array.isArray(req.body.services) ? req.body.services : String(req.body.services || '').split(',').map((s: string) => s.trim()).filter(Boolean),
+      is_published: req.body.is_published ?? true,
+      created_at: nowIso(),
+    };
+    collection.unshift(item);
+    logAdminAction(req.currentUser!, `Created ${kind}`, kind, item.id, item.name);
+    saveDb();
+    res.status(201).json({ facility: enrichLocation(item) });
+  });
+
+  app.patch('/api/admin/facilities/:kind/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const { kind, id } = req.params;
+    const collection = kind === 'blood_bank' ? db.blood_banks : db.hospitals;
+    const item = collection.find((x) => x.id === id);
+    if (!item) {
+      res.status(404).json({ error: 'Facility not found' });
+      return;
+    }
+    const patch = { ...req.body };
+    if (patch.google_maps_url !== undefined) {
+      patch.google_maps_url = sanitizeSafeHttpUrlServer(patch.google_maps_url);
+    }
+    if (typeof patch.services === 'string') {
+      patch.services = patch.services.split(',').map((s: string) => s.trim()).filter(Boolean);
+    }
+    Object.assign(item, patch);
+    logAdminAction(req.currentUser!, `Updated ${kind}`, kind, id, item.name);
+    saveDb();
+    res.json({ facility: enrichLocation(item) });
+  });
+
+  app.delete('/api/admin/facilities/:kind/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const { kind, id } = req.params;
+    if (kind === 'blood_bank') {
+      db.blood_banks = db.blood_banks.filter((x) => x.id !== id);
+    } else {
+      db.hospitals = db.hospitals.filter((x) => x.id !== id);
+    }
+    logAdminAction(req.currentUser!, `Deleted ${kind}`, kind, id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 6. Ambulances
+  app.get('/api/admin/ambulances', requireAdmin, (_req, res) => {
+    res.json({ ambulances: db.ambulance_services.map(enrichLocation) });
+  });
+
+  app.post('/api/admin/ambulances', requireAdmin, (req: AuthedRequest, res) => {
+    const item = {
+      id: uuid(),
+      ...req.body,
+      google_maps_url: sanitizeSafeHttpUrlServer(req.body.google_maps_url),
+      is_published: req.body.is_published ?? true,
+      created_at: nowIso(),
+    };
+    db.ambulance_services.unshift(item);
+    logAdminAction(req.currentUser!, 'Added ambulance service', 'ambulance', item.id, item.service_name);
+    saveDb();
+    res.status(201).json({ ambulance: enrichLocation(item) });
+  });
+
+  app.patch('/api/admin/ambulances/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.ambulance_services.find((a) => a.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Ambulance not found' });
+      return;
+    }
+    const patch = { ...req.body };
+    if (patch.google_maps_url !== undefined) {
+      patch.google_maps_url = sanitizeSafeHttpUrlServer(patch.google_maps_url);
+    }
+    Object.assign(item, patch);
+    logAdminAction(req.currentUser!, 'Updated ambulance service', 'ambulance', item.id);
+    saveDb();
+    res.json({ ambulance: enrichLocation(item) });
+  });
+
+  app.delete('/api/admin/ambulances/:id', requireAdmin, (req: AuthedRequest, res) => {
+    db.ambulance_services = db.ambulance_services.filter((a) => a.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted ambulance service', 'ambulance', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 7. Campaigns
+  app.get('/api/admin/campaigns', requireAdmin, (_req, res) => {
+    res.json({ campaigns: db.campaigns.map(enrichLocation) });
+  });
+
+  app.post('/api/admin/campaigns', requireAdmin, (req: AuthedRequest, res) => {
+    const item = {
+      id: uuid(),
+      ...req.body,
+      gallery: Array.isArray(req.body.gallery) ? req.body.gallery : [],
+      total_participants: Number(req.body.total_participants || 0),
+      blood_units_collected: Number(req.body.blood_units_collected || 0),
+      units_verified: Boolean(req.body.units_verified),
+      is_published: req.body.is_published ?? true,
+      created_at: nowIso(),
+    };
+    db.campaigns.unshift(item);
+    logAdminAction(req.currentUser!, 'Created campaign', 'campaign', item.id, item.title);
+    saveDb();
+    res.status(201).json({ campaign: enrichLocation(item) });
+  });
+
+  app.patch('/api/admin/campaigns/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.campaigns.find((c) => c.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Campaign not found' });
+      return;
+    }
+    Object.assign(item, req.body);
+    logAdminAction(req.currentUser!, 'Updated campaign', 'campaign', item.id, item.title);
+    saveDb();
+    res.json({ campaign: enrichLocation(item) });
+  });
+
+  app.delete('/api/admin/campaigns/:id', requireAdmin, (req: AuthedRequest, res) => {
+    db.campaigns = db.campaigns.filter((c) => c.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted campaign', 'campaign', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 8. Blogs
+  app.get('/api/admin/blogs', requireAdmin, (_req, res) => {
+    res.json({
+      blogs: db.blogs.map((b) => ({
+        ...b,
+        category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
+      })),
+      categories: db.blog_categories,
+    });
+  });
+
+  app.patch('/api/admin/blogs/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const blog = db.blogs.find((b) => b.id === req.params.id);
+    if (!blog) {
+      res.status(404).json({ error: 'Blog not found' });
+      return;
+    }
+    const patch = { ...req.body };
+    if (patch.content_html) patch.content_html = stripDangerousHtml(String(patch.content_html));
+    if (patch.status === 'approved' && !blog.published_at) patch.published_at = nowIso();
+    Object.assign(blog, patch);
+    if (patch.status) {
+      notifyUser(blog.author_id, 'Blog Review Update', `Your article "${blog.title}" was marked ${patch.status}.`, '/blogs');
+    }
+    logAdminAction(req.currentUser!, `Updated blog (${blog.status})`, 'blog', blog.id, blog.title);
+    saveDb();
+    res.json({ blog });
+  });
+
+  app.delete('/api/admin/blogs/:id', requireAdmin, (req: AuthedRequest, res) => {
+    db.blogs = db.blogs.filter((b) => b.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted blog', 'blog', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 9 & 10. Donations, Payment Settings & Beneficiaries
+  app.get('/api/admin/fundraising', requireAdmin, (_req, res) => {
+    res.json({
+      payment_settings: db.organization_payment_settings,
+      donations: db.donations,
+      beneficiaries: db.beneficiary_applications.map(enrichLocation),
+      beneficiary_donations: db.beneficiary_donations,
+    });
+  });
+
+  app.put('/api/admin/payment-settings', requireAdmin, (req: AuthedRequest, res) => {
+    Object.assign(db.organization_payment_settings, req.body, { updated_at: nowIso() });
+    logAdminAction(req.currentUser!, 'Updated organization QR & bank settings', 'payment_settings', 'org-pay-1');
+    saveDb();
+    res.json({ payment_settings: db.organization_payment_settings });
+  });
+
+  app.patch('/api/admin/donations/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.donations.find((d) => d.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Donation not found' });
+      return;
+    }
+    const { status, admin_notes } = req.body || {};
+    if (!['pending_verification', 'verified', 'rejected'].includes(status)) {
+      res.status(400).json({ error: 'Invalid status' });
+      return;
+    }
+    item.status = status;
+    item.admin_notes = admin_notes || '';
+    item.verified_at = status === 'verified' ? nowIso() : undefined;
+    notifyUser(item.user_id, 'Donation Receipt Verification', `Your NPR ${item.amount} donation receipt was marked ${status.replace('_', ' ')}.`, '/dashboard');
+    logAdminAction(req.currentUser!, `Donation ${status}`, 'donation', item.id, `NPR ${item.amount}`);
+    saveDb();
+    res.json({ donation: item });
+  });
+
+  app.patch('/api/admin/beneficiaries/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.beneficiary_applications.find((b) => b.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Beneficiary application not found' });
+      return;
+    }
+    Object.assign(item, req.body);
+    if (req.body.required_amount !== undefined) item.required_amount = Number(req.body.required_amount);
+    if (req.body.collected_amount !== undefined) item.collected_amount = Number(req.body.collected_amount);
+    notifyUser(item.user_id, 'Beneficiary Case Update', `Your assistance case "${item.case_title}" status: ${item.status}.`, '/dashboard');
+    logAdminAction(req.currentUser!, `Updated beneficiary (${item.status})`, 'beneficiary', item.id, item.case_title);
+    saveDb();
+    res.json({ beneficiary: enrichLocation(item) });
+  });
+
+  app.patch('/api/admin/beneficiary-donations/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.beneficiary_donations.find((d) => d.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Beneficiary donation not found' });
+      return;
+    }
+    const prevStatus = item.status;
+    const { status } = req.body || {};
+    if (!['pending_verification', 'verified', 'rejected'].includes(status)) {
+      res.status(400).json({ error: 'Invalid status' });
+      return;
+    }
+    item.status = status;
+    const target = db.beneficiary_applications.find((b) => b.id === item.beneficiary_id);
+    if (target && prevStatus !== 'verified' && status === 'verified') {
+      target.collected_amount = Number(target.collected_amount || 0) + Number(item.amount || 0);
+      if (target.collected_amount >= target.required_amount) {
+        target.status = 'completed';
+      }
+    }
+    logAdminAction(req.currentUser!, `Beneficiary donation ${status}`, 'beneficiary_donation', item.id, `NPR ${item.amount}`);
+    saveDb();
+    res.json({ donation: item, beneficiary: target });
+  });
+
+  // 11. Partners
+  app.get('/api/admin/partners', requireAdmin, (_req, res) => {
+    res.json({ partners: db.partner_organizations });
+  });
+
+  app.post('/api/admin/partners', requireAdmin, (req: AuthedRequest, res) => {
+    const item = { id: uuid(), ...req.body, display_order: Number(req.body.display_order || 0), is_published: req.body.is_published ?? true };
+    db.partner_organizations.push(item);
+    logAdminAction(req.currentUser!, 'Added partner organization', 'partner', item.id, item.name);
+    saveDb();
+    res.status(201).json({ partner: item });
+  });
+
+  app.patch('/api/admin/partners/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.partner_organizations.find((p) => p.id === req.params.id);
+    if (!item) { res.status(404).json({ error: 'Not found' }); return; }
+    Object.assign(item, req.body);
+    logAdminAction(req.currentUser!, 'Updated partner organization', 'partner', item.id);
+    saveDb();
+    res.json({ partner: item });
+  });
+
+  app.delete('/api/admin/partners/:id', requireAdmin, (req: AuthedRequest, res) => {
+    db.partner_organizations = db.partner_organizations.filter((p) => p.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted partner organization', 'partner', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 12. Team Members
+  app.get('/api/admin/team', requireAdmin, (_req, res) => {
+    res.json({ team: db.team_members });
+  });
+
+  app.post('/api/admin/team', requireAdmin, (req: AuthedRequest, res) => {
+    const item = {
+      id: uuid(),
+      ...req.body,
+      social_links: req.body.social_links || {},
+      display_order: Number(req.body.display_order || 0),
+      is_active: req.body.is_active ?? true,
+    };
+    db.team_members.push(item);
+    logAdminAction(req.currentUser!, 'Added team member', 'team_member', item.id, item.full_name);
+    saveDb();
+    res.status(201).json({ member: item });
+  });
+
+  app.patch('/api/admin/team/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.team_members.find((t) => t.id === req.params.id);
+    if (!item) { res.status(404).json({ error: 'Not found' }); return; }
+    Object.assign(item, req.body);
+    logAdminAction(req.currentUser!, 'Updated team member', 'team_member', item.id);
+    saveDb();
+    res.json({ member: item });
+  });
+
+  app.delete('/api/admin/team/:id', requireAdmin, (req: AuthedRequest, res) => {
+    db.team_members = db.team_members.filter((t) => t.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted team member', 'team_member', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 13. Feedback
+  app.get('/api/admin/feedback', requireAdmin, (_req, res) => {
+    res.json({ feedback: db.feedback });
+  });
+
+  app.patch('/api/admin/feedback/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const item = db.feedback.find((f) => f.id === req.params.id);
+    if (!item) { res.status(404).json({ error: 'Not found' }); return; }
+    Object.assign(item, req.body);
+    saveDb();
+    res.json({ feedback: item });
+  });
+
+  app.delete('/api/admin/feedback/:id', requireAdmin, (req: AuthedRequest, res) => {
+    db.feedback = db.feedback.filter((f) => f.id !== req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 14. Website Content Management
+  app.put('/api/admin/site-settings', requireAdmin, (req: AuthedRequest, res) => {
+    db.site_settings = { ...db.site_settings, ...req.body };
+    logAdminAction(req.currentUser!, 'Updated website content settings', 'site_settings', 'global');
+    saveDb();
+    res.json({ site_settings: db.site_settings });
+  });
+
+  // 15. Location Hierarchy Management
+  app.post('/api/admin/locations/:level', requireAdmin, (req: AuthedRequest, res) => {
+    const { level } = req.params;
+    const id = uuid();
+    if (level === 'provinces') {
+      const rec = { id, name: req.body.name, code: req.body.code || 'P', is_active: true };
+      db.provinces.push(rec);
+      saveDb();
+      res.status(201).json({ item: rec });
+      return;
+    }
+    if (level === 'districts') {
+      const rec = { id, province_id: req.body.province_id, name: req.body.name, is_active: true };
+      db.districts.push(rec);
+      saveDb();
+      res.status(201).json({ item: rec });
+      return;
+    }
+    if (level === 'municipalities') {
+      const rec = { id, district_id: req.body.district_id, name: req.body.name, municipality_type: req.body.municipality_type || 'Municipality', is_active: true };
+      db.municipalities.push(rec);
+      saveDb();
+      res.status(201).json({ item: rec });
+      return;
+    }
+    if (level === 'wards') {
+      const wardNum = Number(req.body.ward_number || 1);
+      const rec = { id, municipality_id: req.body.municipality_id, ward_number: wardNum, name: req.body.name || `Ward ${wardNum}`, is_active: true };
+      db.wards.push(rec);
+      saveDb();
+      res.status(201).json({ item: rec });
+      return;
+    }
+    res.status(400).json({ error: 'Invalid location level' });
+  });
+
+  app.delete('/api/admin/locations/:level/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const { level, id } = req.params;
+    if (level === 'provinces') db.provinces = db.provinces.filter((x) => x.id !== id);
+    else if (level === 'districts') db.districts = db.districts.filter((x) => x.id !== id);
+    else if (level === 'municipalities') db.municipalities = db.municipalities.filter((x) => x.id !== id);
+    else if (level === 'wards') db.wards = db.wards.filter((x) => x.id !== id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  // 16. Email Notifications Log
+  app.get('/api/admin/email-notifications', requireAdmin, (_req, res) => {
+    res.json({
+      smtp_configured: isSmtpConfigured(),
+      notification_email: getOrgNotificationEmail(),
+      logs: Array.isArray(db.email_notifications) ? db.email_notifications : [],
+    });
+  });
+
+  // ==========================================================================
+  // VITE / STATIC SERVING
+  // ==========================================================================
+  if (process.env.NODE_ENV === 'production') {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  } else {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Laxmi Blood Connect server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

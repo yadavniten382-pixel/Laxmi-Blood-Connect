@@ -1,0 +1,890 @@
+import { useEffect, useState } from 'react';
+import { ExternalLink, MapPin, Plus, Search, Trash2, Edit2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/src/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
+import { Input, SelectField, Textarea } from '@/src/components/ui/input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
+import { LocationSelector } from '@/src/components/common/LocationSelector';
+import { StatusTag } from '@/src/components/common/StatusTag';
+import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
+import { useAuth } from '@/src/context/AuthContext';
+import { lbcApi } from '@/src/services/api';
+import { formatDate, getGoogleMapsDirectionUrl, parseGoogleMapsCoordinates } from '@/src/lib/utils';
+import type { AmbulanceService, BloodRequest, BloodRequestSummary, Donor, DonorApplication, MedicalFacility, Profile } from '@/src/types/lbc';
+
+// ============================================================================
+// 2. USER MANAGEMENT
+// ============================================================================
+export function AdminUsersPage() {
+  const { isSuperAdmin } = useAuth();
+  const [users, setUsers] = useState<Profile[]>([]);
+  const [q, setQ] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await lbcApi.getAdminUsers();
+      setUsers(res.users);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const filtered = users.filter(
+    (u) =>
+      u.full_name.toLowerCase().includes(q.toLowerCase()) ||
+      u.email.toLowerCase().includes(q.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">User Management</h1>
+          <p className="text-sm text-gray-600">Manage registered accounts and role-based permissions.</p>
+        </div>
+        <div className="relative w-full sm:w-64">
+          <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
+          <Input className="pl-9" placeholder="Search users..." value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+      </div>
+
+      <Card>
+        <CardContent className="pt-6 overflow-x-auto">
+          {loading ? (
+            <div className="h-40 bg-gray-100 rounded animate-pulse" />
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-gray-200 text-gray-500">
+                  <th className="py-2 pr-4">Name</th>
+                  <th className="py-2 pr-4">Email</th>
+                  <th className="py-2 pr-4">Nagrita No.</th>
+                  <th className="py-2 pr-4">Role</th>
+                  <th className="py-2 pr-4">Status</th>
+                  <th className="py-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filtered.map((u) => (
+                  <tr key={u.id}>
+                    <td className="py-3 pr-4 font-semibold">{u.full_name}</td>
+                    <td className="py-3 pr-4 text-gray-600">{u.email}</td>
+                    <td className="py-3 pr-4 font-mono-num text-gray-700">{u.nagrita_number || '—'}</td>
+                    <td className="py-3 pr-4">
+                      {isSuperAdmin ? (
+                        <SelectField
+                          className="h-8 text-xs w-40"
+                          value={u.role}
+                          onChange={async (e) => {
+                            try {
+                              await lbcApi.updateAdminUserRole(u.id, { role: e.target.value });
+                              toast.success('Role updated');
+                              load();
+                            } catch (err: any) {
+                              toast.error(err.message);
+                            }
+                          }}
+                        >
+                          <option value="registered_user">Registered User</option>
+                          <option value="admin">Admin</option>
+                          <option value="super_admin">Super Admin</option>
+                        </SelectField>
+                      ) : (
+                        <span className="capitalize">{u.role.replace('_', ' ')}</span>
+                      )}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <span className={u.is_active ? 'text-emerald-700 font-semibold' : 'text-gray-500'}>
+                        {u.is_active ? 'Active' : 'Suspended'}
+                      </span>
+                    </td>
+                    <td className="py-3">
+                      {isSuperAdmin && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            await lbcApi.updateAdminUserRole(u.id, { is_active: !u.is_active });
+                            load();
+                          }}
+                        >
+                          {u.is_active ? 'Deactivate' : 'Activate'}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+// ============================================================================
+// 3. DONOR MANAGEMENT
+// ============================================================================
+export function AdminDonorsPage() {
+  const [applications, setApplications] = useState<DonorApplication[]>([]);
+  const [donors, setDonors] = useState<Donor[]>([]);
+  const [q, setQ] = useState('');
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const pageSize = 8;
+
+  const load = async () => {
+    const res = await lbcApi.getAdminDonors();
+    setApplications(res.applications);
+    setDonors(res.donors);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const filteredDonors = donors.filter(
+    (d) =>
+      d.full_name.toLowerCase().includes(q.toLowerCase()) ||
+      d.blood_group.toLowerCase().includes(q.toLowerCase())
+  );
+  const totalPages = Math.max(1, Math.ceil(filteredDonors.length / pageSize));
+  const pagedDonors = filteredDonors.slice((page - 1) * pageSize, page * pageSize);
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="font-display text-2xl font-bold text-[#252525]">Donor Management</h1>
+        <p className="text-sm text-gray-600">Review pending donor applications and manage approved directory profiles.</p>
+      </div>
+
+      {/* Pending Applications */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Pending & Recent Donor Applications ({applications.length})</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {applications.length === 0 ? (
+            <p className="text-sm text-gray-500">No donor applications in queue.</p>
+          ) : (
+            applications.map((app) => (
+              <div key={app.id} className="rounded-lg border border-gray-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-3">
+                    <span className="font-semibold text-[#252525]">{app.full_name}</span>
+                    <span className="font-mono-num font-bold text-[#D62828]">{app.blood_group}</span>
+                    <StatusTag status={app.status} />
+                  </div>
+                  <p className="text-xs text-gray-600">
+                    Tel: {app.phone} · {app.address} · Public Consent: {app.public_display_consent ? 'Yes' : 'No'}
+                    {app.nagrita_number ? ` · Nagrita No.: ${app.nagrita_number}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    onClick={async () => {
+                      await lbcApi.reviewDonorApplication(app.id, 'approved');
+                      toast.success('Donor approved');
+                      load();
+                    }}
+                    disabled={app.status === 'approved'}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await lbcApi.reviewDonorApplication(app.id, 'rejected', 'Verification incomplete');
+                      toast.success('Application rejected');
+                      load();
+                    }}
+                    disabled={app.status === 'rejected'}
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Approved Donors Table */}
+      <Card>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <CardTitle className="text-base">Approved Donors ({filteredDonors.length})</CardTitle>
+          <Input
+            className="w-full sm:w-64"
+            placeholder="Filter by name or blood group..."
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
+          />
+        </CardHeader>
+        <CardContent className="overflow-x-auto space-y-4">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-gray-200 text-gray-500">
+                <th className="py-2 pr-4">Donor</th>
+                <th className="py-2 pr-4">Blood Group</th>
+                <th className="py-2 pr-4">Location</th>
+                <th className="py-2 pr-4">Availability</th>
+                <th className="py-2 pr-4">Featured</th>
+                <th className="py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {pagedDonors.map((d) => (
+                <tr key={d.id}>
+                  <td className="py-3 pr-4 font-semibold">{d.full_name}</td>
+                  <td className="py-3 pr-4 font-mono-num font-bold text-[#D62828]">{d.blood_group}</td>
+                  <td className="py-3 pr-4 text-gray-600">{d.municipality_name || d.address}</td>
+                  <td className="py-3 pr-4">
+                    <SelectField
+                      className="h-8 text-xs w-36"
+                      value={d.availability}
+                      onChange={async (e) => {
+                        await lbcApi.updateAdminDonor(d.id, { availability: e.target.value as any });
+                        toast.success('Updated availability');
+                        load();
+                      }}
+                    >
+                      <option value="available">Available</option>
+                      <option value="recently_donated">Recently Donated</option>
+                      <option value="unavailable">Unavailable</option>
+                    </SelectField>
+                  </td>
+                  <td className="py-3 pr-4">
+                    <Button
+                      size="sm"
+                      variant={d.is_featured ? 'secondary' : 'outline'}
+                      onClick={async () => {
+                        await lbcApi.updateAdminDonor(d.id, { is_featured: !d.is_featured });
+                        load();
+                      }}
+                    >
+                      {d.is_featured ? 'Featured' : 'Standard'}
+                    </Button>
+                  </td>
+                  <td className="py-3">
+                    <Button size="sm" variant="ghost" onClick={() => setDeleteId(d.id)}>
+                      <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <div className="flex items-center justify-between text-xs text-gray-600 pt-2">
+            <span>Page {page} of {totalPages}</span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</Button>
+              <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={Boolean(deleteId)}
+        onOpenChange={(o) => !o && setDeleteId(null)}
+        title="Delete Donor Record"
+        description="This permanently removes the donor profile from the public directory."
+        confirmLabel="Delete Donor"
+        onConfirm={async () => {
+          if (deleteId) {
+            await lbcApi.deleteAdminDonor(deleteId);
+            toast.success('Donor removed');
+            load();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+// ============================================================================
+// 4. BLOOD REQUEST MANAGEMENT
+// ============================================================================
+export function AdminBloodRequestsPage() {
+  const [requests, setRequests] = useState<BloodRequest[]>([]);
+  const [summary, setSummary] = useState<BloodRequestSummary>({
+    pending: 0,
+    verified: 0,
+    open_pending: 0,
+    fulfilled: 0,
+    cancelled: 0,
+    total_handled: 0,
+  });
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+
+  const load = async () => {
+    const res = await lbcApi.getAdminBloodRequests();
+    setRequests(res.requests);
+    if (res.summary) setSummary(res.summary);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const updateStatus = async (id: string, status: BloodRequest['status']) => {
+    await lbcApi.updateAdminBloodRequest(id, { status });
+    toast.success(
+      status === 'fulfilled'
+        ? 'Marked fulfilled — public pending count decreased and fulfilled count increased.'
+        : `Blood request marked as ${status}.`
+    );
+    load();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold text-[#252525]">Blood Request Management</h1>
+        <p className="text-sm text-gray-600 mt-1">
+          Changes here instantly update the public Pending, Fulfilled, and Total Blood Requests counters.
+        </p>
+      </div>
+
+      {/* Live Public Counter Preview */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs font-medium text-gray-500">Pending Requests (Open)</p>
+            <p className="font-mono-num text-3xl font-bold text-[#D62828] mt-1">{summary.open_pending}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs font-medium text-gray-500">Fulfilled Requests (Solved)</p>
+            <p className="font-mono-num text-3xl font-bold text-emerald-700 mt-1">{summary.fulfilled}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-5">
+            <p className="text-xs font-medium text-gray-500">Total Requests Handled</p>
+            <p className="font-mono-num text-3xl font-bold text-[#252525] mt-1">{summary.total_handled}</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardContent className="pt-6 overflow-x-auto">
+          {requests.length === 0 ? (
+            <p className="text-sm text-gray-500">No blood requests submitted.</p>
+          ) : (
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 text-gray-500 text-xs uppercase">
+                  <th className="py-2.5 pr-4">Patient</th>
+                  <th className="py-2.5 pr-4">Nagrita No.</th>
+                  <th className="py-2.5 pr-4">Group &amp; Units</th>
+                  <th className="py-2.5 pr-4">Hospital &amp; Contact</th>
+                  <th className="py-2.5 pr-4">Needed</th>
+                  <th className="py-2.5 pr-4">Status</th>
+                  <th className="py-2.5">Quick Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {requests.map((r) => (
+                  <tr key={r.id}>
+                    <td className="py-3.5 pr-4 font-semibold">{r.patient_name}</td>
+                    <td className="py-3.5 pr-4 font-mono-num text-xs text-gray-700">{r.nagrita_number || '—'}</td>
+                    <td className="py-3.5 pr-4 font-mono-num font-bold text-[#D62828]">
+                      {r.required_blood_group} ({r.units_needed}u)
+                    </td>
+                    <td className="py-3.5 pr-4">
+                      <div>{r.hospital_name}</div>
+                      <div className="text-xs text-gray-500">{r.contact_details}</div>
+                    </td>
+                    <td className="py-3.5 pr-4 font-mono-num text-xs">{formatDate(r.required_date)}</td>
+                    <td className="py-3.5 pr-4">
+                      <SelectField
+                        className="h-9 text-xs w-32"
+                        value={r.status}
+                        onChange={(e) => updateStatus(r.id, e.target.value as BloodRequest['status'])}
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="verified">Verified (Open)</option>
+                        <option value="fulfilled">Fulfilled</option>
+                        <option value="cancelled">Cancelled</option>
+                      </SelectField>
+                    </td>
+                    <td className="py-3.5">
+                      <div className="flex items-center gap-2">
+                        {r.status !== 'fulfilled' ? (
+                          <Button size="sm" onClick={() => updateStatus(r.id, 'fulfilled')}>
+                            Mark Fulfilled
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="outline" onClick={() => updateStatus(r.id, 'pending')}>
+                            Re-open
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => setDeleteId(r.id)}>
+                          <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={Boolean(deleteId)}
+        onOpenChange={(o) => !o && setDeleteId(null)}
+        title="Delete Blood Request"
+        description="Remove this blood request permanently?"
+        onConfirm={async () => {
+          if (deleteId) {
+            await lbcApi.deleteAdminBloodRequest(deleteId);
+            load();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+// ============================================================================
+// 5 & 6. HOSPITAL & BLOOD BANK MANAGEMENT
+// ============================================================================
+export function AdminFacilitiesPage({ kind }: { kind: 'hospital' | 'blood_bank' }) {
+  const [items, setItems] = useState<MedicalFacility[]>([]);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<MedicalFacility | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    name: '',
+    facility_type: kind === 'blood_bank' ? 'Regional Blood Bank' : 'General Hospital',
+    province_id: '',
+    district_id: '',
+    municipality_id: '',
+    full_address: '',
+    contact_number: '',
+    services: '24/7 Emergency, Cross-Matching',
+    opening_hours: '24 Hours Daily',
+    google_maps_url: '',
+    latitude: '',
+    longitude: '',
+    website: '',
+    is_published: true,
+  });
+
+  const load = async () => {
+    const res = await lbcApi.getAdminFacilities();
+    setItems(kind === 'blood_bank' ? res.blood_banks : res.hospitals);
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind]);
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm({
+      name: '',
+      facility_type: kind === 'blood_bank' ? 'Regional Blood Bank' : 'General Hospital',
+      province_id: '',
+      district_id: '',
+      municipality_id: '',
+      full_address: '',
+      contact_number: '',
+      services: '24/7 Emergency, Cross-Matching',
+      opening_hours: '24 Hours Daily',
+      google_maps_url: '',
+      latitude: '',
+      longitude: '',
+      website: '',
+      is_published: true,
+    });
+    setModalOpen(true);
+  };
+
+  const openEdit = (fac: MedicalFacility) => {
+    setEditing(fac);
+    setForm({
+      name: fac.name,
+      facility_type: fac.facility_type,
+      province_id: fac.province_id || '',
+      district_id: fac.district_id || '',
+      municipality_id: fac.municipality_id || '',
+      full_address: fac.full_address,
+      contact_number: fac.contact_number,
+      services: (fac.services || []).join(', '),
+      opening_hours: fac.opening_hours,
+      google_maps_url: fac.google_maps_url || '',
+      latitude: fac.latitude != null ? String(fac.latitude) : '',
+      longitude: fac.longitude != null ? String(fac.longitude) : '',
+      website: fac.website || '',
+      is_published: fac.is_published,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      ...form,
+      latitude: form.latitude ? Number(form.latitude) : null,
+      longitude: form.longitude ? Number(form.longitude) : null,
+    };
+    if (editing) {
+      await lbcApi.updateAdminFacility(kind, editing.id, payload);
+      toast.success('Updated successfully');
+    } else {
+      await lbcApi.createAdminFacility(kind, payload);
+      toast.success('Created successfully');
+    }
+    setModalOpen(false);
+    load();
+  };
+
+  const label = kind === 'blood_bank' ? 'Blood Bank' : 'Hospital';
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="font-display text-2xl font-bold text-[#252525]">{label} Management</h1>
+        <Button onClick={openCreate}>
+          <Plus className="h-4 w-4" />
+          Add {label}
+        </Button>
+      </div>
+
+      <Card>
+        <CardContent className="pt-6 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-gray-200 text-gray-500">
+                <th className="py-2 pr-4">Name</th>
+                <th className="py-2 pr-4">Type</th>
+                <th className="py-2 pr-4">Address</th>
+                <th className="py-2 pr-4">Contact</th>
+                <th className="py-2 pr-4">Published</th>
+                <th className="py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {items.map((fac) => (
+                <tr key={fac.id}>
+                  <td className="py-3 pr-4 font-semibold">{fac.name}</td>
+                  <td className="py-3 pr-4">{fac.facility_type}</td>
+                  <td className="py-3 pr-4 text-gray-600">{fac.full_address}</td>
+                  <td className="py-3 pr-4 font-mono-num">{fac.contact_number}</td>
+                  <td className="py-3 pr-4">{fac.is_published ? 'Published' : 'Draft'}</td>
+                  <td className="py-3 flex gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => openEdit(fac)}><Edit2 className="h-4 w-4" /></Button>
+                    <Button size="sm" variant="ghost" onClick={() => setDeleteId(fac.id)}><Trash2 className="h-4 w-4 text-[#A4161A]" /></Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{editing ? `Edit ${label}` : `Add ${label}`}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSave} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input required placeholder={`${label} Name`} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+              <Input required placeholder="Facility Type" value={form.facility_type} onChange={(e) => setForm((f) => ({ ...f, facility_type: e.target.value }))} />
+            </div>
+            <LocationSelector
+              provinceId={form.province_id}
+              districtId={form.district_id}
+              municipalityId={form.municipality_id}
+              onChange={(next) => setForm((f) => ({ ...f, province_id: next.provinceId, district_id: next.districtId, municipality_id: next.municipalityId }))}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input required placeholder="Full Street Address" value={form.full_address} onChange={(e) => setForm((f) => ({ ...f, full_address: e.target.value }))} />
+              <Input required placeholder="Contact Phone" value={form.contact_number} onChange={(e) => setForm((f) => ({ ...f, contact_number: e.target.value }))} />
+            </div>
+            <Input placeholder="Services (comma separated)" value={form.services} onChange={(e) => setForm((f) => ({ ...f, services: e.target.value }))} />
+            <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#026AA7] flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5" />
+                  Google Maps Exact Location &amp; GPS Coordinates
+                </p>
+                {(form.google_maps_url || (form.latitude && form.longitude)) && (
+                  <a
+                    href={getGoogleMapsDirectionUrl({
+                      google_maps_url: form.google_maps_url,
+                      latitude: form.latitude ? Number(form.latitude) : null,
+                      longitude: form.longitude ? Number(form.longitude) : null,
+                      name: form.name,
+                      address: form.full_address,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#026AA7] hover:underline"
+                  >
+                    Test Link <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+              <Input
+                placeholder="Paste Google Maps share link (e.g., https://maps.google.com/...)"
+                value={form.google_maps_url}
+                onChange={(e) => {
+                  const url = e.target.value;
+                  const coords = parseGoogleMapsCoordinates(url);
+                  setForm((f) => ({
+                    ...f,
+                    google_maps_url: url,
+                    ...(coords ? { latitude: String(coords.lat), longitude: String(coords.lng) } : {}),
+                  }));
+                }}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Input placeholder="Opening Hours" value={form.opening_hours} onChange={(e) => setForm((f) => ({ ...f, opening_hours: e.target.value }))} />
+                <Input placeholder="GPS Latitude (e.g., 26.86)" value={form.latitude} onChange={(e) => setForm((f) => ({ ...f, latitude: e.target.value }))} />
+                <Input placeholder="GPS Longitude (e.g., 85.56)" value={form.longitude} onChange={(e) => setForm((f) => ({ ...f, longitude: e.target.value }))} />
+              </div>
+              <p className="text-[11px] text-gray-600">
+                Tip: Copy the location link from Google Maps and paste it above — GPS coordinates fill in automatically when detected. Users will see a direct &ldquo;Get Direction (Google Maps)&rdquo; button.
+              </p>
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={form.is_published} onChange={(e) => setForm((f) => ({ ...f, is_published: e.target.checked }))} />
+                Published in public directory
+              </label>
+              <Button type="submit">Save {label}</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteId)}
+        onOpenChange={(o) => !o && setDeleteId(null)}
+        title={`Delete ${label}`}
+        description="This permanently removes the facility from the directory and map."
+        onConfirm={async () => {
+          if (deleteId) {
+            await lbcApi.deleteAdminFacility(kind, deleteId);
+            load();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+// ============================================================================
+// 7. AMBULANCE MANAGEMENT
+// ============================================================================
+export function AdminAmbulancesPage() {
+  const [items, setItems] = useState<AmbulanceService[]>([]);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<AmbulanceService | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    service_name: '',
+    provider_name: '',
+    contact_number: '',
+    province_id: '',
+    district_id: '',
+    municipality_id: '',
+    address: '',
+    service_details: '',
+    availability_status: 'available',
+    google_maps_url: '',
+    latitude: '',
+    longitude: '',
+    is_published: true,
+  });
+
+  const load = async () => {
+    const res = await lbcApi.getAdminAmbulances();
+    setItems(res.ambulances);
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      ...form,
+      latitude: form.latitude ? Number(form.latitude) : null,
+      longitude: form.longitude ? Number(form.longitude) : null,
+    };
+    if (editing) {
+      await lbcApi.updateAdminAmbulance(editing.id, payload);
+    } else {
+      await lbcApi.createAdminAmbulance(payload);
+    }
+    toast.success('Ambulance record saved');
+    setModalOpen(false);
+    load();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="font-display text-2xl font-bold text-[#252525]">Ambulance Management</h1>
+        <Button
+          onClick={() => {
+            setEditing(null);
+            setModalOpen(true);
+          }}
+        >
+          <Plus className="h-4 w-4" />
+          Add Ambulance
+        </Button>
+      </div>
+
+      <Card>
+        <CardContent className="pt-6 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-gray-200 text-gray-500">
+                <th className="py-2 pr-4">Service Name</th>
+                <th className="py-2 pr-4">Provider</th>
+                <th className="py-2 pr-4">Contact</th>
+                <th className="py-2 pr-4">Status</th>
+                <th className="py-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {items.map((a) => (
+                <tr key={a.id}>
+                  <td className="py-3 pr-4 font-semibold">{a.service_name}</td>
+                  <td className="py-3 pr-4">{a.provider_name}</td>
+                  <td className="py-3 pr-4 font-mono-num">{a.contact_number}</td>
+                  <td className="py-3 pr-4"><StatusTag status={a.availability_status} /></td>
+                  <td className="py-3 flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditing(a);
+                        setForm({
+                          service_name: a.service_name,
+                          provider_name: a.provider_name,
+                          contact_number: a.contact_number,
+                          province_id: a.province_id || '',
+                          district_id: a.district_id || '',
+                          municipality_id: a.municipality_id || '',
+                          address: a.address,
+                          service_details: a.service_details || '',
+                          availability_status: a.availability_status,
+                          google_maps_url: a.google_maps_url || '',
+                          latitude: a.latitude != null ? String(a.latitude) : '',
+                          longitude: a.longitude != null ? String(a.longitude) : '',
+                          is_published: a.is_published,
+                        });
+                        setModalOpen(true);
+                      }}
+                    >
+                      <Edit2 className="h-4 w-4" />
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setDeleteId(a.id)}>
+                      <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{editing ? 'Edit Ambulance Service' : 'Add Ambulance Service'}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSave} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input required placeholder="Ambulance Service Name" value={form.service_name} onChange={(e) => setForm((f) => ({ ...f, service_name: e.target.value }))} />
+              <Input required placeholder="Provider Organization" value={form.provider_name} onChange={(e) => setForm((f) => ({ ...f, provider_name: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input required placeholder="Emergency Contact Number" value={form.contact_number} onChange={(e) => setForm((f) => ({ ...f, contact_number: e.target.value }))} />
+              <SelectField value={form.availability_status} onChange={(e) => setForm((f) => ({ ...f, availability_status: e.target.value }))}>
+                <option value="available">Available</option>
+                <option value="on_call">On Call</option>
+                <option value="unavailable">Unavailable</option>
+              </SelectField>
+            </div>
+            <LocationSelector
+              provinceId={form.province_id}
+              districtId={form.district_id}
+              municipalityId={form.municipality_id}
+              onChange={(next) => setForm((f) => ({ ...f, province_id: next.provinceId, district_id: next.districtId, municipality_id: next.municipalityId }))}
+            />
+            <Input required placeholder="Dispatch Address" value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
+            <Textarea rows={2} placeholder="Vehicle capabilities (ALS, oxygen, blood cooler)..." value={form.service_details} onChange={(e) => setForm((f) => ({ ...f, service_details: e.target.value }))} />
+            <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3 space-y-2.5">
+              <p className="text-xs font-semibold text-[#026AA7] flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5" />
+                Google Maps Dispatch Location &amp; GPS (Optional)
+              </p>
+              <Input
+                placeholder="Paste Google Maps link for this ambulance base"
+                value={form.google_maps_url}
+                onChange={(e) => {
+                  const url = e.target.value;
+                  const coords = parseGoogleMapsCoordinates(url);
+                  setForm((f) => ({
+                    ...f,
+                    google_maps_url: url,
+                    ...(coords ? { latitude: String(coords.lat), longitude: String(coords.lng) } : {}),
+                  }));
+                }}
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <Input placeholder="GPS Latitude" value={form.latitude} onChange={(e) => setForm((f) => ({ ...f, latitude: e.target.value }))} />
+                <Input placeholder="GPS Longitude" value={form.longitude} onChange={(e) => setForm((f) => ({ ...f, longitude: e.target.value }))} />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button type="submit">Save Ambulance</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteId)}
+        onOpenChange={(o) => !o && setDeleteId(null)}
+        title="Delete Ambulance Service"
+        description="Remove this ambulance provider from the public directory?"
+        onConfirm={async () => {
+          if (deleteId) {
+            await lbcApi.deleteAdminAmbulance(deleteId);
+            load();
+          }
+        }}
+      />
+    </div>
+  );
+}

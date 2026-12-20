@@ -1,0 +1,558 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { CheckCircle2, QrCode, ShieldAlert, Upload } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/src/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
+import { Input, Textarea } from '@/src/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
+import { LocationSelector } from '@/src/components/common/LocationSelector';
+import { StatusTag } from '@/src/components/common/StatusTag';
+import { lbcApi, uploadFileToStorage } from '@/src/services/api';
+import { formatDate } from '@/src/lib/utils';
+import { beneficiaryApplicationSchema, donationFormSchema } from '@/src/lib/validation';
+import type { BeneficiaryApplication, OrganizationPaymentSettings } from '@/src/types/lbc';
+
+export function FundraisingPage() {
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<'donate' | 'beneficiaries' | 'apply'>('donate');
+  const [paymentSettings, setPaymentSettings] = useState<OrganizationPaymentSettings | null>(null);
+  const [beneficiaries, setBeneficiaries] = useState<BeneficiaryApplication[]>([]);
+  const [recentDonations, setRecentDonations] = useState<Array<{ id: string; donor_name: string; amount: number; payment_date: string; message?: string }>>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [orgReceiptUrl, setOrgReceiptUrl] = useState('');
+  const [benMedDocUrl, setBenMedDocUrl] = useState('');
+  const [benPhotoUrl, setBenPhotoUrl] = useState('');
+  const [benPrivateQrUrl, setBenPrivateQrUrl] = useState('');
+  const [supportTarget, setSupportTarget] = useState<BeneficiaryApplication | null>(null);
+  const [supportReceiptUrl, setSupportReceiptUrl] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await lbcApi.getFundraising();
+      setPaymentSettings(res.payment_settings);
+      setBeneficiaries(res.beneficiaries);
+      setRecentDonations(res.verified_donations);
+      const supportId = searchParams.get('support');
+      if (supportId) {
+        const match = res.beneficiaries.find((b) => b.id === supportId);
+        if (match) {
+          setActiveTab('beneficiaries');
+          setSupportTarget(match);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Module 1: Org Donation Form
+  const orgForm = useForm({
+    resolver: zodResolver(donationFormSchema),
+    defaultValues: {
+      donor_name: '',
+      phone: '',
+      email: '',
+      amount: 1000,
+      transaction_reference: '',
+      payment_date: new Date().toISOString().slice(0, 10),
+      message: '',
+    },
+  });
+
+  // Module 2: Beneficiary Application Form
+  const benForm = useForm({
+    resolver: zodResolver(beneficiaryApplicationSchema),
+    defaultValues: {
+      full_name: '',
+      case_title: '',
+      contact_number: '',
+      email: '',
+      province_id: '',
+      district_id: '',
+      municipality_id: '',
+      address: '',
+      reason_for_assistance: '',
+      required_amount: 25000,
+      detailed_description: '',
+      bank_details: '',
+    },
+  });
+
+  // Support Specific Beneficiary Modal Form
+  const supportForm = useForm({
+    resolver: zodResolver(donationFormSchema),
+    defaultValues: {
+      donor_name: '',
+      phone: '',
+      email: '',
+      amount: 1000,
+      transaction_reference: '',
+      payment_date: new Date().toISOString().slice(0, 10),
+      message: '',
+    },
+  });
+
+  const handleUpload = async (
+    file: File | undefined,
+    bucket: string,
+    setter: (url: string) => void,
+    label: string
+  ) => {
+    if (!file) return;
+    try {
+      const url = await uploadFileToStorage(bucket, file);
+      setter(url);
+      toast.success(`${label} uploaded`);
+    } catch (err: any) {
+      toast.error(err.message || `Failed to upload ${label}`);
+    }
+  };
+
+  const onOrgDonationSubmit = async (values: any) => {
+    if (!orgReceiptUrl) {
+      toast.error('Please upload your payment transaction receipt.');
+      return;
+    }
+    try {
+      await lbcApi.submitDonation({ ...values, receipt_url: orgReceiptUrl });
+      toast.success('Donation receipt submitted for manual admin verification.');
+      orgForm.reset();
+      setOrgReceiptUrl('');
+    } catch (err: any) {
+      toast.error(err.message || 'Submission failed');
+    }
+  };
+
+  const onBeneficiaryAppSubmit = async (values: any) => {
+    if (!benMedDocUrl) {
+      toast.error('Please upload a supporting hospital or medical document.');
+      return;
+    }
+    try {
+      await lbcApi.submitBeneficiaryApplication({
+        ...values,
+        medical_document_url: benMedDocUrl,
+        applicant_photo_url: benPhotoUrl,
+        private_qr_url: benPrivateQrUrl,
+      });
+      toast.success('Assistance application submitted securely. Medical records remain private for admin review.');
+      benForm.reset();
+      setBenMedDocUrl('');
+      setBenPhotoUrl('');
+      setBenPrivateQrUrl('');
+    } catch (err: any) {
+      toast.error(err.message || 'Application submission failed');
+    }
+  };
+
+  const onSupportBeneficiarySubmit = async (values: any) => {
+    if (!supportTarget) return;
+    if (!supportReceiptUrl) {
+      toast.error('Please upload your payment receipt for verification.');
+      return;
+    }
+    try {
+      await lbcApi.submitBeneficiaryDonation({
+        ...values,
+        beneficiary_id: supportTarget.id,
+        receipt_url: supportReceiptUrl,
+      });
+      toast.success('Support pledge submitted! Collected progress updates once verified by admin.');
+      supportForm.reset();
+      setSupportReceiptUrl('');
+      setSupportTarget(null);
+    } catch (err: any) {
+      toast.error(err.message || 'Submission failed');
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-bold text-[#252525]">
+            Fundraising & Humanitarian Assistance
+          </h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Manual QR-verified donations supporting LBC operations and verified medical beneficiary cases.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 bg-gray-200/70 rounded-lg self-start">
+          {[
+            { id: 'donate', label: 'Donate to LBC' },
+            { id: 'beneficiaries', label: 'Beneficiary Cases' },
+            { id: 'apply', label: 'Apply for Assistance' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === tab.id ? 'bg-white text-[#252525] shadow-sm' : 'text-gray-600 hover:text-[#252525]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="h-80 rounded-xl bg-gray-200 animate-pulse" />
+      ) : (
+        <>
+          {/* MODULE 1: DONATE TO LBC */}
+          {activeTab === 'donate' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <div className="lg:col-span-5 space-y-6">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Official LBC QR & Bank Transfer Details</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-5">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-6 flex flex-col items-center text-center space-y-3">
+                      {paymentSettings?.qr_code_url ? (
+                        <img
+                          src={paymentSettings.qr_code_url}
+                          alt="Official LBC Payment QR Code"
+                          referrerPolicy="no-referrer"
+                          className="h-48 w-48 object-contain rounded-lg bg-white p-2 border border-gray-200"
+                        />
+                      ) : (
+                        <div className="h-44 w-44 rounded-xl border border-dashed border-gray-300 bg-white flex flex-col items-center justify-center p-4 text-gray-500">
+                          <QrCode className="h-20 w-20 text-[#252525]" />
+                          <span className="text-[11px] font-medium mt-2">
+                            Scan Banking / Wallet QR or use Bank Details below
+                          </span>
+                        </div>
+                      )}
+                      <p className="text-xs text-gray-600">
+                        Account Name: <strong>{paymentSettings?.account_name}</strong>
+                      </p>
+                    </div>
+
+                    <div className="space-y-2 text-sm border-t border-gray-100 pt-4">
+                      <p><span className="text-gray-500">Bank:</span> <strong>{paymentSettings?.bank_name}</strong></p>
+                      <p><span className="text-gray-500">Account No:</span> <strong className="font-mono-num">{paymentSettings?.account_number}</strong></p>
+                      {paymentSettings?.branch && (
+                        <p><span className="text-gray-500">Branch:</span> {paymentSettings.branch}</p>
+                      )}
+                      <p className="text-xs text-gray-600 pt-2 leading-relaxed">{paymentSettings?.payment_instructions}</p>
+                    </div>
+
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 flex items-start gap-2">
+                      <ShieldAlert className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                      <span>
+                        Manual Verification Policy: Transfers are never marked verified automatically. An LBC finance administrator verifies every uploaded receipt.
+                      </span>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {recentDonations.length > 0 && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Recent Verified Supporters</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {recentDonations.map((d) => (
+                        <div key={d.id} className="flex items-center justify-between text-xs border-b border-gray-100 pb-2 last:border-0">
+                          <div>
+                            <p className="font-semibold text-[#252525]">{d.donor_name}</p>
+                            <p className="text-gray-500">{formatDate(d.payment_date)}</p>
+                          </div>
+                          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-700">
+                            Verified
+                          </span>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+
+              <div className="lg:col-span-7">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Submit Transaction Receipt for Verification</CardTitle>
+                    <p className="text-xs text-gray-600 mt-1">{paymentSettings?.donation_purpose}</p>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={orgForm.handleSubmit(onOrgDonationSubmit)} className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Donor Name *</label>
+                          <Input placeholder="Full name" {...orgForm.register('donor_name')} />
+                          {orgForm.formState.errors.donor_name && <p className="mt-1 text-xs text-[#A4161A]">{String(orgForm.formState.errors.donor_name.message)}</p>}
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Phone Number *</label>
+                          <Input placeholder="+977-98..." {...orgForm.register('phone')} />
+                          {orgForm.formState.errors.phone && <p className="mt-1 text-xs text-[#A4161A]">{String(orgForm.formState.errors.phone.message)}</p>}
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Email (Optional)</label>
+                          <Input type="email" placeholder="you@example.com" {...orgForm.register('email')} />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Amount (NPR) *</label>
+                          <Input type="number" min={10} {...orgForm.register('amount')} />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Transaction Reference ID *</label>
+                          <Input placeholder="Bank / Wallet Reference Code" {...orgForm.register('transaction_reference')} />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Payment Date *</label>
+                          <Input type="date" {...orgForm.register('payment_date')} />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-gray-700">Upload Payment Receipt (Private Bucket) *</label>
+                        <label className="flex h-12 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 text-xs text-gray-700 hover:bg-gray-50">
+                          <Upload className="h-4 w-4 text-[#D62828]" />
+                          <span>{orgReceiptUrl ? 'Receipt Uploaded Securely' : 'Select Receipt Image or PDF'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,application/pdf"
+                            className="hidden"
+                            onChange={(e) => handleUpload(e.target.files?.[0], 'donation-receipts', setOrgReceiptUrl, 'Receipt')}
+                          />
+                        </label>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-gray-700">Message (Optional)</label>
+                        <Textarea placeholder="Dedication or campaign preference..." {...orgForm.register('message')} />
+                      </div>
+
+                      <div className="flex justify-end">
+                        <Button type="submit" disabled={orgForm.formState.isSubmitting}>
+                          {orgForm.formState.isSubmitting ? 'Submitting...' : 'Submit Receipt for Verification'}
+                        </Button>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          )}
+
+          {/* MODULE 2: PUBLIC BENEFICIARY CASES */}
+          {activeTab === 'beneficiaries' && (
+            <div className="space-y-6">
+              <div className="flex items-center justify-between">
+                <p className="text-sm text-gray-600">
+                  Only admin-verified cases appear publicly. Private medical documents, personal phone numbers, and bank records remain protected.
+                </p>
+                <Button size="sm" variant="outline" onClick={() => setActiveTab('apply')}>
+                  Apply for Financial Assistance
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {beneficiaries.map((ben) => (
+                  <Card key={ben.id}>
+                    <CardContent className="pt-6 space-y-4">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                          {ben.applicant_photo_url ? (
+                            <img
+                              src={ben.applicant_photo_url}
+                              alt={ben.public_display_name || ben.full_name}
+                              referrerPolicy="no-referrer"
+                              className="h-12 w-12 rounded-full object-cover border border-gray-200"
+                            />
+                          ) : null}
+                          <div>
+                            <p className="text-xs font-medium text-gray-500">
+                              {ben.public_display_name || ben.full_name} · {ben.district_name || 'Nepal'}
+                            </p>
+                            <h2 className="font-display text-lg font-bold text-[#252525]">{ben.case_title}</h2>
+                          </div>
+                        </div>
+                        <StatusTag status={ben.status} />
+                      </div>
+
+                      <p className="text-sm text-gray-600">{ben.detailed_description}</p>
+
+                      <div className="pt-2 flex justify-end border-t border-gray-100">
+                        <Button onClick={() => setSupportTarget(ben)} disabled={ben.status === 'completed'}>
+                          {ben.status === 'completed' ? 'Goal Completed' : 'Support This Case'}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* MODULE 2: APPLY FOR FINANCIAL ASSISTANCE */}
+          {activeTab === 'apply' && (
+            <Card id="beneficiary" className="scroll-mt-28 max-w-3xl mx-auto">
+              <CardHeader>
+                <CardTitle>Apply for Beneficiary Financial Assistance</CardTitle>
+                <p className="text-xs text-gray-600 mt-1">
+                  All medical reports, contact numbers, and payout details are stored in private access-controlled buckets for administrator verification only.
+                </p>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={benForm.handleSubmit(onBeneficiaryAppSubmit)} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-gray-700">Applicant Full Name *</label>
+                      <Input placeholder="Full legal name" {...benForm.register('full_name')} />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-gray-700">Contact Number *</label>
+                      <Input placeholder="+977-98..." {...benForm.register('contact_number')} />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-gray-700">Email (Optional)</label>
+                      <Input type="email" placeholder="you@example.com" {...benForm.register('email')} />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-gray-700">Required Amount (NPR) *</label>
+                      <Input type="number" min={500} {...benForm.register('required_amount')} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-700">Case Title *</label>
+                    <Input placeholder="e.g., Thalassemia Transfusion Support" {...benForm.register('case_title')} />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-700">Reason for Assistance *</label>
+                    <Input placeholder="Medical diagnosis or emergency treatment" {...benForm.register('reason_for_assistance')} />
+                  </div>
+
+                  <LocationSelector
+                    provinceId={benForm.watch('province_id')}
+                    districtId={benForm.watch('district_id')}
+                    municipalityId={benForm.watch('municipality_id')}
+                    onChange={(next) => {
+                      benForm.setValue('province_id', next.provinceId, { shouldValidate: true });
+                      benForm.setValue('district_id', next.districtId, { shouldValidate: true });
+                      benForm.setValue('municipality_id', next.municipalityId, { shouldValidate: true });
+                    }}
+                  />
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-700">Full Address *</label>
+                    <Input placeholder="Ward, Street, City" {...benForm.register('address')} />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-700">Detailed Case Description *</label>
+                    <Textarea placeholder="Describe patient condition, hospital, and funding breakdown..." {...benForm.register('detailed_description')} />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-700">Bank / Payment Details (Private Admin Review) *</label>
+                    <Textarea rows={2} placeholder="Bank Name, Account Holder, Account Number..." {...benForm.register('bank_details')} />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                    <label className="flex h-12 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
+                      <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
+                      <span className="truncate">{benMedDocUrl ? 'Medical Report Uploaded' : 'Medical Report (Private) *'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        className="hidden"
+                        onChange={(e) => handleUpload(e.target.files?.[0], 'beneficiary-documents', setBenMedDocUrl, 'Medical document')}
+                      />
+                    </label>
+
+                    <label className="flex h-12 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
+                      <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
+                      <span className="truncate">{benPhotoUrl ? 'Photo Uploaded' : 'Applicant Photo (Optional)'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => handleUpload(e.target.files?.[0], 'beneficiary-images', setBenPhotoUrl, 'Applicant photo')}
+                      />
+                    </label>
+
+                    <label className="flex h-12 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
+                      <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
+                      <span className="truncate">{benPrivateQrUrl ? 'Private QR Uploaded' : 'Private QR (Optional)'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => handleUpload(e.target.files?.[0], 'beneficiary-documents', setBenPrivateQrUrl, 'Private QR')}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex justify-end pt-2">
+                    <Button type="submit" disabled={benForm.formState.isSubmitting}>
+                      {benForm.formState.isSubmitting ? 'Submitting...' : 'Submit Application for Review'}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+        </>
+      )}
+
+      {/* Support Beneficiary Case Modal */}
+      <Dialog open={Boolean(supportTarget)} onOpenChange={(open) => !open && setSupportTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Support Beneficiary Case</DialogTitle>
+            <DialogDescription>
+              {supportTarget?.case_title} — Transfer via LBC QR/Bank ({paymentSettings?.account_number}) and upload your receipt below.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={supportForm.handleSubmit(onSupportBeneficiarySubmit)} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <Input placeholder="Your Name *" {...supportForm.register('donor_name')} />
+              <Input placeholder="Phone *" {...supportForm.register('phone')} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Input type="number" min={10} placeholder="Amount (NPR) *" {...supportForm.register('amount')} />
+              <Input placeholder="Transaction Reference *" {...supportForm.register('transaction_reference')} />
+            </div>
+            <Input type="date" {...supportForm.register('payment_date')} />
+
+            <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
+              {supportReceiptUrl ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <Upload className="h-4 w-4 text-[#D62828]" />}
+              <span>{supportReceiptUrl ? 'Receipt Uploaded' : 'Upload Payment Receipt *'}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                className="hidden"
+                onChange={(e) => handleUpload(e.target.files?.[0], 'donation-receipts', setSupportReceiptUrl, 'Receipt')}
+              />
+            </label>
+
+            <Textarea rows={2} placeholder="Message of support (optional)" {...supportForm.register('message')} />
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setSupportTarget(null)}>Cancel</Button>
+              <Button type="submit">Submit Support Receipt</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

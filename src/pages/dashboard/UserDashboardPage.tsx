@@ -1,0 +1,676 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Bell, Check, FileText, HeartHandshake, Lock, MessageCircle, MessageSquare, Phone, User, Droplet, Upload } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/src/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
+import { Input, SelectField, Textarea } from '@/src/components/ui/input';
+import { LocationSelector } from '@/src/components/common/LocationSelector';
+import { StatusTag } from '@/src/components/common/StatusTag';
+import { useAuth } from '@/src/context/AuthContext';
+import { getMemoryAuthToken, lbcApi, uploadFileToStorage } from '@/src/services/api';
+import { BLOOD_GROUPS, formatCurrencyNPR, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
+import type {
+  AppNotification,
+  BeneficiaryApplication,
+  BlogPost,
+  BloodRequest,
+  DonorApplication,
+  FeedbackItem,
+  OrganizationDonation,
+  Profile,
+} from '@/src/types/lbc';
+
+type UserTab =
+  | 'profile'
+  | 'donor'
+  | 'requests'
+  | 'blogs'
+  | 'donations'
+  | 'beneficiaries'
+  | 'feedback'
+  | 'notifications'
+  | 'settings';
+
+export function UserDashboardPage() {
+  const { user, updateProfile } = useAuth();
+  const [tab, setTab] = useState<UserTab>('profile');
+  const [loading, setLoading] = useState(true);
+  const [dashboard, setDashboard] = useState<{
+    profile: Profile;
+    donor_applications: DonorApplication[];
+    blood_requests: BloodRequest[];
+    blogs: BlogPost[];
+    donations: OrganizationDonation[];
+    beneficiary_applications: BeneficiaryApplication[];
+    feedback: FeedbackItem[];
+    notifications: AppNotification[];
+  } | null>(null);
+
+  const [profileForm, setProfileForm] = useState<Partial<Profile>>({});
+  const [pwdForm, setPwdForm] = useState({ current_password: '', new_password: '' });
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await lbcApi.getMyDashboard();
+      setDashboard(res);
+      setProfileForm(res.profile);
+    } catch (err: any) {
+      toast.error(err.message || 'Unable to load dashboard');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await updateProfile(profileForm);
+      toast.success('Profile updated');
+      load();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update profile');
+    }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const url = await uploadFileToStorage('profile-images', file);
+      setProfileForm((p) => ({ ...p, avatar_url: url }));
+      await updateProfile({ avatar_url: url });
+      toast.success('Profile photo updated');
+    } catch (err: any) {
+      toast.error(err.message || 'Upload failed');
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const token = getMemoryAuthToken();
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(pwdForm),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Password update failed');
+      setPwdForm({ current_password: '', new_password: '' });
+      toast.success('Password updated successfully');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update password');
+    }
+  };
+
+  const unreadCount = dashboard?.notifications.filter((n) => !n.is_read).length || 0;
+
+  const navItems: Array<{ id: UserTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 'profile', label: 'My Profile', icon: User },
+    { id: 'donor', label: 'My Donor Application', icon: Droplet },
+    { id: 'requests', label: 'My Blood Requests', icon: HeartHandshake },
+    { id: 'blogs', label: 'My Blogs', icon: FileText },
+    { id: 'donations', label: 'My Donations', icon: HeartHandshake },
+    { id: 'beneficiaries', label: 'My Beneficiary Cases', icon: FileText },
+    { id: 'feedback', label: 'My Feedback', icon: MessageSquare },
+    { id: 'notifications', label: `Notifications (${unreadCount})`, icon: Bell },
+    { id: 'settings', label: 'Account Settings', icon: Lock },
+  ];
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-10">
+      <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-bold text-[#252525]">
+            Welcome, {user?.full_name}
+          </h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Personal LBC portal · Private records visible only to your account.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button asChild size="sm" variant="default">
+            <Link to="/donor-register">Donate Blood (Auto-Filled)</Link>
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/blogs">Submit Article</Link>
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Sidebar Navigation */}
+        <aside className="lg:col-span-3 space-y-4">
+          <div className="rounded-xl border border-gray-200 bg-white p-3 space-y-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer text-left ${
+                    tab === item.id
+                      ? 'bg-[#D62828] text-white'
+                      : 'text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-2.5">
+            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Direct Support Contact</p>
+            <p className="font-mono-num text-sm font-bold text-[#252525]">
+              {sanitizeDisplayPhone('+977 970-9030500')}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={getTelHref('+977 970-9030500')}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#D62828] px-3 py-2 text-xs font-bold text-white hover:bg-[#A4161A] transition-colors"
+              >
+                <Phone className="h-3.5 w-3.5" />
+                Call
+              </a>
+              <a
+                href={getWhatsAppUrl('+977 970-9030500', 'Hello Laxmi Blood Connects, I need help with my account or blood request.')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition-colors"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                WhatsApp
+              </a>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content Panel */}
+        <div className="lg:col-span-9 space-y-6">
+          {loading ? (
+            <div className="h-64 rounded-xl bg-gray-200 animate-pulse" />
+          ) : (
+            <>
+              {tab === 'profile' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>My Profile</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleSaveProfile} className="space-y-4">
+                      <div className="flex items-center gap-4 pb-4 border-b border-gray-100">
+                        {profileForm.avatar_url ? (
+                          <img
+                            src={profileForm.avatar_url}
+                            alt={profileForm.full_name || 'Profile'}
+                            referrerPolicy="no-referrer"
+                            className="h-16 w-16 rounded-full object-cover border border-gray-200"
+                          />
+                        ) : (
+                          <div className="h-16 w-16 rounded-full bg-gray-100 border border-gray-200 flex items-center justify-center font-bold text-lg">
+                            {(profileForm.full_name || 'U').slice(0, 1)}
+                          </div>
+                        )}
+                        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium hover:bg-gray-50">
+                          <Upload className="h-3.5 w-3.5 text-[#D62828]" />
+                          <span>Change Profile Photo</span>
+                          <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={handleAvatarUpload} />
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <div className="sm:col-span-2 lg:col-span-2">
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Full Name</label>
+                          <Input
+                            value={profileForm.full_name || ''}
+                            onChange={(e) => setProfileForm((p) => ({ ...p, full_name: e.target.value }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Blood Group</label>
+                          <SelectField
+                            value={profileForm.blood_group || ''}
+                            onChange={(e) => setProfileForm((p) => ({ ...p, blood_group: e.target.value as any }))}
+                          >
+                            <option value="">Not specified</option>
+                            {BLOOD_GROUPS.map((bg) => (
+                              <option key={bg} value={bg}>{bg}</option>
+                            ))}
+                          </SelectField>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Email</label>
+                          <Input value={profileForm.email || ''} disabled />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Phone Number</label>
+                          <Input
+                            value={profileForm.phone || ''}
+                            onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-sm font-medium text-gray-800">Date of Birth</label>
+                          <Input
+                            type="date"
+                            value={profileForm.date_of_birth || ''}
+                            onChange={(e) => setProfileForm((p) => ({ ...p, date_of_birth: e.target.value }))}
+                          />
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-3">
+                          <label className="mb-1.5 block text-sm font-medium text-gray-800">
+                            Nagrita Number (Citizenship No.)
+                          </label>
+                          <Input
+                            placeholder="e.g., 19-01-75-01234"
+                            value={profileForm.nagrita_number || ''}
+                            onChange={(e) => setProfileForm((p) => ({ ...p, nagrita_number: e.target.value }))}
+                          />
+                          <p className="mt-1 text-xs text-gray-500">
+                            Kept private for account and donor verification only.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Permanent Address */}
+                      <div className="space-y-3 pt-4 border-t border-gray-100">
+                        <p className="text-xs font-bold uppercase tracking-wide text-[#A4161A]">Permanent Address</p>
+                        <LocationSelector
+                          includeWard
+                          provinceId={profileForm.permanent_province_id || profileForm.province_id || ''}
+                          districtId={profileForm.permanent_district_id || profileForm.district_id || ''}
+                          municipalityId={profileForm.permanent_municipality_id || profileForm.municipality_id || ''}
+                          wardId={profileForm.permanent_ward_id || profileForm.ward_id || ''}
+                          onChange={(next) =>
+                            setProfileForm((p) => ({
+                              ...p,
+                              permanent_province_id: next.provinceId,
+                              permanent_district_id: next.districtId,
+                              permanent_municipality_id: next.municipalityId,
+                              permanent_ward_id: next.wardId,
+                              province_id: next.provinceId,
+                              district_id: next.districtId,
+                              municipality_id: next.municipalityId,
+                              ward_id: next.wardId,
+                            }))
+                          }
+                        />
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Permanent Street / Tole Address</label>
+                          <Input
+                            value={profileForm.permanent_address || profileForm.address || ''}
+                            onChange={(e) =>
+                              setProfileForm((p) => ({ ...p, permanent_address: e.target.value, address: e.target.value }))
+                            }
+                          />
+                        </div>
+                      </div>
+
+                      {/* Temporary Address */}
+                      <div className="space-y-3 pt-4 border-t border-gray-100">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-bold uppercase tracking-wide text-[#A4161A]">Temporary Address</p>
+                          <label className="flex items-center gap-2 text-xs text-gray-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              className="accent-[#D62828]"
+                              checked={profileForm.temporary_same_as_permanent !== false}
+                              onChange={(e) =>
+                                setProfileForm((p) => ({
+                                  ...p,
+                                  temporary_same_as_permanent: e.target.checked,
+                                }))
+                              }
+                            />
+                            Same as permanent address
+                          </label>
+                        </div>
+
+                        {profileForm.temporary_same_as_permanent === false && (
+                          <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 space-y-3">
+                            <LocationSelector
+                              includeWard
+                              provinceId={profileForm.temporary_province_id || ''}
+                              districtId={profileForm.temporary_district_id || ''}
+                              municipalityId={profileForm.temporary_municipality_id || ''}
+                              wardId={profileForm.temporary_ward_id || ''}
+                              onChange={(next) =>
+                                setProfileForm((p) => ({
+                                  ...p,
+                                  temporary_province_id: next.provinceId,
+                                  temporary_district_id: next.districtId,
+                                  temporary_municipality_id: next.municipalityId,
+                                  temporary_ward_id: next.wardId,
+                                }))
+                              }
+                            />
+                            <div>
+                              <label className="mb-1 block text-xs font-medium text-gray-700">Temporary Street / Tole Address</label>
+                              <Input
+                                value={profileForm.temporary_address || ''}
+                                onChange={(e) => setProfileForm((p) => ({ ...p, temporary_address: e.target.value }))}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Recent Blood Donation History */}
+                      <div className="space-y-3 pt-4 border-t border-gray-100">
+                        <p className="text-xs font-bold uppercase tracking-wide text-[#A4161A]">Blood Donation History</p>
+                        <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <p className="text-xs font-medium text-gray-700">Have you donated blood before?</p>
+                            <div className="flex gap-4">
+                              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                                <input
+                                  type="radio"
+                                  className="accent-[#D62828]"
+                                  checked={!profileForm.has_donated_before}
+                                  onChange={() =>
+                                    setProfileForm((p) => ({ ...p, has_donated_before: false, last_donation_date: '' }))
+                                  }
+                                />
+                                No
+                              </label>
+                              <label className="flex items-center gap-2 text-xs cursor-pointer">
+                                <input
+                                  type="radio"
+                                  className="accent-[#D62828]"
+                                  checked={Boolean(profileForm.has_donated_before)}
+                                  onChange={() => setProfileForm((p) => ({ ...p, has_donated_before: true }))}
+                                />
+                                Yes
+                              </label>
+                            </div>
+                          </div>
+
+                          {profileForm.has_donated_before && (() => {
+                            const elig = getDonorEligibilityInfo(profileForm.last_donation_date, profileForm.availability);
+                            return (
+                              <div>
+                                <label className="mb-1 block text-xs font-medium text-gray-700">Last Donation Date</label>
+                                <Input
+                                  type="date"
+                                  value={profileForm.last_donation_date || ''}
+                                  onChange={(e) => setProfileForm((p) => ({ ...p, last_donation_date: e.target.value }))}
+                                />
+                                {elig.inRecoveryWindow && elig.nextEligibleDateFormatted ? (
+                                  <p className="mt-1 text-xs text-amber-700">
+                                    Eligible again on <strong>{elig.nextEligibleDateFormatted}</strong> (3-month recovery).
+                                  </p>
+                                ) : profileForm.last_donation_date ? (
+                                  <p className="mt-1 text-xs text-emerald-700">Eligible to donate blood now!</p>
+                                ) : null}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-gray-700">Bio / Notes</label>
+                        <Textarea
+                          value={profileForm.bio || ''}
+                          onChange={(e) => setProfileForm((p) => ({ ...p, bio: e.target.value }))}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                        <Button asChild type="button" variant="outline">
+                          <Link to="/donor-register">Proceed to Donate Blood &rarr;</Link>
+                        </Button>
+                        <Button type="submit">Save Profile</Button>
+                      </div>
+                    </form>
+                  </CardContent>
+                </Card>
+              )}
+
+              {tab === 'donor' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>My Donor Applications</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {dashboard?.donor_applications.length === 0 ? (
+                      <div className="py-8 text-center space-y-3">
+                        <p className="text-sm text-gray-600">You have not submitted a donor registration yet.</p>
+                        <Button asChild size="sm"><Link to="/donor-register">Apply as Blood Donor</Link></Button>
+                      </div>
+                    ) : (
+                      dashboard?.donor_applications.map((app) => (
+                        <div key={app.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-[#252525]">
+                              {app.full_name} · Blood Group <span className="text-[#D62828] font-mono-num">{app.blood_group}</span>
+                            </p>
+                            <p className="text-xs text-gray-500">
+                              Submitted {formatDate(app.created_at)} · Public Consent: {app.public_display_consent ? 'Yes' : 'No'}
+                            </p>
+                            {app.admin_notes && <p className="text-xs text-gray-700 mt-1">Admin note: {app.admin_notes}</p>}
+                          </div>
+                          <StatusTag status={app.status} />
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {tab === 'requests' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>My Blood Requests</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {dashboard?.blood_requests.length === 0 ? (
+                      <p className="text-sm text-gray-600 py-6 text-center">No blood requests submitted under your account.</p>
+                    ) : (
+                      dashboard?.blood_requests.map((req) => (
+                        <div key={req.id} className="rounded-lg border border-gray-200 p-4 flex items-center justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-[#252525]">
+                              {req.patient_name} — {req.required_blood_group} ({req.units_needed} unit{req.units_needed > 1 ? 's' : ''})
+                            </p>
+                            <p className="text-xs text-gray-500">{req.hospital_name} · Needed {formatDate(req.required_date)}</p>
+                          </div>
+                          <StatusTag status={req.status} />
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {tab === 'blogs' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>My Submitted Articles</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {dashboard?.blogs.length === 0 ? (
+                      <div className="py-8 text-center space-y-3">
+                        <p className="text-sm text-gray-600">You have not written any articles yet.</p>
+                        <Button asChild size="sm"><Link to="/blogs">Write an Article</Link></Button>
+                      </div>
+                    ) : (
+                      dashboard?.blogs.map((blog) => (
+                        <div key={blog.id} className="rounded-lg border border-gray-200 p-4 flex items-center justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-[#252525]">{blog.title}</p>
+                            <p className="text-xs text-gray-500">{blog.category_name} · {formatDate(blog.created_at)}</p>
+                          </div>
+                          <StatusTag status={blog.status} />
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {tab === 'donations' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>My Donations & Receipt Status</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {dashboard?.donations.length === 0 ? (
+                      <div className="py-8 text-center space-y-3">
+                        <p className="text-sm text-gray-600">No donations submitted while signed in.</p>
+                        <Button asChild size="sm"><Link to="/fundraising">Make a Contribution</Link></Button>
+                      </div>
+                    ) : (
+                      dashboard?.donations.map((don) => (
+                        <div key={don.id} className="rounded-lg border border-gray-200 p-4 flex items-center justify-between gap-3">
+                          <div>
+                            <p className="font-semibold font-mono-num text-[#252525]">{formatCurrencyNPR(don.amount)}</p>
+                            <p className="text-xs text-gray-500">Ref: {don.transaction_reference} · {formatDate(don.payment_date)}</p>
+                          </div>
+                          <StatusTag status={don.status} />
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {tab === 'beneficiaries' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>My Beneficiary Assistance Applications</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {dashboard?.beneficiary_applications.length === 0 ? (
+                      <p className="text-sm text-gray-600 py-6 text-center">No beneficiary assistance applications submitted.</p>
+                    ) : (
+                      dashboard?.beneficiary_applications.map((b) => (
+                        <div key={b.id} className="rounded-lg border border-gray-200 p-4 flex items-center justify-between gap-3">
+                          <div>
+                            <p className="font-semibold text-[#252525]">{b.case_title}</p>
+                            <p className="text-xs font-mono-num text-gray-500">
+                              Collected {formatCurrencyNPR(b.collected_amount)} / {formatCurrencyNPR(b.required_amount)}
+                            </p>
+                          </div>
+                          <StatusTag status={b.status} />
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {tab === 'feedback' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>My Submitted Feedback</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {dashboard?.feedback.length === 0 ? (
+                      <p className="text-sm text-gray-600 py-6 text-center">No feedback submitted from this account.</p>
+                    ) : (
+                      dashboard?.feedback.map((f) => (
+                        <div key={f.id} className="rounded-lg border border-gray-200 p-4 space-y-1">
+                          <div className="flex items-center justify-between text-xs text-gray-500">
+                            <span>{f.category} · Rating {f.rating}/5</span>
+                            <span>{formatDate(f.created_at)}</span>
+                          </div>
+                          <p className="text-sm text-[#252525]">{f.message}</p>
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {tab === 'notifications' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Notifications</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {dashboard?.notifications.length === 0 ? (
+                      <p className="text-sm text-gray-600 py-6 text-center">You have no notifications.</p>
+                    ) : (
+                      dashboard?.notifications.map((n) => (
+                        <div
+                          key={n.id}
+                          className={`rounded-lg border p-4 flex items-start justify-between gap-3 ${
+                            n.is_read ? 'border-gray-200 bg-white' : 'border-red-200 bg-red-50/40'
+                          }`}
+                        >
+                          <div>
+                            <p className="font-semibold text-sm text-[#252525]">{n.title}</p>
+                            <p className="text-xs text-gray-600 mt-0.5">{n.message}</p>
+                            <p className="text-[11px] text-gray-400 mt-1">{formatDate(n.created_at)}</p>
+                          </div>
+                          {!n.is_read && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={async () => {
+                                await lbcApi.markNotificationRead(n.id);
+                                load();
+                              }}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Mark Read
+                            </Button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {tab === 'settings' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Account Settings & Security</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <form onSubmit={handleChangePassword} className="max-w-md space-y-4">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-gray-700">Current Password</label>
+                        <Input
+                          type="password"
+                          required
+                          value={pwdForm.current_password}
+                          onChange={(e) => setPwdForm((p) => ({ ...p, current_password: e.target.value }))}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-gray-700">New Password (min 8 chars)</label>
+                        <Input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={pwdForm.new_password}
+                          onChange={(e) => setPwdForm((p) => ({ ...p, new_password: e.target.value }))}
+                        />
+                      </div>
+                      <Button type="submit">Update Password</Button>
+                    </form>
+                  </CardContent>
+                </Card>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
