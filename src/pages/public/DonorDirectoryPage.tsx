@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Phone, PhoneCall, Mail, MapPin, ShieldCheck, Search, AlertCircle, CalendarClock, ChevronDown, Upload, X } from 'lucide-react';
+import { Phone, PhoneCall, Mail, MapPin, ShieldCheck, Search, AlertCircle, CalendarClock, ChevronDown, Upload, X, CheckCircle2, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
@@ -12,7 +12,7 @@ import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
-import { BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, HOSPITAL_DEPARTMENTS, MEDICAL_ELIGIBILITY_NOTE } from '@/src/lib/utils';
+import { BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, HOSPITAL_DEPARTMENTS, MEDICAL_ELIGIBILITY_NOTE, sanitizeDisplayPhone } from '@/src/lib/utils';
 import { bloodRequestSchema } from '@/src/lib/validation';
 import type { BloodRequestSummary, Donor } from '@/src/types/lbc';
 
@@ -35,6 +35,12 @@ export function DonorDirectoryPage() {
   const [slipFileName, setSlipFileName] = useState('');
   const [uploadingSlip, setUploadingSlip] = useState(false);
   const [departmentOpen, setDepartmentOpen] = useState(false);
+  const [orgPhone, setOrgPhone] = useState('+977 970-9030500');
+  const [submittedConfirmation, setSubmittedConfirmation] = useState<{
+    patientName: string;
+    bloodGroup: string;
+    hospitalName: string;
+  } | null>(null);
 
   const [filters, setFilters] = useState({
     blood_group: '',
@@ -74,6 +80,15 @@ export function DonorDirectoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters.blood_group, filters.province_id, filters.district_id, filters.municipality_id, filters.availability]);
 
+  useEffect(() => {
+    lbcApi
+      .getHomepageData()
+      .then((res) => {
+        setOrgPhone(sanitizeDisplayPhone(res.site_settings?.contact?.phone, '+977 970-9030500'));
+      })
+      .catch(() => {});
+  }, []);
+
   const {
     register,
     handleSubmit,
@@ -103,6 +118,7 @@ export function DonorDirectoryPage() {
 
   const openRequestForDonor = (donor: Donor | null) => {
     setSelectedDonor(donor);
+    setSubmittedConfirmation(null);
     if (user?.phone) setValue('contact_details', user.phone);
     if (donor) {
       setValue('required_blood_group', donor.blood_group);
@@ -143,11 +159,15 @@ export function DonorDirectoryPage() {
         requisition_photo_url: slipPhotoUrl || undefined,
         target_donor_id: selectedDonor?.id || undefined,
       });
-      toast.success('Blood request submitted. Pending count updated and details sent privately to administrators.');
+      toast.success('Blood request submitted! Our assistant will contact you within 30 minutes.');
+      setSubmittedConfirmation({
+        patientName: values.patient_name || 'Patient',
+        bloodGroup: values.required_blood_group || '',
+        hospitalName: values.hospital_name || '',
+      });
       setDepartmentOpen(false);
       reset();
       clearSlipUpload();
-      setRequestModalOpen(false);
       await loadData();
     } catch (err: any) {
       toast.error(err.message || 'Failed to submit blood request');
@@ -461,20 +481,87 @@ export function DonorDirectoryPage() {
         open={requestModalOpen}
         onOpenChange={(open) => {
           setRequestModalOpen(open);
-          if (!open) setDepartmentOpen(false);
+          if (!open) {
+            setDepartmentOpen(false);
+            setSubmittedConfirmation(null);
+          }
         }}
       >
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Submit a Blood Request</DialogTitle>
-            <DialogDescription>
-              {selectedDonor
-                ? `Coordinating request referencing donor ${selectedDonor.full_name} (${selectedDonor.blood_group}). No account is required.`
-                : 'No account required — anyone can submit an emergency blood request. Our team will verify and mobilize donors.'}
-            </DialogDescription>
-          </DialogHeader>
+          {submittedConfirmation ? (
+            <div className="py-4 space-y-5 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="h-8 w-8" />
+              </div>
+              <div className="space-y-2">
+                <DialogTitle className="text-xl font-bold text-[#252525]">
+                  Blood Request Submitted Successfully
+                </DialogTitle>
+                <DialogDescription className="text-sm text-gray-600 leading-relaxed max-w-md mx-auto">
+                  Thank you. Your blood request for{' '}
+                  <strong className="text-[#252525]">
+                    {submittedConfirmation.patientName} ({submittedConfirmation.bloodGroup})
+                  </strong>{' '}
+                  has been sent privately to our coordination team.{' '}
+                  <strong className="text-[#252525]">Our assistant will contact you within 30 minutes.</strong>
+                </DialogDescription>
+              </div>
 
-          <form onSubmit={handleSubmit(onSubmitBloodRequest)} className="space-y-4">
+              <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 space-y-3">
+                <p className="text-sm font-semibold text-[#A4161A]">
+                  If this is urgent, please call us directly right now:
+                </p>
+                <p className="font-mono-num text-lg font-extrabold text-[#252525]">
+                  {orgPhone}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <Button asChild size="lg" className="gap-2">
+                    <a href={getTelHref(orgPhone)}>
+                      <PhoneCall className="h-4 w-4" />
+                      Call Now
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="lg" className="gap-2 border-emerald-600 text-emerald-700 hover:bg-emerald-50">
+                    <a
+                      href={getWhatsAppUrl(
+                        orgPhone,
+                        `Urgent Blood Request: Need ${submittedConfirmation.bloodGroup} blood for ${submittedConfirmation.patientName}${submittedConfirmation.hospitalName ? ` at ${submittedConfirmation.hospitalName}` : ''}. Please help urgently.`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      WhatsApp Now
+                    </a>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setSubmittedConfirmation(null);
+                    setRequestModalOpen(false);
+                  }}
+                >
+                  Done
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>Submit a Blood Request</DialogTitle>
+                <DialogDescription>
+                  {selectedDonor
+                    ? `Coordinating request referencing donor ${selectedDonor.full_name} (${selectedDonor.blood_group}). No account is required.`
+                    : 'No account required — anyone can submit an emergency blood request. Our team will verify and mobilize donors.'}
+                </DialogDescription>
+              </DialogHeader>
+
+              <form onSubmit={handleSubmit(onSubmitBloodRequest)} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-700">Patient Name *</label>
@@ -648,6 +735,8 @@ export function DonorDirectoryPage() {
               </Button>
             </div>
           </form>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>

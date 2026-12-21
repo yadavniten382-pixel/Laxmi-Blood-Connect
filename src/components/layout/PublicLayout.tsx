@@ -194,6 +194,7 @@ export function PublicLayout() {
               <div
                 role="group"
                 aria-label="Language switcher"
+                data-no-translate
                 className="inline-flex items-center rounded-md bg-white/15 p-0.5 border border-white/30"
               >
                 <Globe className="h-3.5 w-3.5 ml-1.5 mr-1 text-red-100 shrink-0" />
@@ -471,7 +472,22 @@ export function PublicLayout() {
 
         <div className="border-t border-white/20">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-red-100">
-            <p>&copy; {new Date().getFullYear()} {t('footer.copyright')}</p>
+            <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-3 text-center sm:text-left">
+              <p>&copy; {new Date().getFullYear()} {t('footer.copyright')}</p>
+              <span className="hidden sm:inline text-white/40">|</span>
+              <p>
+                Developed by{' '}
+                <a
+                  href={getWhatsAppUrl('+977-9801972382', 'Hello Niten, I want to work with you.')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-white underline-offset-2 hover:underline"
+                  title="Message Niten Yadav on WhatsApp"
+                >
+                  Niten Yadav
+                </a>
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-5">
               <Link to="/terms" className="hover:text-white">{t('footer.termsBtn')}</Link>
               <Link to="/feedback" className="hover:text-white">{t('footer.feedbackBtn')}</Link>

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { activateNepaliTranslation, restoreEnglishOriginal } from '@/src/services/domTranslator';
 
 export type Language = 'en' | 'ne';
 
@@ -277,6 +278,12 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage access issues
     }
+    if (lang === 'ne') {
+      // Let React commit translated t() values first, then translate the entire DOM
+      const timer = window.setTimeout(() => activateNepaliTranslation(), 30);
+      return () => window.clearTimeout(timer);
+    }
+    restoreEnglishOriginal();
   }, [lang]);
 
   const setLang = useCallback((next: Language) => {

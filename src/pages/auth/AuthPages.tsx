@@ -569,9 +569,6 @@ export function DeveloperLoginPage() {
               <CardTitle className="font-display text-2xl text-[#252525]">
                 Admin &amp; Developer Sign In
               </CardTitle>
-              <p className="text-xs text-gray-500 mt-1">
-                Restricted operations portal at <code className="font-mono-num text-[#A4161A]">/lbc/developer</code>. Only accounts with the <strong>admin</strong> or <strong>super_admin</strong> role can enter.
-              </p>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -602,12 +599,6 @@ export function DeveloperLoginPage() {
                 {isSubmitting ? 'Verifying Credentials...' : 'Sign In to Developer Console'}
               </Button>
             </form>
-
-            {isSupabaseConfigured && (
-              <p className="text-[11px] text-gray-500 leading-relaxed bg-gray-50 border border-gray-200 rounded-md p-2.5">
-                <strong>Using Supabase Auth?</strong> Newly created Auth users start as <code className="font-mono-num">registered_user</code>. Assign <code className="font-mono-num">super_admin</code> in <code className="font-mono-num">public.user_roles</code> using <code className="font-mono-num">006_grant_super_admin_template.sql</code> before signing in here.
-              </p>
-            )}
 
             <div className="pt-3 border-t border-gray-100 text-center">
               <Link to="/" className="text-xs text-gray-500 hover:text-[#252525] hover:underline">
