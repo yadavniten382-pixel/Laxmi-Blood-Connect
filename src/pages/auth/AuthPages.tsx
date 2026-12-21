@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Droplet, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Droplet, Eye, EyeOff, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Input, SelectField } from '@/src/components/ui/input';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { useAuth } from '@/src/context/AuthContext';
+import { useLocations } from '@/src/hooks/useLocations';
 import { BLOOD_GROUPS, getDonorEligibilityInfo } from '@/src/lib/utils';
 import { loginSchema, registerSchema } from '@/src/lib/validation';
 import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
@@ -87,6 +88,24 @@ export function LoginPage() {
 export function RegisterPage() {
   const { register: registerUser } = useAuth();
   const navigate = useNavigate();
+  const { provinces, districts, municipalities, getWardsForMunicipality } = useLocations();
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const composePermanentAddress = (
+    provinceId: string,
+    districtId: string,
+    municipalityId: string,
+    wardId?: string
+  ) => {
+    const wardName = wardId
+      ? getWardsForMunicipality(municipalityId).find((w) => w.id === wardId)?.name
+      : '';
+    const munName = municipalities.find((m) => m.id === municipalityId)?.name || '';
+    const distName = districts.find((d) => d.id === districtId)?.name || '';
+    const provName = provinces.find((p) => p.id === provinceId)?.name || '';
+    return [wardName, munName, distName, provName].filter(Boolean).join(', ');
+  };
 
   const {
     register,
@@ -101,6 +120,7 @@ export function RegisterPage() {
       email: '',
       phone: '',
       date_of_birth: '',
+      age: '',
       nagrita_number: '',
       blood_group: 'O+' as const,
       permanent_province_id: '',
@@ -131,19 +151,27 @@ export function RegisterPage() {
   );
 
   const onSubmit = async (values: any) => {
+    const autoPermanentAddress =
+      composePermanentAddress(
+        values.permanent_province_id,
+        values.permanent_district_id,
+        values.permanent_municipality_id,
+        values.permanent_ward_id
+      ) || values.permanent_address || '';
+
     try {
       await registerUser({
         full_name: values.full_name,
         email: values.email,
         phone: values.phone,
-        date_of_birth: values.date_of_birth,
+        age: Number(values.age),
         nagrita_number: values.nagrita_number || '',
         blood_group: values.blood_group,
         permanent_province_id: values.permanent_province_id,
         permanent_district_id: values.permanent_district_id,
         permanent_municipality_id: values.permanent_municipality_id,
         permanent_ward_id: values.permanent_ward_id,
-        permanent_address: values.permanent_address,
+        permanent_address: autoPermanentAddress,
         temporary_same_as_permanent: Boolean(values.temporary_same_as_permanent),
         temporary_province_id: values.temporary_same_as_permanent
           ? values.permanent_province_id
@@ -158,11 +186,11 @@ export function RegisterPage() {
           ? values.permanent_ward_id
           : values.temporary_ward_id,
         temporary_address: values.temporary_same_as_permanent
-          ? values.permanent_address
+          ? autoPermanentAddress
           : values.temporary_address,
-        address: values.address || values.permanent_address,
+        address: values.address || autoPermanentAddress,
         has_donated_before: Boolean(values.has_donated_before),
-        last_donation_date: values.has_donated_before ? values.last_donation_date : '',
+        last_donation_date: values.has_donated_before ? values.last_donation_date || '' : '',
         password: values.password,
       });
       toast.success('Account created! Your details are saved for quick blood donation.');
@@ -227,13 +255,21 @@ export function RegisterPage() {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-gray-800">Date of Birth</label>
-                  <Input type="date" {...register('date_of_birth')} />
+                  <label className="mb-1 block text-xs font-medium text-gray-700">Age *</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={120}
+                    step={1}
+                    placeholder="Enter your age"
+                    {...register('age')}
+                  />
+                  {errors.age && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.age.message)}</p>}
                 </div>
 
                 <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-gray-200 bg-[#F8F9FA] p-4">
                   <label className="mb-1.5 block text-sm font-semibold text-gray-800">
-                    Nagrita Number (Citizenship Number)
+                    Nagrita Number (Citizenship Number) <span className="font-normal text-gray-500">(Optional)</span>
                   </label>
                   <Input
                     placeholder="e.g., 19-01-75-01234"
@@ -265,6 +301,15 @@ export function RegisterPage() {
                   setValue('permanent_district_id', next.districtId, { shouldValidate: true });
                   setValue('permanent_municipality_id', next.municipalityId, { shouldValidate: true });
                   setValue('permanent_ward_id', next.wardId || '', { shouldValidate: true });
+                  setValue(
+                    'permanent_address',
+                    composePermanentAddress(
+                      next.provinceId,
+                      next.districtId,
+                      next.municipalityId,
+                      next.wardId
+                    )
+                  );
                 }}
               />
               {(errors.permanent_province_id ||
@@ -275,15 +320,6 @@ export function RegisterPage() {
                   Please select Permanent Province, District, Local Municipality, and Ward.
                 </p>
               )}
-              <div>
-                <label className="mb-1 block text-xs font-medium text-gray-700">
-                  Permanent Street / Tole Address *
-                </label>
-                <Input placeholder="e.g., Malangwa Chowk, Near Hospital Road" {...register('permanent_address')} />
-                {errors.permanent_address && (
-                  <p className="mt-1 text-xs text-[#A4161A]">{String(errors.permanent_address.message)}</p>
-                )}
-              </div>
             </div>
 
             {/* 3. Temporary Address */}
@@ -381,7 +417,7 @@ export function RegisterPage() {
                 {hasDonatedBefore && (
                   <div>
                     <label className="mb-1 block text-xs font-medium text-gray-700">
-                      Last Blood Donation Date *
+                      Last Blood Donation Date <span className="font-normal text-gray-500">(Optional)</span>
                     </label>
                     <Input type="date" {...register('last_donation_date')} />
                     {errors.last_donation_date && (
@@ -409,12 +445,42 @@ export function RegisterPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-gray-700">ID Password *</label>
-                  <Input type="password" placeholder="Minimum 8 characters" {...register('password')} />
+                  <div className="relative">
+                    <Input
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder="Minimum 8 characters"
+                      className="pr-10"
+                      {...register('password')}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-800"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                   {errors.password && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.password.message)}</p>}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-gray-700">Confirm Password *</label>
-                  <Input type="password" placeholder="Re-enter your password" {...register('confirm_password')} />
+                  <div className="relative">
+                    <Input
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      placeholder="Re-enter your password"
+                      className="pr-10"
+                      {...register('confirm_password')}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                      className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-800"
+                    >
+                      {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                   {errors.confirm_password && (
                     <p className="mt-1 text-xs text-[#A4161A]">{String(errors.confirm_password.message)}</p>
                   )}

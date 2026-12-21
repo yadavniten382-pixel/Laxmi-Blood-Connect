@@ -11,6 +11,7 @@ export interface Profile {
   phone?: string;
   avatar_url?: string;
   date_of_birth?: string;
+  age?: number;
   nagrita_number?: string;
   blood_group?: BloodGroup | '';
   province_id?: string;

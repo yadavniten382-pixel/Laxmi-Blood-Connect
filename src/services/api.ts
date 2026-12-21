@@ -722,10 +722,95 @@ export const lbcApi = {
     feedback: FeedbackItem[];
     notifications: AppNotification[];
   }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data: userRes, error: userErr } = await supabase.auth.getUser();
+      if (userErr || !userRes.user) {
+        throw new Error('Authentication required');
+      }
+      const sbUser = userRes.user;
+      const uid = sbUser.id;
+      const [
+        profileRes,
+        roleRes,
+        donorAppsRes,
+        bloodReqsRes,
+        blogsRes,
+        donationsRes,
+        benAppsRes,
+        feedbackRes,
+        notifsRes,
+      ] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
+        supabase.from('user_roles').select('role').eq('user_id', uid).maybeSingle(),
+        supabase.from('donor_applications').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+        supabase.from('blood_requests').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+        supabase.from('blogs').select('*').eq('author_id', uid).order('created_at', { ascending: false }),
+        supabase.from('donations').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+        supabase.from('beneficiary_applications').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+        supabase.from('feedback').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+        supabase.from('notifications').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+      ]);
+
+      const meta = sbUser.user_metadata || {};
+      const rawRow = (profileRes.data || {}) as Record<string, any>;
+      const rawRole = roleRes.data?.role;
+      const role: Profile['role'] =
+        rawRole === 'super_admin' || rawRole === 'admin' || rawRole === 'registered_user'
+          ? rawRole
+          : 'registered_user';
+      const parsedMetaAge =
+        meta.age !== undefined && meta.age !== null && meta.age !== '' && Number.isFinite(Number(meta.age))
+          ? Number(meta.age)
+          : undefined;
+
+      const profile: Profile = {
+        ...rawRow,
+        id: rawRow.id || uid,
+        full_name: rawRow.full_name || meta.full_name || (sbUser.email || '').split('@')[0] || 'Member',
+        email: rawRow.email || sbUser.email || '',
+        phone: rawRow.phone || meta.phone || '',
+        age: typeof rawRow.age === 'number' ? rawRow.age : parsedMetaAge,
+        nagrita_number: rawRow.nagrita_number || meta.nagrita_number || '',
+        blood_group: rawRow.blood_group || meta.blood_group || '',
+        address: rawRow.address || meta.address || meta.permanent_address || '',
+        permanent_address: rawRow.permanent_address || meta.permanent_address || rawRow.address || '',
+        temporary_same_as_permanent:
+          typeof rawRow.temporary_same_as_permanent === 'boolean'
+            ? rawRow.temporary_same_as_permanent
+            : typeof meta.temporary_same_as_permanent === 'boolean'
+              ? meta.temporary_same_as_permanent
+              : true,
+        temporary_address: rawRow.temporary_address || meta.temporary_address || '',
+        has_donated_before:
+          typeof rawRow.has_donated_before === 'boolean'
+            ? rawRow.has_donated_before
+            : Boolean(meta.has_donated_before),
+        last_donation_date: rawRow.last_donation_date || meta.last_donation_date || '',
+        role,
+        is_active: rawRow.is_active !== false,
+        created_at: rawRow.created_at || sbUser.created_at || new Date().toISOString(),
+        updated_at: rawRow.updated_at || sbUser.updated_at || new Date().toISOString(),
+      };
+
+      return {
+        profile,
+        donor_applications: (donorAppsRes.data || []) as DonorApplication[],
+        blood_requests: (bloodReqsRes.data || []) as BloodRequest[],
+        blogs: (blogsRes.data || []) as BlogPost[],
+        donations: (donationsRes.data || []) as OrganizationDonation[],
+        beneficiary_applications: (benAppsRes.data || []) as BeneficiaryApplication[],
+        feedback: (feedbackRes.data || []) as FeedbackItem[],
+        notifications: (notifsRes.data || []) as AppNotification[],
+      };
+    }
     return apiFetch('/api/me/dashboard');
   },
 
   async markNotificationRead(id: string): Promise<void> {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+      return;
+    }
     await apiFetch(`/api/me/notifications/${id}/read`, { method: 'POST' });
   },
 
@@ -738,13 +823,146 @@ export const lbcApi = {
     };
     activity_logs: AdminActivityLog[];
   }> {
+    if (isSupabaseConfigured && supabase) {
+      const [
+        profilesRes,
+        donorsRes,
+        donorAppsRes,
+        requestsRes,
+        campaignsRes,
+        donationsRes,
+        benDonationsRes,
+        benAppsRes,
+        blogsRes,
+        hospitalsRes,
+        banksRes,
+        ambulancesRes,
+        logsRes,
+      ] = await Promise.all([
+        supabase.from('profiles').select('id', { count: 'exact', head: true }),
+        supabase.from('donors').select('blood_group, public_display_consent'),
+        supabase.from('donor_applications').select('status'),
+        supabase.from('blood_requests').select('required_blood_group'),
+        supabase.from('campaigns').select('status'),
+        supabase.from('donations').select('amount, status'),
+        supabase.from('beneficiary_donations').select('amount, status'),
+        supabase.from('beneficiary_applications').select('status'),
+        supabase.from('blogs').select('status'),
+        supabase.from('hospitals').select('id', { count: 'exact', head: true }),
+        supabase.from('blood_banks').select('id', { count: 'exact', head: true }),
+        supabase.from('ambulance_services').select('id', { count: 'exact', head: true }),
+        supabase.from('admin_activity_logs').select('*').order('created_at', { ascending: false }).limit(30),
+      ]);
+
+      const donors = donorsRes.data || [];
+      const requests = requestsRes.data || [];
+      const campaigns = campaignsRes.data || [];
+      const donations = donationsRes.data || [];
+      const benDonations = benDonationsRes.data || [];
+      const verifiedOrg = donations.filter((d: any) => d.status === 'verified');
+      const verifiedBen = benDonations.filter((d: any) => d.status === 'verified');
+
+      const stats: AdminOverviewStats = {
+        totalUsers: profilesRes.count ?? 0,
+        totalDonors: donors.length,
+        approvedDonors: donors.filter((d: any) => d.public_display_consent).length,
+        pendingDonorApplications: (donorAppsRes.data || []).filter((a: any) => a.status === 'pending').length,
+        totalBloodRequests: requests.length,
+        totalCampaigns: campaigns.length,
+        completedCampaigns: campaigns.filter((c: any) => c.status === 'completed').length,
+        ongoingCampaigns: campaigns.filter((c: any) => c.status === 'ongoing').length,
+        upcomingCampaigns: campaigns.filter((c: any) => c.status === 'upcoming').length,
+        totalVerifiedDonationsAmount:
+          verifiedOrg.reduce((sum: number, d: any) => sum + Number(d.amount || 0), 0) +
+          verifiedBen.reduce((sum: number, d: any) => sum + Number(d.amount || 0), 0),
+        totalVerifiedDonationsCount: verifiedOrg.length + verifiedBen.length,
+        pendingReceiptVerifications:
+          donations.filter((d: any) => d.status === 'pending_verification').length +
+          benDonations.filter((d: any) => d.status === 'pending_verification').length,
+        pendingBeneficiaryApplications: (benAppsRes.data || []).filter(
+          (b: any) => b.status === 'pending' || b.status === 'under_review'
+        ).length,
+        pendingBlogSubmissions: (blogsRes.data || []).filter((b: any) => b.status === 'pending').length,
+        totalHospitals: hospitalsRes.count ?? 0,
+        totalBloodBanks: banksRes.count ?? 0,
+        totalAmbulances: ambulancesRes.count ?? 0,
+      };
+
+      const bloodGroupCounts = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => ({
+        blood_group: bg,
+        donors: donors.filter((d: any) => d.blood_group === bg).length,
+        requests: requests.filter((r: any) => r.required_blood_group === bg).length,
+      }));
+      const campaignSummary = [
+        { name: 'Upcoming', count: stats.upcomingCampaigns },
+        { name: 'Ongoing', count: stats.ongoingCampaigns },
+        { name: 'Completed', count: stats.completedCampaigns },
+      ];
+
+      return {
+        stats,
+        charts: { bloodGroupCounts, campaignSummary },
+        activity_logs: (logsRes.data || []) as AdminActivityLog[],
+      };
+    }
     return apiFetch('/api/admin/overview');
   },
 
   async getAdminUsers(): Promise<{ users: Profile[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const [profilesRes, rolesRes] = await Promise.all([
+        supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+        supabase.from('user_roles').select('user_id, role'),
+      ]);
+      if (profilesRes.error) throw new Error(profilesRes.error.message);
+      if (rolesRes.error) throw new Error(rolesRes.error.message);
+      const roleByUserId = new Map<string, Profile['role']>();
+      for (const row of rolesRes.data || []) {
+        const r = (row as any).role;
+        if (r === 'super_admin' || r === 'admin' || r === 'registered_user') {
+          roleByUserId.set((row as any).user_id, r);
+        }
+      }
+      const users: Profile[] = (profilesRes.data || []).map((row: any) => ({
+        ...row,
+        role: roleByUserId.get(row.id) || 'registered_user',
+        is_active: row.is_active !== false,
+      }));
+      return { users };
+    }
     return apiFetch('/api/admin/users');
   },
   async updateAdminUserRole(id: string, body: { role?: string; is_active?: boolean }): Promise<{ user: Profile }> {
+    if (isSupabaseConfigured && supabase) {
+      if (body.role && ['super_admin', 'admin', 'registered_user'].includes(body.role)) {
+        const { error: roleErr } = await supabase
+          .from('user_roles')
+          .upsert({ user_id: id, role: body.role }, { onConflict: 'user_id' });
+        if (roleErr) throw new Error(roleErr.message);
+      }
+      if (typeof body.is_active === 'boolean') {
+        const { error: profileErr } = await supabase
+          .from('profiles')
+          .update({ is_active: body.is_active })
+          .eq('id', id);
+        if (profileErr) throw new Error(profileErr.message);
+      }
+      const [profileRes, roleRes] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', id).single(),
+        supabase.from('user_roles').select('role').eq('user_id', id).maybeSingle(),
+      ]);
+      if (profileRes.error) throw new Error(profileRes.error.message);
+      const r = roleRes.data?.role;
+      const role: Profile['role'] =
+        r === 'super_admin' || r === 'admin' || r === 'registered_user' ? r : 'registered_user';
+      return {
+        user: {
+          ...(profileRes.data as any),
+          role,
+          is_active: (profileRes.data as any).is_active !== false,
+        },
+      };
+    }
     return apiFetch(`/api/admin/users/${id}/role`, { method: 'PATCH', body: JSON.stringify(body) });
   },
 

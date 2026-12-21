@@ -13,13 +13,21 @@ export const registerSchema = z
     email: z.string().email('Enter a valid email address'),
     phone: z.string().min(7, 'Valid mobile phone number is required'),
     date_of_birth: z.string().optional().or(z.literal('')),
+    age: z.preprocess(
+      (val) => (val === '' || val === null || val === undefined ? undefined : Number(val)),
+      z
+        .number({ error: 'Age is required' })
+        .int('Enter a whole number for age')
+        .min(1, 'Enter a valid age')
+        .max(120, 'Enter a valid age')
+    ),
     nagrita_number: z.string().max(40, 'Nagrita number is too long').optional().or(z.literal('')),
     blood_group: bloodGroupEnum,
     permanent_province_id: z.string().min(1, 'Select permanent province'),
     permanent_district_id: z.string().min(1, 'Select permanent district'),
     permanent_municipality_id: z.string().min(1, 'Select permanent municipality'),
     permanent_ward_id: z.string().min(1, 'Select permanent ward'),
-    permanent_address: z.string().min(3, 'Enter permanent street / tole address'),
+    permanent_address: z.string().optional().or(z.literal('')),
     temporary_same_as_permanent: z.boolean().default(true),
     temporary_province_id: z.string().optional().or(z.literal('')),
     temporary_district_id: z.string().optional().or(z.literal('')),
@@ -69,13 +77,6 @@ export const registerSchema = z
           message: 'Enter temporary street / tole address',
         });
       }
-    }
-    if (data.has_donated_before && !data.last_donation_date) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['last_donation_date'],
-        message: 'Select your last blood donation date',
-      });
     }
   });
 

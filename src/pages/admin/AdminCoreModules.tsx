@@ -27,6 +27,8 @@ export function AdminUsersPage() {
     try {
       const res = await lbcApi.getAdminUsers();
       setUsers(res.users);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to load registered users');
     } finally {
       setLoading(false);
     }
@@ -38,8 +40,9 @@ export function AdminUsersPage() {
 
   const filtered = users.filter(
     (u) =>
-      u.full_name.toLowerCase().includes(q.toLowerCase()) ||
-      u.email.toLowerCase().includes(q.toLowerCase())
+      (u.full_name || '').toLowerCase().includes(q.toLowerCase()) ||
+      (u.email || '').toLowerCase().includes(q.toLowerCase()) ||
+      (u.phone || '').toLowerCase().includes(q.toLowerCase())
   );
 
   return (
@@ -65,62 +68,86 @@ export function AdminUsersPage() {
                 <tr className="border-b border-gray-200 text-gray-500">
                   <th className="py-2 pr-4">Name</th>
                   <th className="py-2 pr-4">Email</th>
+                  <th className="py-2 pr-4">Phone</th>
+                  <th className="py-2 pr-4">Blood / Age</th>
                   <th className="py-2 pr-4">Nagrita No.</th>
                   <th className="py-2 pr-4">Role</th>
                   <th className="py-2 pr-4">Status</th>
+                  <th className="py-2 pr-4">Joined</th>
                   <th className="py-2">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filtered.map((u) => (
-                  <tr key={u.id}>
-                    <td className="py-3 pr-4 font-semibold">{u.full_name}</td>
-                    <td className="py-3 pr-4 text-gray-600">{u.email}</td>
-                    <td className="py-3 pr-4 font-mono-num text-gray-700">{u.nagrita_number || '—'}</td>
-                    <td className="py-3 pr-4">
-                      {isSuperAdmin ? (
-                        <SelectField
-                          className="h-8 text-xs w-40"
-                          value={u.role}
-                          onChange={async (e) => {
-                            try {
-                              await lbcApi.updateAdminUserRole(u.id, { role: e.target.value });
-                              toast.success('Role updated');
-                              load();
-                            } catch (err: any) {
-                              toast.error(err.message);
-                            }
-                          }}
-                        >
-                          <option value="registered_user">Registered User</option>
-                          <option value="admin">Admin</option>
-                          <option value="super_admin">Super Admin</option>
-                        </SelectField>
-                      ) : (
-                        <span className="capitalize">{u.role.replace('_', ' ')}</span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-4">
-                      <span className={u.is_active ? 'text-emerald-700 font-semibold' : 'text-gray-500'}>
-                        {u.is_active ? 'Active' : 'Suspended'}
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      {isSuperAdmin && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={async () => {
-                            await lbcApi.updateAdminUserRole(u.id, { is_active: !u.is_active });
-                            load();
-                          }}
-                        >
-                          {u.is_active ? 'Deactivate' : 'Activate'}
-                        </Button>
-                      )}
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-8 text-center text-gray-500">
+                      No registered users found.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filtered.map((u) => (
+                    <tr key={u.id}>
+                      <td className="py-3 pr-4 font-semibold">{u.full_name}</td>
+                      <td className="py-3 pr-4 text-gray-600">{u.email}</td>
+                      <td className="py-3 pr-4 font-mono-num text-gray-700">{u.phone || '—'}</td>
+                      <td className="py-3 pr-4 text-gray-700">
+                        {u.blood_group || '—'}
+                        {typeof u.age === 'number' ? ` · ${u.age}y` : ''}
+                      </td>
+                      <td className="py-3 pr-4 font-mono-num text-gray-700">{u.nagrita_number || '—'}</td>
+                      <td className="py-3 pr-4">
+                        {isSuperAdmin ? (
+                          <SelectField
+                            className="h-8 text-xs w-40"
+                            value={u.role}
+                            onChange={async (e) => {
+                              try {
+                                await lbcApi.updateAdminUserRole(u.id, { role: e.target.value });
+                                toast.success('Role updated');
+                                load();
+                              } catch (err: any) {
+                                toast.error(err.message);
+                              }
+                            }}
+                          >
+                            <option value="registered_user">Registered User</option>
+                            <option value="admin">Admin</option>
+                            <option value="super_admin">Super Admin</option>
+                          </SelectField>
+                        ) : (
+                          <span className="capitalize">{u.role.replace('_', ' ')}</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span className={u.is_active ? 'text-emerald-700 font-semibold' : 'text-gray-500'}>
+                          {u.is_active ? 'Active' : 'Suspended'}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-4 font-mono-num text-gray-600">
+                        {u.created_at ? formatDate(u.created_at) : '—'}
+                      </td>
+                      <td className="py-3">
+                        {isSuperAdmin && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={async () => {
+                              try {
+                                await lbcApi.updateAdminUserRole(u.id, { is_active: !u.is_active });
+                                toast.success(u.is_active ? 'User deactivated' : 'User activated');
+                                load();
+                              } catch (err: any) {
+                                toast.error(err.message || 'Failed to update user status');
+                              }
+                            }}
+                          >
+                            {u.is_active ? 'Deactivate' : 'Activate'}
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           )}

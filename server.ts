@@ -65,6 +65,7 @@ interface StoredUser {
   phone?: string;
   avatar_url?: string;
   date_of_birth?: string;
+  age?: number | null;
   nagrita_number?: string;
   blood_group?: string;
   province_id?: string;
@@ -1035,6 +1036,7 @@ function publicUserShape(u: StoredUser) {
     phone: u.phone || '',
     avatar_url: u.avatar_url || '',
     date_of_birth: u.date_of_birth || '',
+    age: typeof u.age === 'number' ? u.age : undefined,
     nagrita_number: u.nagrita_number || '',
     blood_group: u.blood_group || '',
     province_id: u.province_id || u.permanent_province_id || '',
@@ -1621,6 +1623,17 @@ async function startServer() {
     const lastDonation = hasDonated ? String(body.last_donation_date || '').trim() : '';
     const eligibility = computeDonorEligibility(lastDonation, 'available');
 
+    const rawAge = body.age;
+    let parsedAge: number | null = null;
+    if (rawAge !== undefined && rawAge !== null && rawAge !== '') {
+      const n = Number(rawAge);
+      if (!Number.isInteger(n) || n < 1 || n > 120) {
+        res.status(400).json({ error: 'Age must be a whole number between 1 and 120.' });
+        return;
+      }
+      parsedAge = n;
+    }
+
     const ts = nowIso();
     const newUser: StoredUser = {
       id: uuid(),
@@ -1628,6 +1641,7 @@ async function startServer() {
       email: normalizedEmail,
       phone: phone ? String(phone).trim() : '',
       date_of_birth: body.date_of_birth ? String(body.date_of_birth).trim() : '',
+      age: parsedAge,
       nagrita_number: body.nagrita_number ? String(body.nagrita_number).trim() : '',
       blood_group: body.blood_group ? String(body.blood_group).trim() : '',
       permanent_province_id: permProv,

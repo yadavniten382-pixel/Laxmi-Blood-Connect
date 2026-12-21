@@ -14,6 +14,7 @@ export interface RegisterPayload {
   phone: string;
   password: string;
   date_of_birth?: string;
+  age?: number;
   nagrita_number?: string;
   blood_group?: Profile['blood_group'];
   permanent_province_id?: string;
@@ -95,27 +96,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? rawRole
         : 'registered_user';
 
+    const meta = sbUser.user_metadata || {};
     const email = sbUser.email || (profileRes.data as any)?.email || '';
     const fallbackName =
-      sbUser.user_metadata?.full_name ||
+      meta.full_name ||
       (email ? email.split('@')[0] : 'Member');
 
-    const profile: Profile = profileRes.data
-      ? {
-          ...(profileRes.data as any),
-          email: (profileRes.data as any).email || email,
-          role,
-        }
-      : {
-          id: sbUser.id,
-          full_name: String(fallbackName),
-          email,
-          phone: sbUser.user_metadata?.phone || '',
-          role,
-          is_active: true,
-          created_at: sbUser.created_at || new Date().toISOString(),
-          updated_at: sbUser.updated_at || new Date().toISOString(),
-        };
+    const rawRow = (profileRes.data || {}) as Record<string, any>;
+    const parsedMetaAge =
+      meta.age !== undefined && meta.age !== null && meta.age !== '' && Number.isFinite(Number(meta.age))
+        ? Number(meta.age)
+        : undefined;
+
+    const profile: Profile = {
+      ...rawRow,
+      id: rawRow.id || sbUser.id,
+      full_name: rawRow.full_name || String(fallbackName),
+      email: rawRow.email || email,
+      phone: rawRow.phone || meta.phone || '',
+      age: typeof rawRow.age === 'number' ? rawRow.age : parsedMetaAge,
+      nagrita_number: rawRow.nagrita_number || meta.nagrita_number || '',
+      blood_group: rawRow.blood_group || meta.blood_group || '',
+      address: rawRow.address || meta.address || meta.permanent_address || '',
+      permanent_address: rawRow.permanent_address || meta.permanent_address || rawRow.address || '',
+      temporary_same_as_permanent:
+        typeof rawRow.temporary_same_as_permanent === 'boolean'
+          ? rawRow.temporary_same_as_permanent
+          : typeof meta.temporary_same_as_permanent === 'boolean'
+            ? meta.temporary_same_as_permanent
+            : true,
+      temporary_address: rawRow.temporary_address || meta.temporary_address || '',
+      has_donated_before:
+        typeof rawRow.has_donated_before === 'boolean'
+          ? rawRow.has_donated_before
+          : Boolean(meta.has_donated_before),
+      last_donation_date: rawRow.last_donation_date || meta.last_donation_date || '',
+      role,
+      is_active: rawRow.is_active !== false,
+      created_at: rawRow.created_at || sbUser.created_at || new Date().toISOString(),
+      updated_at: rawRow.updated_at || sbUser.updated_at || new Date().toISOString(),
+    };
 
     return {
       profile,
@@ -189,7 +209,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (email: string, password: string) => {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (/email not confirmed/i.test(error.message)) {
+          throw new Error(
+            'Email confirmation is still enabled in Supabase. Run migration 017_auto_confirm_users_and_profiles.sql in Supabase SQL Editor (or turn off "Confirm email" in Supabase Authentication settings) to sign in immediately.'
+          );
+        }
+        throw new Error(error.message);
+      }
       setMemoryAuthToken(data.session?.access_token || null);
       if (data.user) {
         const { profile } = await loadSupabaseProfile(data.user);
@@ -262,26 +289,76 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(
     async (payload: RegisterPayload) => {
       if (isSupabaseConfigured && supabase) {
+        const userMeta = {
+          full_name: payload.full_name,
+          phone: payload.phone || '',
+          ...(typeof payload.age === 'number' ? { age: payload.age } : {}),
+          blood_group: payload.blood_group || '',
+          nagrita_number: payload.nagrita_number || '',
+          permanent_address: payload.permanent_address || '',
+          temporary_same_as_permanent: payload.temporary_same_as_permanent ?? true,
+          temporary_address: payload.temporary_address || '',
+          address: payload.address || payload.permanent_address || '',
+          has_donated_before: Boolean(payload.has_donated_before),
+          last_donation_date: payload.last_donation_date || '',
+        };
         const { data, error } = await supabase.auth.signUp({
           email: payload.email,
           password: payload.password,
-          options: { data: { full_name: payload.full_name, phone: payload.phone } },
+          options: { data: userMeta },
         });
         if (error) throw new Error(error.message);
-        setMemoryAuthToken(data.session?.access_token || null);
-        if (data.session?.user) {
-          // Persist additional profile fields safely (never send role).
-          const profileUpdate: Record<string, any> = {
+
+        let activeSession = data.session;
+        if (!activeSession) {
+          const signInRes = await supabase.auth.signInWithPassword({
+            email: payload.email,
+            password: payload.password,
+          });
+          if (signInRes.error) {
+            if (/email not confirmed/i.test(signInRes.error.message)) {
+              throw new Error(
+                'Account created, but Supabase blocked automatic sign-in because "Confirm email" is enabled. Run migration 017_auto_confirm_users_and_profiles.sql in Supabase SQL Editor (or disable "Confirm email" in Supabase Authentication settings), then sign in.'
+              );
+            }
+            throw new Error(signInRes.error.message);
+          }
+          activeSession = signInRes.data.session;
+        }
+
+        setMemoryAuthToken(activeSession?.access_token || null);
+        if (activeSession?.user) {
+          // Persist profile fields safely (never send role).
+          const extendedUpdate: Record<string, any> = {
             full_name: payload.full_name,
             phone: payload.phone || null,
             nagrita_number: payload.nagrita_number || null,
             blood_group: payload.blood_group || null,
             address: payload.address || payload.permanent_address || null,
+            age: typeof payload.age === 'number' ? payload.age : null,
+            permanent_address: payload.permanent_address || null,
+            temporary_same_as_permanent: payload.temporary_same_as_permanent ?? true,
+            temporary_address: payload.temporary_address || null,
+            has_donated_before: Boolean(payload.has_donated_before),
+            last_donation_date: payload.last_donation_date || null,
           };
-          await supabase
+          const { error: extErr } = await supabase
             .from('profiles')
-            .update(profileUpdate)
-            .eq('id', data.session.user.id);
+            .update(extendedUpdate)
+            .eq('id', activeSession.user.id);
+          if (extErr) {
+            // Fallback to base columns if migration 017 has not been applied yet.
+            await supabase
+              .from('profiles')
+              .update({
+                full_name: payload.full_name,
+                phone: payload.phone || null,
+                nagrita_number: payload.nagrita_number || null,
+                blood_group: payload.blood_group || null,
+                address: payload.address || payload.permanent_address || null,
+              })
+              .eq('id', activeSession.user.id);
+          }
         }
         await refreshUser();
         return;
