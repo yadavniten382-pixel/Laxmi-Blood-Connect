@@ -138,8 +138,8 @@ export function LbcChatbot() {
           role: 'assistant',
           content:
             lang === 'ne'
-              ? 'माफ गर्नुहोस्, अहिले उत्तर दिन सकिएन। कृपया तलको लिंकबाट सिधै पृष्ठ खोल्नुहोस् वा +977 970-9030500 मा सम्पर्क गर्नुहोस्।'
-              : 'Sorry, I could not respond right now. Please use a quick link below or call our desk at +977 970-9030500.',
+              ? 'माफ गर्नुहोस्, अहिले उत्तर दिन सकिएन। कृपया तलको लिंकबाट सिधै पृष्ठ खोल्नुहोस् वा +977 980-1676007 (वैकल्पिक: +977 970-9030500) मा सम्पर्क गर्नुहोस्।'
+              : 'Sorry, I could not respond right now. Please use a quick link below or call our primary desk at +977 980-1676007 (Secondary: +977 970-9030500).',
           actions: [
             { label: 'Find Donors', path: '/donors' },
             { label: 'Hospitals & Red Cross', path: '/hospitals' },

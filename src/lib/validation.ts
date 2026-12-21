@@ -140,6 +140,7 @@ export const donorRegistrationSchema = z
 export const bloodRequestSchema = z.object({
   patient_name: z.string().min(2, 'Patient name is required'),
   required_blood_group: bloodGroupEnum,
+  blood_component: z.string().max(120).optional().or(z.literal('')),
   hospital_name: z.string().min(2, 'Admitted hospital name is required'),
   department: z.string().max(100).optional().or(z.literal('')),
   bed_number: z.string().max(40).optional().or(z.literal('')),

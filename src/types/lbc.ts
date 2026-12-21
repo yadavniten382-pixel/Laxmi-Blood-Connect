@@ -148,6 +148,7 @@ export interface BloodRequest {
   patient_name: string;
   nagrita_number?: string;
   required_blood_group: BloodGroup;
+  blood_component?: string;
   hospital_name: string;
   department?: string;
   bed_number?: string;
@@ -434,6 +435,7 @@ export interface SiteSettings {
   contact: {
     email: string;
     phone: string;
+    secondary_phone?: string;
     emergency_hotline: string;
     address: string;
     hours: string;

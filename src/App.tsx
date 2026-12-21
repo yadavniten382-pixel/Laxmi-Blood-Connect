@@ -182,8 +182,8 @@ export default function App() {
                   <Route path="users" element={<AdminUsersPage />} />
                   <Route path="donors" element={<AdminDonorsPage />} />
                   <Route path="blood-requests" element={<AdminBloodRequestsPage />} />
-                  <Route path="hospitals" element={<AdminFacilitiesPage kind="hospital" />} />
-                  <Route path="blood-banks" element={<AdminFacilitiesPage kind="blood_bank" />} />
+                  <Route path="hospitals" element={<AdminFacilitiesPage />} />
+                  <Route path="blood-banks" element={<Navigate to="/lbc/developer/hospitals" replace />} />
                   <Route path="ambulances" element={<AdminAmbulancesPage />} />
                   <Route path="campaigns" element={<AdminCampaignsPage />} />
                   <Route path="blogs" element={<AdminBlogsPage />} />

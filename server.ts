@@ -622,8 +622,9 @@ function createInitialDb(): LbcDatabase {
       },
       contact: {
         email: 'contact@laxmibloodconnect.org',
-        phone: '+977 970-9030500',
-        emergency_hotline: '+977 970-9030500',
+        phone: '+977 980-1676007',
+        secondary_phone: '+977 970-9030500',
+        emergency_hotline: '+977 980-1676007',
         address: 'Malangwa, Sarlahi, Nepal, 45800',
         hours: '24/7 Emergency Coordination Desk',
       },
@@ -706,12 +707,17 @@ function loadDb(): LbcDatabase {
       c.address = 'Malangwa, Sarlahi, Nepal, 45800';
       changed = true;
     }
-    if (c.phone === '+977-01-4428910') {
-      c.phone = '+977 970-9030500';
+    if (c.phone === '+977-01-4428910' || c.phone === '+977 970-9030500') {
+      c.phone = '+977 980-1676007';
+      c.secondary_phone = '+977 970-9030500';
       changed = true;
     }
-    if (!c.emergency_hotline || String(c.emergency_hotline).includes('102')) {
-      c.emergency_hotline = c.phone || '+977 970-9030500';
+    if (!c.secondary_phone) {
+      c.secondary_phone = '+977 970-9030500';
+      changed = true;
+    }
+    if (!c.emergency_hotline || String(c.emergency_hotline).includes('102') || c.emergency_hotline === '+977 970-9030500') {
+      c.emergency_hotline = '+977 980-1676007';
       changed = true;
     }
   }
@@ -1273,7 +1279,7 @@ async function dispatchEmailNotification(opts: {
     ...opts.lines,
     '',
     'This is an automated alert from Laxmi Blood Connects.',
-    `Contact: ${db.site_settings?.contact?.phone || '+977 970-9030500'}`,
+    `Contact: ${db.site_settings?.contact?.phone || '+977 980-1676007'} (Secondary: ${db.site_settings?.contact?.secondary_phone || '+977 970-9030500'})`,
   ].join('\n');
 
   const htmlBody = `
@@ -1284,7 +1290,7 @@ async function dispatchEmailNotification(opts: {
         ${opts.lines.map((line) => `<p style="margin:4px 0;">${escapeHtml(line)}</p>`).join('')}
       </div>
       <p style="font-size:12px;color:#6b7280;margin-top:16px;">
-        Contact: ${escapeHtml(db.site_settings?.contact?.phone || '+977 970-9030500')} · ${escapeHtml(db.site_settings?.contact?.address || 'Malangwa, Sarlahi, Nepal, 45800')}
+        Contact: ${escapeHtml(db.site_settings?.contact?.phone || '+977 980-1676007')} (Secondary: ${escapeHtml(db.site_settings?.contact?.secondary_phone || '+977 970-9030500')}) · ${escapeHtml(db.site_settings?.contact?.address || 'Malangwa, Sarlahi, Nepal, 45800')}
       </p>
     </div>
   `;
@@ -2180,6 +2186,7 @@ async function startServer() {
       patient_name: String(body.patient_name).trim(),
       nagrita_number: body.nagrita_number ? String(body.nagrita_number).trim().slice(0, 40) : '',
       required_blood_group: body.required_blood_group,
+      blood_component: body.blood_component ? String(body.blood_component).trim().slice(0, 120) : '',
       hospital_name: String(body.hospital_name).trim(),
       department: body.department ? String(body.department).trim().slice(0, 100) : '',
       bed_number: body.bed_number ? String(body.bed_number).trim().slice(0, 40) : '',
@@ -2206,6 +2213,7 @@ async function startServer() {
       lines: [
         `Patient Name: ${record.patient_name}`,
         `Blood Group Needed: ${record.required_blood_group} (${record.units_needed} unit${record.units_needed > 1 ? 's' : ''})`,
+        record.blood_component ? `Component: ${record.blood_component}` : 'Component: Not specified',
         `Hospital: ${record.hospital_name}`,
         record.department ? `Department: ${record.department}` : 'Department: Not specified',
         record.bed_number ? `Bed Number: ${record.bed_number}` : 'Bed Number: Not specified',
@@ -2720,6 +2728,18 @@ async function startServer() {
     logAdminAction(req.currentUser!, `Set donor application ${status}`, 'donor_application', appItem.id);
     saveDb();
     res.json({ application: appItem });
+  });
+
+  app.delete('/api/admin/donor-applications/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const exists = db.donor_applications.some((a) => a.id === req.params.id);
+    if (!exists) {
+      res.status(404).json({ error: 'Donor application not found' });
+      return;
+    }
+    db.donor_applications = db.donor_applications.filter((a) => a.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted donor application', 'donor_application', req.params.id);
+    saveDb();
+    res.json({ ok: true });
   });
 
   app.patch('/api/admin/donors/:id', requireAdmin, (req: AuthedRequest, res) => {
@@ -3590,8 +3610,8 @@ async function startServer() {
     if (!groqApiKey) {
       const guideReply =
         lang === 'ne'
-          ? `लक्ष्मी ब्लड कनेक्ट (LBC) नेपालभरका ७७ वटै जिल्लामा स्वैच्छिक रक्तदाता, १७० प्रमाणित अस्पताल/ब्लड बैंक/रेडक्रस केन्द्र, र आपतकालीन एम्बुलेन्स सम्पर्क जोड्ने पोर्टल हो। आपतकालीन रगत माग गर्न खाता अनिवार्य छैन। सिधै तलको बटन थिचेर पृष्ठ खोल्नुहोस्।\n\nसम्पर्क: +977 970-9030500 | laxmibloodconnects@gmail.com (मलंगवा, सर्लाही)।\n(नोट: पूर्ण AI उत्तरको लागि सर्भरमा GROQ_API_KEY सेट गर्नुपर्छ।)`
-          : `Laxmi Blood Connect (LBC) connects voluntary blood donors, 170 verified hospitals, blood banks & Nepal Red Cross centers across all 77 districts of Nepal, and emergency ambulances. Emergency blood requests do NOT require an account. Use the buttons below to jump straight to any page.\n\nContact Desk: +977 970-9030500 | laxmibloodconnects@gmail.com (Malangwa, Sarlahi, Nepal).\n(Note: Live Groq AI replies activate once GROQ_API_KEY is configured on the server.)`;
+          ? `लक्ष्मी ब्लड कनेक्ट (LBC) नेपालभरका ७७ वटै जिल्लामा स्वैच्छिक रक्तदाता, १७० प्रमाणित अस्पताल/ब्लड बैंक/रेडक्रस केन्द्र, र आपतकालीन एम्बुलेन्स सम्पर्क जोड्ने पोर्टल हो। आपतकालीन रगत माग गर्न खाता अनिवार्य छैन। सिधै तलको बटन थिचेर पृष्ठ खोल्नुहोस्।\n\nसम्पर्क: +977 980-1676007 (वैकल्पिक: +977 970-9030500) | laxmibloodconnects@gmail.com (मलंगवा, सर्लाही)।\n(नोट: पूर्ण AI उत्तरको लागि सर्भरमा GROQ_API_KEY सेट गर्नुपर्छ।)`
+          : `Laxmi Blood Connect (LBC) connects voluntary blood donors, 170 verified hospitals, blood banks & Nepal Red Cross centers across all 77 districts of Nepal, and emergency ambulances. Emergency blood requests do NOT require an account. Use the buttons below to jump straight to any page.\n\nContact Desk: +977 980-1676007 (Secondary: +977 970-9030500) | laxmibloodconnects@gmail.com (Malangwa, Sarlahi, Nepal).\n(Note: Live Groq AI replies activate once GROQ_API_KEY is configured on the server.)`;
 
       res.json({
         reply: guideReply,
@@ -3617,7 +3637,7 @@ async function startServer() {
       '- Terms & Regulations (/terms) — official rules & downloadable policy PDF (linked in footer).',
       '- Feedback (/feedback) — send suggestions/feedback (linked in footer).',
       '- Language switcher — EN / NE toggle in the top header (translates the whole portal automatically).',
-      '- Contact Desk — Phone/WhatsApp: +977 970-9030500, Email: laxmibloodconnects@gmail.com, Address: Malangwa, Sarlahi, Nepal, 45800.',
+      '- Contact Desk — Primary Phone/WhatsApp: +977 980-1676007, Secondary Phone: +977 970-9030500, Email: laxmibloodconnects@gmail.com, Address: Malangwa, Sarlahi, Nepal, 45800.',
       '- Developer — Developed by Niten Yadav, Web Developer (+977-9801972382, nitenydv382@gmail.com).',
       'Rules: Keep answers short (2-5 sentences), warm, clear, plain text ONLY (do NOT use markdown bold **asterisks** or headings), and strictly accurate to LBC. Never invent phone numbers, fake donor names, or medical diagnoses. Reply in Nepali if lang is "ne" or if the user writes in Nepali; otherwise reply in English.',
     ].join('\n');

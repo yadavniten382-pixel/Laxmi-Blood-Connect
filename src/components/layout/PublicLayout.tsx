@@ -13,7 +13,6 @@ import {
   MessageCircle,
   MessageSquareHeart,
   Phone,
-  Twitter,
   X,
   Youtube,
 } from 'lucide-react';
@@ -22,7 +21,7 @@ import { useAuth } from '@/src/context/AuthContext';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { LbcChatbot } from '@/src/components/common/LbcChatbot';
 import { lbcApi } from '@/src/services/api';
-import { getTelHref, getWhatsAppUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
+import { getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type { SiteSettings } from '@/src/types/lbc';
 
 let visitTrackedThisLoad = false;
@@ -84,7 +83,8 @@ export function PublicLayout() {
 
   const contact = siteSettings?.contact;
   const displayAddress = contact?.address || 'Malangwa, Sarlahi, Nepal, 45800';
-  const displayPhone = sanitizeDisplayPhone(contact?.phone, '+977 970-9030500');
+  const primaryPhone = PRIMARY_PHONE;
+  const secondaryPhone = SECONDARY_PHONE;
   const displayEmail = contact?.email || 'laxmibloodconnects@gmail.com';
 
   const primaryNav = [
@@ -123,14 +123,19 @@ export function PublicLayout() {
               </span>
 
               <a
-                href={`tel:${displayPhone.replace(/[^\d+]/g, '')}`}
+                href={getTelHref(primaryPhone)}
                 className="inline-flex items-center gap-1.5 hover:text-red-100 transition-colors"
               >
                 <Phone className="h-3.5 w-3.5 shrink-0" />
                 <span>
-                  <strong className="font-semibold">{t('common.callUs')}</strong> {displayPhone}
+                  <strong className="font-semibold">{t('common.callUs')}</strong> {primaryPhone}
                 </span>
               </a>
+
+              <span className="hidden md:inline-flex items-center gap-1 text-red-100/90">
+                <span className="text-white/40">|</span>
+                <span className="font-medium">Secondary:</span> {secondaryPhone}
+              </span>
 
               <span
                 className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-xs font-medium"
@@ -160,10 +165,17 @@ export function PublicLayout() {
                 </a>
                 <Link
                   to="/#contact"
-                  aria-label="Laxmi Blood Connects Twitter updates"
+                  aria-label="Laxmi Blood Connects on X"
                   className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
                 >
-                  <Twitter className="h-3.5 w-3.5" />
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-3.5 w-3.5"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                  </svg>
                 </Link>
                 <a
                   href="mailto:laxmibloodconnects@gmail.com"
@@ -439,25 +451,30 @@ export function PublicLayout() {
               <li><Link to="/gallery" className="hover:text-white">{t('footer.gallery')}</Link></li>
               <li><Link to="/campaigns" className="hover:text-white">{t('footer.campaigns')}</Link></li>
               <li><Link to="/blogs" className="hover:text-white">{t('footer.blogs')}</Link></li>
-              <li><Link to="/fundraising" className="hover:text-white">{t('footer.donateLbc')}</Link></li>
-              <li><Link to="/fundraising#beneficiary" className="hover:text-white">{t('footer.applyAssistance')}</Link></li>
+              <li><Link to="/fundraising?tab=donate" className="hover:text-white">{t('footer.donateLbc')}</Link></li>
+              <li><Link to="/fundraising?tab=apply#beneficiary" className="hover:text-white">{t('footer.applyAssistance')}</Link></li>
             </ul>
           </div>
 
           <div className="space-y-3 text-sm text-red-100">
             <h4 className="text-base font-bold text-white mb-3.5">{t('footer.contactDesk')}</h4>
             <p>{displayAddress}</p>
-            <p className="font-mono-num text-base font-bold text-white">{displayPhone}</p>
+            <div>
+              <p className="font-mono-num text-base font-bold text-white">{primaryPhone}</p>
+              <p className="font-mono-num text-xs text-red-100/90 mt-0.5">
+                Secondary: {secondaryPhone}
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2 pt-1">
               <a
-                href={getTelHref(displayPhone)}
+                href={getTelHref(primaryPhone)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-[#A4161A] hover:bg-red-50 transition-colors"
               >
                 <Phone className="h-3.5 w-3.5" />
                 {t('common.call')}
               </a>
               <a
-                href={getWhatsAppUrl(displayPhone, 'Hello Laxmi Blood Connects, I need assistance.')}
+                href={getWhatsAppUrl(primaryPhone, 'Hello Laxmi Blood Connects, I need assistance.')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition-colors"

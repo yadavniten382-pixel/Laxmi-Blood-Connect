@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CheckCircle2, QrCode, ShieldAlert, Upload } from 'lucide-react';
+import { CheckCircle2, MessageCircle, PhoneCall, QrCode, ShieldAlert, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -11,13 +11,23 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
-import { formatDate } from '@/src/lib/utils';
+import { formatDate, getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import { beneficiaryApplicationSchema, donationFormSchema } from '@/src/lib/validation';
 import type { BeneficiaryApplication, OrganizationPaymentSettings } from '@/src/types/lbc';
 
 export function FundraisingPage() {
-  const [searchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<'donate' | 'beneficiaries' | 'apply'>('donate');
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resolveTabFromUrl = (hash: string, params: URLSearchParams): 'donate' | 'beneficiaries' | 'apply' => {
+    const tabParam = (params.get('tab') || '').toLowerCase();
+    const h = (hash || '').toLowerCase();
+    if (tabParam === 'apply' || h === '#beneficiary' || h === '#apply') return 'apply';
+    if (tabParam === 'beneficiaries' || tabParam === 'cases' || h === '#cases' || params.get('support')) return 'beneficiaries';
+    return 'donate';
+  };
+  const [activeTab, setActiveTab] = useState<'donate' | 'beneficiaries' | 'apply'>(() =>
+    resolveTabFromUrl(location.hash, searchParams)
+  );
   const [paymentSettings, setPaymentSettings] = useState<OrganizationPaymentSettings | null>(null);
   const [beneficiaries, setBeneficiaries] = useState<BeneficiaryApplication[]>([]);
   const [recentDonations, setRecentDonations] = useState<Array<{ id: string; donor_name: string; amount: number; payment_date: string; message?: string }>>([]);
@@ -54,6 +64,21 @@ export function FundraisingPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const nextTab = resolveTabFromUrl(location.hash, searchParams);
+    setActiveTab(nextTab);
+    if (nextTab === 'apply') {
+      const timer = window.setTimeout(() => {
+        const el = document.getElementById('beneficiary');
+        if (el) {
+          const top = el.getBoundingClientRect().top + window.scrollY - 120;
+          window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        }
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }
+  }, [location.hash, searchParams]);
 
   // Module 1: Org Donation Form
   const orgForm = useForm({
@@ -197,7 +222,11 @@ export function FundraisingPage() {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => {
+                const id = tab.id as 'donate' | 'beneficiaries' | 'apply';
+                setActiveTab(id);
+                setSearchParams({ tab: id }, { replace: true });
+              }}
               className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === tab.id ? 'bg-white text-[#252525] shadow-sm' : 'text-gray-600 hover:text-[#252525]'
               }`}
@@ -208,7 +237,7 @@ export function FundraisingPage() {
         </div>
       </div>
 
-      {loading ? (
+      {loading && activeTab !== 'apply' ? (
         <div className="h-80 rounded-xl bg-gray-200 animate-pulse" />
       ) : (
         <>
@@ -256,6 +285,38 @@ export function FundraisingPage() {
                       <span>
                         Manual Verification Policy: Transfers are never marked verified automatically. An LBC finance administrator verifies every uploaded receipt.
                       </span>
+                    </div>
+
+                    <div className="rounded-lg border border-gray-200 bg-white p-3.5 space-y-2.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Donation Support Desk
+                      </p>
+                      <div>
+                        <p className="font-mono-num text-sm font-bold text-[#252525]">
+                          Primary: {PRIMARY_PHONE}
+                        </p>
+                        <p className="font-mono-num text-xs text-gray-600">
+                          Secondary: {SECONDARY_PHONE}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={getTelHref(PRIMARY_PHONE)}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#D62828] px-3 py-2 text-xs font-bold text-white hover:bg-[#A4161A] transition-colors"
+                        >
+                          <PhoneCall className="h-3.5 w-3.5" />
+                          Call Now
+                        </a>
+                        <a
+                          href={getWhatsAppUrl(PRIMARY_PHONE, 'Hello Laxmi Blood Connects, I need assistance with a donation.')}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition-colors"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          WhatsApp
+                        </a>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>

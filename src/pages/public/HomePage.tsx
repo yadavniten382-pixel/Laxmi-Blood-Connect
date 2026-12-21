@@ -11,6 +11,7 @@ import {
   Droplet,
   HandHeart,
   Images,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
@@ -20,12 +21,13 @@ import {
 import { Button } from '@/src/components/ui/button';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { getCachedHomepageSnapshot, lbcApi } from '@/src/services/api';
-import { getTelHref, getWhatsAppUrl, isSafeHttpUrl, isSafeImageUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
+import { getTelHref, getWhatsAppUrl, isSafeHttpUrl, isSafeImageUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type {
   BloodRequestSummary,
   HeroSlide,
   PartnerOrganization,
   SiteSettings,
+  TeamMember,
 } from '@/src/types/lbc';
 
 interface HomepagePayload {
@@ -38,6 +40,7 @@ interface HomepagePayload {
     blood_requests_total: number;
   };
   partners: PartnerOrganization[];
+  team_members?: TeamMember[];
   hero_slides?: HeroSlide[];
 }
 
@@ -69,6 +72,8 @@ export function HomePage() {
   const [data, setData] = useState<HomepagePayload | null>(() => getCachedHomepageSnapshot());
   const [loading, setLoading] = useState(() => !getCachedHomepageSnapshot());
   const [slideIndex, setSlideIndex] = useState(0);
+  const [teamSlideIndex, setTeamSlideIndex] = useState(0);
+  const [teamPaused, setTeamPaused] = useState(false);
   const [preloadAllSlides, setPreloadAllSlides] = useState(false);
 
   const activeSlides = (() => {
@@ -111,6 +116,47 @@ export function HomePage() {
   const partners = data?.partners || [];
   const basePartners = partners.length > 0 && partners.length < 6 ? [...partners, ...partners, ...partners] : partners;
   const marqueePartners = [...basePartners, ...basePartners];
+
+  const teamMembers = (data?.team_members || []).filter((m) => m.is_active !== false);
+
+  useEffect(() => {
+    if (teamSlideIndex >= teamMembers.length) setTeamSlideIndex(0);
+  }, [teamMembers.length, teamSlideIndex]);
+
+  useEffect(() => {
+    if (teamPaused || teamMembers.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setTeamSlideIndex((prev) => (prev + 1) % teamMembers.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [teamPaused, teamMembers.length]);
+
+  const visibleTeamCount = Math.min(teamMembers.length, 3);
+  const visibleTeamMembers = Array.from({ length: visibleTeamCount }, (_, offset) => {
+    return teamMembers[(teamSlideIndex + offset) % teamMembers.length];
+  });
+
+  const getInitials = (name: string) =>
+    String(name || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0])
+      .join('')
+      .toUpperCase();
+
+  const teamCategoryLabel = (category?: string) => {
+    switch (category) {
+      case 'core':
+        return t('team.category.core');
+      case 'executive':
+        return t('team.category.executive');
+      case 'volunteer':
+        return t('team.category.volunteer');
+      default:
+        return t('team.category.general');
+    }
+  };
 
   const customPortalImages = data?.site_settings?.portal_card_images || {};
   const resolvePortalImage = (route: string, fallback: string) => {
@@ -461,8 +507,122 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 5. Supporting Partners Marquee & Direct Contact Desk */}
+      {/* 5. Team Members Slideshow, Supporting Organizations RTL Circular Slideshow & Direct Contact Desk */}
       <section id="partners" className="scroll-mt-28 py-16 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl space-y-16">
+        {teamMembers.length > 0 && (
+          <div
+            id="team"
+            className="scroll-mt-28"
+            onMouseEnter={() => setTeamPaused(true)}
+            onMouseLeave={() => setTeamPaused(false)}
+          >
+            <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-2">
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F242D]">
+                  {t('team.title')}
+                </h2>
+                <p className="text-base text-gray-600">{t('team.subtitle')}</p>
+              </div>
+              {teamMembers.length > 1 && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    aria-label="Previous team member"
+                    onClick={() =>
+                      setTeamSlideIndex((prev) => (prev - 1 + teamMembers.length) % teamMembers.length)
+                    }
+                    className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] hover:border-[#D62828] hover:text-[#D62828] transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next team member"
+                    onClick={() => setTeamSlideIndex((prev) => (prev + 1) % teamMembers.length)}
+                    className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] hover:border-[#D62828] hover:text-[#D62828] transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div
+              className={`grid gap-6 ${
+                visibleTeamMembers.length === 1
+                  ? 'grid-cols-1 max-w-md mx-auto'
+                  : visibleTeamMembers.length === 2
+                    ? 'grid-cols-1 sm:grid-cols-2 max-w-3xl mx-auto'
+                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+              }`}
+            >
+              {visibleTeamMembers.map((member, slotIdx) => (
+                <article
+                  key={`${member.id}-${slotIdx}`}
+                  className="rounded-2xl border border-gray-200 bg-white p-7 text-center shadow-xs hover:shadow-md transition-all duration-300 flex flex-col items-center"
+                >
+                  <div className="h-28 w-28 rounded-full border-4 border-[#D62828]/15 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shadow-xs mb-5 shrink-0">
+                    {member.profile_image && isSafeImageUrl(member.profile_image) ? (
+                      <img
+                        src={member.profile_image}
+                        alt={member.full_name}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full rounded-full object-cover object-top"
+                      />
+                    ) : (
+                      <span className="font-display text-2xl font-extrabold text-[#A4161A]">
+                        {getInitials(member.full_name)}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#A4161A] mb-1">
+                    {teamCategoryLabel(member.team_category)}
+                  </p>
+                  <h3 className="font-display text-xl font-bold text-[#1F242D]">
+                    {member.full_name}
+                  </h3>
+                  <p className="text-sm font-semibold text-[#D62828] mt-1">
+                    {member.designation}
+                  </p>
+                  {member.description && (
+                    <p className="text-sm text-gray-600 leading-relaxed mt-3 line-clamp-3">
+                      {member.description}
+                    </p>
+                  )}
+                  {member.social_links?.email && (
+                    <a
+                      href={`mailto:${member.social_links.email}`}
+                      className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-[#D62828] transition-colors"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      <span className="break-all">{member.social_links.email}</span>
+                    </a>
+                  )}
+                </article>
+              ))}
+            </div>
+
+            {teamMembers.length > 1 && (
+              <div className="mt-6 flex items-center justify-center gap-2">
+                {teamMembers.map((member, idx) => (
+                  <button
+                    key={member.id}
+                    type="button"
+                    aria-label={`Show team member ${idx + 1}: ${member.full_name}`}
+                    onClick={() => setTeamSlideIndex(idx)}
+                    className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                      idx === teamSlideIndex ? 'w-7 bg-[#D62828]' : 'w-2.5 bg-gray-300 hover:bg-gray-400'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {marqueePartners.length > 0 && (
           <div>
             <div className="mb-8 space-y-2">
@@ -473,7 +633,7 @@ export function HomePage() {
             </div>
 
             <div className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white py-10">
-              <div className="animate-lbc-marquee-ltr flex items-center gap-12 px-6">
+              <div className="animate-lbc-marquee-rtl flex items-center gap-12 px-6">
                 {marqueePartners.map((partner, idx) => {
                   const cardInner = (
                     <div className="flex flex-col items-center text-center w-48 shrink-0 group">
@@ -539,12 +699,15 @@ export function HomePage() {
               <div>
                 <p className="text-sm font-semibold text-gray-500">{t('contact.emergencySupport')}</p>
                 <p className="font-mono-num text-xl font-bold text-[#1F242D] mt-0.5">
-                  {sanitizeDisplayPhone(contact?.phone, '+977 970-9030500')}
+                  {PRIMARY_PHONE}
+                </p>
+                <p className="font-mono-num text-xs text-gray-600 mt-0.5">
+                  Secondary: {SECONDARY_PHONE}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <a
-                  href={getTelHref(sanitizeDisplayPhone(contact?.phone, '+977 970-9030500'))}
+                  href={getTelHref(PRIMARY_PHONE)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#D62828] px-4 py-2 text-sm font-bold text-white hover:bg-[#A4161A] transition-colors"
                 >
                   <Phone className="h-4 w-4" />
@@ -552,7 +715,7 @@ export function HomePage() {
                 </a>
                 <a
                   href={getWhatsAppUrl(
-                    sanitizeDisplayPhone(contact?.phone, '+977 970-9030500'),
+                    PRIMARY_PHONE,
                     'Hello Laxmi Blood Connects, I need assistance.'
                   )}
                   target="_blank"

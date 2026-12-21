@@ -12,7 +12,7 @@ import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
-import { BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, HOSPITAL_DEPARTMENTS, MEDICAL_ELIGIBILITY_NOTE, sanitizeDisplayPhone } from '@/src/lib/utils';
+import { BLOOD_COMPONENTS, BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, HOSPITAL_DEPARTMENTS, MEDICAL_ELIGIBILITY_NOTE, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import { bloodRequestSchema } from '@/src/lib/validation';
 import type { BloodRequestSummary, Donor } from '@/src/types/lbc';
 
@@ -35,10 +35,10 @@ export function DonorDirectoryPage() {
   const [slipFileName, setSlipFileName] = useState('');
   const [uploadingSlip, setUploadingSlip] = useState(false);
   const [departmentOpen, setDepartmentOpen] = useState(false);
-  const [orgPhone, setOrgPhone] = useState('+977 970-9030500');
   const [submittedConfirmation, setSubmittedConfirmation] = useState<{
     patientName: string;
     bloodGroup: string;
+    bloodComponent?: string;
     hospitalName: string;
   } | null>(null);
 
@@ -80,15 +80,6 @@ export function DonorDirectoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters.blood_group, filters.province_id, filters.district_id, filters.municipality_id, filters.availability]);
 
-  useEffect(() => {
-    lbcApi
-      .getHomepageData()
-      .then((res) => {
-        setOrgPhone(sanitizeDisplayPhone(res.site_settings?.contact?.phone, '+977 970-9030500'));
-      })
-      .catch(() => {});
-  }, []);
-
   const {
     register,
     handleSubmit,
@@ -101,6 +92,7 @@ export function DonorDirectoryPage() {
     defaultValues: {
       patient_name: '',
       required_blood_group: 'O+' as const,
+      blood_component: '',
       hospital_name: '',
       department: '',
       bed_number: '',
@@ -154,6 +146,7 @@ export function DonorDirectoryPage() {
     try {
       await lbcApi.submitBloodRequest({
         ...values,
+        blood_component: values.blood_component || undefined,
         department: values.department || undefined,
         bed_number: values.bed_number || undefined,
         requisition_photo_url: slipPhotoUrl || undefined,
@@ -163,6 +156,7 @@ export function DonorDirectoryPage() {
       setSubmittedConfirmation({
         patientName: values.patient_name || 'Patient',
         bloodGroup: values.required_blood_group || '',
+        bloodComponent: values.blood_component || undefined,
         hospitalName: values.hospital_name || '',
       });
       setDepartmentOpen(false);
@@ -500,7 +494,8 @@ export function DonorDirectoryPage() {
                 <DialogDescription className="text-sm text-gray-600 leading-relaxed max-w-md mx-auto">
                   Thank you. Your blood request for{' '}
                   <strong className="text-[#252525]">
-                    {submittedConfirmation.patientName} ({submittedConfirmation.bloodGroup})
+                    {submittedConfirmation.patientName} ({submittedConfirmation.bloodGroup}
+                    {submittedConfirmation.bloodComponent ? ` · ${submittedConfirmation.bloodComponent}` : ''})
                   </strong>{' '}
                   has been sent privately to our coordination team.{' '}
                   <strong className="text-[#252525]">Our assistant will contact you within 30 minutes.</strong>
@@ -511,12 +506,17 @@ export function DonorDirectoryPage() {
                 <p className="text-sm font-semibold text-[#A4161A]">
                   If this is urgent, please call us directly right now:
                 </p>
-                <p className="font-mono-num text-lg font-extrabold text-[#252525]">
-                  {orgPhone}
-                </p>
+                <div>
+                  <p className="font-mono-num text-lg font-extrabold text-[#252525]">
+                    {PRIMARY_PHONE}
+                  </p>
+                  <p className="font-mono-num text-xs text-gray-600 mt-0.5">
+                    Secondary: {SECONDARY_PHONE}
+                  </p>
+                </div>
                 <div className="flex flex-wrap items-center justify-center gap-3">
                   <Button asChild size="lg" className="gap-2">
-                    <a href={getTelHref(orgPhone)}>
+                    <a href={getTelHref(PRIMARY_PHONE)}>
                       <PhoneCall className="h-4 w-4" />
                       Call Now
                     </a>
@@ -524,8 +524,8 @@ export function DonorDirectoryPage() {
                   <Button asChild variant="outline" size="lg" className="gap-2 border-emerald-600 text-emerald-700 hover:bg-emerald-50">
                     <a
                       href={getWhatsAppUrl(
-                        orgPhone,
-                        `Urgent Blood Request: Need ${submittedConfirmation.bloodGroup} blood for ${submittedConfirmation.patientName}${submittedConfirmation.hospitalName ? ` at ${submittedConfirmation.hospitalName}` : ''}. Please help urgently.`
+                        PRIMARY_PHONE,
+                        `Urgent Blood Request: Need ${submittedConfirmation.bloodGroup}${submittedConfirmation.bloodComponent ? ` (${submittedConfirmation.bloodComponent})` : ''} blood for ${submittedConfirmation.patientName}${submittedConfirmation.hospitalName ? ` at ${submittedConfirmation.hospitalName}` : ''}. Please help urgently.`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -576,6 +576,20 @@ export function DonorDirectoryPage() {
                   ))}
                 </SelectField>
               </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-700">
+                Components <span className="text-gray-400 font-normal">(Optional)</span>
+              </label>
+              <SelectField {...register('blood_component')}>
+                <option value="">Select blood component (optional)</option>
+                {BLOOD_COMPONENTS.map((comp) => (
+                  <option key={comp} value={comp}>
+                    {comp}
+                  </option>
+                ))}
+              </SelectField>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -723,7 +737,7 @@ export function DonorDirectoryPage() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-700">Additional Notes (Optional)</label>
-              <Textarea placeholder="Component type (whole blood / platelets / plasma), cross-match details, or extra instructions..." {...register('additional_info')} />
+              <Textarea placeholder="Cross-match details, doctor notes, or extra instructions..." {...register('additional_info')} />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

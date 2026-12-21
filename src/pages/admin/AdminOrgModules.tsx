@@ -25,6 +25,8 @@ import type {
 // ============================================================================
 export function AdminPartnersPage() {
   const [partners, setPartners] = useState<PartnerOrganization[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     name: '',
     partnership_category: 'Medical & Diagnostic',
@@ -35,35 +37,100 @@ export function AdminPartnersPage() {
   const [uploadingLogo, setUploadingLogo] = useState(false);
 
   const load = async () => {
-    const res = await lbcApi.getAdminPartners();
-    setPartners(res.partners);
+    setLoading(true);
+    try {
+      const res = await lbcApi.getAdminPartners();
+      setPartners(res.partners);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load supporting organizations');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     load();
   }, []);
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim()) {
+      toast.error('Please enter the organization name');
+      return;
+    }
+    if (!form.description.trim()) {
+      toast.error('Please enter a short description');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await lbcApi.createAdminPartner({
+        name: form.name.trim(),
+        partnership_category: form.partnership_category.trim() || 'Partner Organization',
+        description: form.description.trim(),
+        website: form.website.trim() || undefined,
+        logo_url: form.logo_url.trim() || undefined,
+        display_order: partners.length + 1,
+        is_published: true,
+      });
+      toast.success('Supporting organization added');
+      setForm({
+        name: '',
+        partnership_category: 'Medical & Diagnostic',
+        description: '',
+        website: '',
+        logo_url: '',
+      });
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to add supporting organization');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-2xl font-bold text-[#252525]">Supporting Organizations & Partners</h1>
+      <div>
+        <h1 className="font-display text-2xl font-bold text-[#252525]">Supporting Organizations & Partners</h1>
+        <p className="text-sm text-gray-600 mt-1">
+          Published organizations appear in the circular right-to-left slideshow on the public homepage.
+        </p>
+      </div>
 
       <Card>
         <CardHeader><CardTitle className="text-base">Add Supporting Organization</CardTitle></CardHeader>
         <CardContent>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await lbcApi.createAdminPartner({ ...form, display_order: partners.length + 1, is_published: true });
-              toast.success('Supporting organization added');
-              setForm({ name: '', partnership_category: 'Medical & Diagnostic', description: '', website: '', logo_url: '' });
-              load();
-            }}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-          >
-            <Input required placeholder="Organization Name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-            <Input required placeholder="Category" value={form.partnership_category} onChange={(e) => setForm((f) => ({ ...f, partnership_category: e.target.value }))} />
-            <Input placeholder="Website URL (optional)" value={form.website} onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))} />
-            <Input required placeholder="Short Description" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              required
+              placeholder="Organization Name"
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+            />
+            <Input
+              required
+              placeholder="Category"
+              value={form.partnership_category}
+              onChange={(e) => setForm((f) => ({ ...f, partnership_category: e.target.value }))}
+            />
+            <Input
+              placeholder="Website URL (optional)"
+              value={form.website}
+              onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))}
+            />
+            <Input
+              required
+              placeholder="Short Description"
+              value={form.description}
+              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+            />
+            <Input
+              className="sm:col-span-2"
+              placeholder="Logo Image URL (optional — or upload a file below)"
+              value={form.logo_url}
+              onChange={(e) => setForm((f) => ({ ...f, logo_url: e.target.value }))}
+            />
 
             <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
               <div className="h-14 w-14 rounded-full border border-gray-200 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shrink-0">
@@ -75,19 +142,26 @@ export function AdminPartnersPage() {
                     className="h-full w-full rounded-full object-cover"
                   />
                 ) : (
-                  <span className="text-[10px] font-semibold text-gray-400">CIRCLE LOGO</span>
+                  <span className="text-[10px] font-semibold text-gray-400">LOGO</span>
                 )}
               </div>
 
               <label className="flex h-10 flex-1 min-w-[200px] cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
                 <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
-                <span>{uploadingLogo ? 'Uploading Logo...' : form.logo_url ? 'Change Partner Circle Logo' : 'Upload Partner Company Logo (JPG/PNG/WebP)'}</span>
+                <span>
+                  {uploadingLogo
+                    ? 'Uploading Logo...'
+                    : form.logo_url
+                      ? 'Change Partner Circle Logo'
+                      : 'Upload Partner Company Logo (JPG/PNG/WebP)'}
+                </span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/jpeg,image/png,image/webp,image/svg+xml"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
+                    e.target.value = '';
                     if (!file) return;
                     setUploadingLogo(true);
                     try {
@@ -95,7 +169,7 @@ export function AdminPartnersPage() {
                       setForm((f) => ({ ...f, logo_url: url }));
                       toast.success('Partner logo uploaded');
                     } catch (err: any) {
-                      toast.error(err.message || 'Logo upload failed');
+                      toast.error(err?.message || 'Logo upload failed');
                     } finally {
                       setUploadingLogo(false);
                     }
@@ -103,8 +177,9 @@ export function AdminPartnersPage() {
                 />
               </label>
 
-              <Button type="submit" disabled={uploadingLogo}>
-                <Plus className="h-4 w-4" /> Add Supporting Organization
+              <Button type="submit" disabled={uploadingLogo || submitting}>
+                <Plus className="h-4 w-4" />
+                {submitting ? 'Saving...' : 'Add Supporting Organization'}
               </Button>
             </div>
           </form>
@@ -112,57 +187,100 @@ export function AdminPartnersPage() {
       </Card>
 
       <Card>
-        <CardContent className="pt-6 space-y-3">
-          {partners.map((p) => (
-            <div key={p.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5">
-                <div className="h-12 w-12 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
-                  {p.logo_url ? (
-                    <img
-                      src={p.logo_url}
-                      alt={p.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full rounded-full object-cover"
-                    />
-                  ) : (
-                    <span className="font-display text-xs font-bold text-[#A4161A]">
-                      {p.name.slice(0, 2).toUpperCase()}
-                    </span>
-                  )}
+        <CardHeader><CardTitle className="text-base">All Supporting Organizations ({partners.length})</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          {loading ? (
+            <div className="h-24 bg-gray-100 rounded-lg animate-pulse" />
+          ) : partners.length === 0 ? (
+            <p className="text-sm text-gray-500">No supporting organizations added yet.</p>
+          ) : (
+            partners.map((p) => (
+              <div key={p.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="h-12 w-12 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
+                    {p.logo_url ? (
+                      <img
+                        src={p.logo_url}
+                        alt={p.name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-display text-xs font-bold text-[#A4161A]">
+                        {p.name.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm flex flex-wrap items-center gap-2">
+                      <span>{p.name}</span>
+                      <span className="text-xs font-normal text-gray-500">· {p.partnership_category}</span>
+                      {p.is_published === false && (
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600">Hidden</span>
+                      )}
+                    </p>
+                    <p className="text-xs text-gray-600">{p.description}</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="font-semibold text-sm">{p.name} <span className="text-xs text-gray-500">· {p.partnership_category}</span></p>
-                  <p className="text-xs text-gray-600">{p.description}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
-                  <Upload className="h-3.5 w-3.5 text-[#D62828]" />
-                  <span>{p.logo_url ? 'Replace Logo' : 'Upload Logo'}</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    onClick={async () => {
                       try {
-                        const url = await uploadFileToStorage('organization-logos', file);
-                        await lbcApi.updateAdminPartner(p.id, { logo_url: url });
-                        toast.success('Partner logo updated');
-                        load();
+                        await lbcApi.updateAdminPartner(p.id, { is_published: !p.is_published });
+                        toast.success(p.is_published ? 'Hidden from public portal' : 'Published to public portal');
+                        await load();
                       } catch (err: any) {
-                        toast.error(err.message || 'Logo upload failed');
+                        toast.error(err?.message || 'Failed to update status');
                       }
                     }}
-                  />
-                </label>
-                <Button size="sm" variant="ghost" onClick={async () => { await lbcApi.deleteAdminPartner(p.id); load(); }}>
-                  <Trash2 className="h-4 w-4 text-[#A4161A]" />
-                </Button>
+                  >
+                    {p.is_published === false ? 'Show' : 'Hide'}
+                  </Button>
+                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                    <Upload className="h-3.5 w-3.5 text-[#D62828]" />
+                    <span>{p.logo_url ? 'Replace Logo' : 'Upload Logo'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const url = await uploadFileToStorage('organization-logos', file);
+                          await lbcApi.updateAdminPartner(p.id, { logo_url: url });
+                          toast.success('Partner logo updated');
+                          await load();
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Logo upload failed');
+                        }
+                      }}
+                    />
+                  </label>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await lbcApi.deleteAdminPartner(p.id);
+                        toast.success('Supporting organization deleted');
+                        await load();
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to delete organization');
+                      }
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                  </Button>
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </CardContent>
       </Card>
     </div>
@@ -174,79 +292,269 @@ export function AdminPartnersPage() {
 // ============================================================================
 export function AdminTeamPage() {
   const [team, setTeam] = useState<TeamMember[]>([]);
-  const [form, setForm] = useState({ full_name: '', designation: '', team_category: 'core', description: '', profile_image: '' });
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [form, setForm] = useState({
+    full_name: '',
+    designation: '',
+    team_category: 'core',
+    description: '',
+    profile_image: '',
+  });
 
   const load = async () => {
-    const res = await lbcApi.getAdminTeam();
-    setTeam(res.team);
+    setLoading(true);
+    try {
+      const res = await lbcApi.getAdminTeam();
+      setTeam(res.team);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load team members');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     load();
   }, []);
 
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.full_name.trim() || !form.designation.trim()) {
+      toast.error('Please enter both full name and designation');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await lbcApi.createAdminTeamMember({
+        full_name: form.full_name.trim(),
+        designation: form.designation.trim(),
+        team_category: form.team_category as TeamMember['team_category'],
+        description: form.description.trim() || undefined,
+        profile_image: form.profile_image.trim() || undefined,
+        social_links: {},
+        display_order: team.length + 1,
+        is_active: true,
+      });
+      toast.success('Team member added');
+      setForm({
+        full_name: '',
+        designation: '',
+        team_category: 'core',
+        description: '',
+        profile_image: '',
+      });
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to add team member');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-2xl font-bold text-[#252525]">Team Management</h1>
+      <div>
+        <h1 className="font-display text-2xl font-bold text-[#252525]">Team Management</h1>
+        <p className="text-sm text-gray-600 mt-1">
+          Active team members appear in the team slideshow on the public homepage.
+        </p>
+      </div>
 
       <Card>
         <CardHeader><CardTitle className="text-base">Add Team Member or Volunteer</CardTitle></CardHeader>
         <CardContent>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await lbcApi.createAdminTeamMember({ ...form, team_category: form.team_category as any, display_order: team.length + 1, is_active: true });
-              toast.success('Team member added');
-              setForm({ full_name: '', designation: '', team_category: 'core', description: '', profile_image: '' });
-              load();
-            }}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-          >
-            <Input required placeholder="Full Name" value={form.full_name} onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))} />
-            <Input required placeholder="Designation" value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} />
-            <SelectField value={form.team_category} onChange={(e) => setForm((f) => ({ ...f, team_category: e.target.value }))}>
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              required
+              placeholder="Full Name"
+              value={form.full_name}
+              onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))}
+            />
+            <Input
+              required
+              placeholder="Designation"
+              value={form.designation}
+              onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))}
+            />
+            <SelectField
+              value={form.team_category}
+              onChange={(e) => setForm((f) => ({ ...f, team_category: e.target.value }))}
+            >
               <option value="core">Core Team</option>
               <option value="executive">Executive Member</option>
               <option value="general">General Team</option>
               <option value="volunteer">Volunteer</option>
             </SelectField>
-            <label className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-600">
-              <Upload className="h-4 w-4 text-[#D62828]" />
-              <span>{form.profile_image ? 'Photo Uploaded' : 'Upload Photo'}</span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    const url = await uploadFileToStorage('team-images', file);
-                    setForm((f) => ({ ...f, profile_image: url }));
-                  }
-                }}
-              />
-            </label>
-            <Textarea className="sm:col-span-2" rows={2} placeholder="Role description" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
-            <div className="sm:col-span-2 flex justify-end">
-              <Button type="submit"><Plus className="h-4 w-4" /> Add Member</Button>
+            <Input
+              placeholder="Photo URL (optional — or upload below)"
+              value={form.profile_image}
+              onChange={(e) => setForm((f) => ({ ...f, profile_image: e.target.value }))}
+            />
+            <Textarea
+              className="sm:col-span-2"
+              rows={2}
+              placeholder="Role description"
+              value={form.description}
+              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+            />
+            <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
+              <div className="h-14 w-14 rounded-full border border-gray-200 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shrink-0">
+                {form.profile_image ? (
+                  <img
+                    src={form.profile_image}
+                    alt="Member preview"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full rounded-full object-cover object-top"
+                  />
+                ) : (
+                  <span className="text-[10px] font-semibold text-gray-400">PHOTO</span>
+                )}
+              </div>
+
+              <label className="flex h-10 flex-1 min-w-[200px] cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
+                <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
+                <span>
+                  {uploadingPhoto
+                    ? 'Uploading Photo...'
+                    : form.profile_image
+                      ? 'Change Member Photo'
+                      : 'Upload Member Photo (JPG/PNG/WebP)'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    setUploadingPhoto(true);
+                    try {
+                      const url = await uploadFileToStorage('team-images', file);
+                      setForm((f) => ({ ...f, profile_image: url }));
+                      toast.success('Photo uploaded');
+                    } catch (err: any) {
+                      toast.error(err?.message || 'Photo upload failed');
+                    } finally {
+                      setUploadingPhoto(false);
+                    }
+                  }}
+                />
+              </label>
+
+              <Button type="submit" disabled={uploadingPhoto || submitting}>
+                <Plus className="h-4 w-4" />
+                {submitting ? 'Saving...' : 'Add Member'}
+              </Button>
             </div>
           </form>
         </CardContent>
       </Card>
 
       <Card>
-        <CardContent className="pt-6 space-y-3">
-          {team.map((m) => (
-            <div key={m.id} className="rounded-lg border border-gray-200 p-4 flex items-center justify-between gap-4">
-              <div>
-                <p className="font-semibold text-sm">{m.full_name} <span className="text-xs text-[#D62828]">· {m.designation}</span></p>
-                <p className="text-xs text-gray-500 capitalize">{m.team_category} · {m.description}</p>
+        <CardHeader><CardTitle className="text-base">All Team Members ({team.length})</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          {loading ? (
+            <div className="h-24 bg-gray-100 rounded-lg animate-pulse" />
+          ) : team.length === 0 ? (
+            <p className="text-sm text-gray-500">No team members added yet.</p>
+          ) : (
+            team.map((m) => (
+              <div key={m.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="h-12 w-12 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
+                    {m.profile_image ? (
+                      <img
+                        src={m.profile_image}
+                        alt={m.full_name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full rounded-full object-cover object-top"
+                      />
+                    ) : (
+                      <span className="font-display text-xs font-bold text-[#A4161A]">
+                        {m.full_name
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map((w) => w[0])
+                          .join('')
+                          .toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-sm flex flex-wrap items-center gap-2">
+                      <span>{m.full_name}</span>
+                      <span className="text-xs font-medium text-[#D62828]">· {m.designation}</span>
+                      {m.is_active === false && (
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600">Hidden</span>
+                      )}
+                    </p>
+                    <p className="text-xs text-gray-500 capitalize">
+                      {m.team_category}{m.description ? ` · ${m.description}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await lbcApi.updateAdminTeamMember(m.id, { is_active: !m.is_active });
+                        toast.success(m.is_active ? 'Hidden from public portal' : 'Visible on public portal');
+                        await load();
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to update status');
+                      }
+                    }}
+                  >
+                    {m.is_active === false ? 'Show' : 'Hide'}
+                  </Button>
+                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-gray-200 px-2.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                    <Upload className="h-3.5 w-3.5 text-[#D62828]" />
+                    <span>{m.profile_image ? 'Replace Photo' : 'Upload Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        try {
+                          const url = await uploadFileToStorage('team-images', file);
+                          await lbcApi.updateAdminTeamMember(m.id, { profile_image: url });
+                          toast.success('Member photo updated');
+                          await load();
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Photo upload failed');
+                        }
+                      }}
+                    />
+                  </label>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await lbcApi.deleteAdminTeamMember(m.id);
+                        toast.success('Team member deleted');
+                        await load();
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to delete member');
+                      }
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                  </Button>
+                </div>
               </div>
-              <Button size="sm" variant="ghost" onClick={async () => { await lbcApi.deleteAdminTeamMember(m.id); load(); }}>
-                <Trash2 className="h-4 w-4 text-[#A4161A]" />
-              </Button>
-            </div>
-          ))}
+            ))
+          )}
         </CardContent>
       </Card>
     </div>

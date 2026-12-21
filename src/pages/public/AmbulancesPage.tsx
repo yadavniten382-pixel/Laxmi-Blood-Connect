@@ -6,12 +6,11 @@ import { Input } from '@/src/components/ui/input';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { lbcApi } from '@/src/services/api';
-import { getGoogleMapsDirectionUrl, getTelHref, getWhatsAppUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
+import { getGoogleMapsDirectionUrl, getTelHref, getWhatsAppUrl, PRIMARY_PHONE, sanitizeDisplayPhone, SECONDARY_PHONE } from '@/src/lib/utils';
 import type { AmbulanceService } from '@/src/types/lbc';
 
 export function AmbulancesPage() {
   const [ambulances, setAmbulances] = useState<AmbulanceService[]>([]);
-  const [contactPhone, setContactPhone] = useState('+977 970-9030500');
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [loc, setLoc] = useState({ provinceId: '', districtId: '', municipalityId: '' });
@@ -19,19 +18,13 @@ export function AmbulancesPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [ambRes, hpRes] = await Promise.all([
-        lbcApi.getAmbulances({
-          province_id: loc.provinceId,
-          district_id: loc.districtId,
-          municipality_id: loc.municipalityId,
-          q,
-        }),
-        lbcApi.getHomepageData().catch(() => null),
-      ]);
+      const ambRes = await lbcApi.getAmbulances({
+        province_id: loc.provinceId,
+        district_id: loc.districtId,
+        municipality_id: loc.municipalityId,
+        q,
+      });
       setAmbulances(ambRes.ambulances);
-      if (hpRes?.site_settings?.contact?.phone) {
-        setContactPhone(sanitizeDisplayPhone(hpRes.site_settings.contact.phone));
-      }
     } finally {
       setLoading(false);
     }
@@ -56,17 +49,20 @@ export function AmbulancesPage() {
           </p>
         </div>
         <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
-          <p className="font-mono-num text-lg font-extrabold text-white">{contactPhone}</p>
+          <div className="sm:text-right">
+            <p className="font-mono-num text-lg font-extrabold text-white">{PRIMARY_PHONE}</p>
+            <p className="font-mono-num text-xs text-red-100/90">Secondary: {SECONDARY_PHONE}</p>
+          </div>
           <div className="flex flex-wrap gap-2">
             <a
-              href={getTelHref(contactPhone)}
+              href={getTelHref(PRIMARY_PHONE)}
               className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#A4161A] hover:bg-red-50 transition-colors"
             >
               <PhoneCall className="h-4 w-4" />
               Call Now
             </a>
             <a
-              href={getWhatsAppUrl(contactPhone, 'Hello Laxmi Blood Connect, I need urgent ambulance support.')}
+              href={getWhatsAppUrl(PRIMARY_PHONE, 'Hello Laxmi Blood Connect, I need urgent ambulance support.')}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 transition-colors"
@@ -119,7 +115,7 @@ export function AmbulancesPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {ambulances.map((amb) => {
-            const safePhone = sanitizeDisplayPhone(amb.contact_number, contactPhone);
+            const safePhone = sanitizeDisplayPhone(amb.contact_number, PRIMARY_PHONE);
             const directionUrl = getGoogleMapsDirectionUrl({
               google_maps_url: amb.google_maps_url,
               latitude: amb.latitude,

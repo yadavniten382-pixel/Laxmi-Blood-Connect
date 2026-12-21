@@ -132,3 +132,22 @@
 .animate-lbc-marquee-ltr:hover {
   animation-play-state: paused;
 }
+
+@keyframes lbc-marquee-rtl {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-lbc-marquee-rtl {
+  display: flex;
+  width: max-content;
+  animation: lbc-marquee-rtl 28s linear infinite;
+}
+
+.animate-lbc-marquee-rtl:hover {
+  animation-play-state: paused;
+}

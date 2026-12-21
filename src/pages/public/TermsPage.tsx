@@ -15,7 +15,7 @@ import {
 import { Button } from '@/src/components/ui/button';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { lbcApi } from '@/src/services/api';
-import { formatDate, getTelHref, isSafePdfUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
+import { formatDate, getTelHref, isSafePdfUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type { SiteSettings, TermsSettings } from '@/src/types/lbc';
 
 interface PolicyClause {
@@ -172,7 +172,7 @@ export function TermsPage() {
   }, []);
 
   const safePdfUrl = terms?.pdf_url && isSafePdfUrl(terms.pdf_url) ? terms.pdf_url.trim() : '';
-  const contactPhone = sanitizeDisplayPhone(siteSettings?.contact?.phone, '+977 970-9030500');
+  const contactPhone = PRIMARY_PHONE;
   const contactEmail = siteSettings?.contact?.email || 'contact@laxmibloodconnect.org';
 
   return (
@@ -329,6 +329,9 @@ export function TermsPage() {
                 <Phone className="h-4 w-4" />
                 {contactPhone}
               </a>
+              <span className="inline-flex items-center gap-1 text-red-100/90">
+                Secondary: {SECONDARY_PHONE}
+              </span>
               <a href={`mailto:${contactEmail}`} className="inline-flex items-center gap-1.5 hover:text-white break-all">
                 <Mail className="h-4 w-4" />
                 {contactEmail}

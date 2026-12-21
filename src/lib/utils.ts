@@ -114,7 +114,10 @@ export function getGoogleMapsDirectionUrl(opts: {
   return 'https://www.google.com/maps';
 }
 
-export function sanitizeDisplayPhone(raw?: string | null, fallback = '+977 970-9030500'): string {
+export const PRIMARY_PHONE = '+977 980-1676007';
+export const SECONDARY_PHONE = '+977 970-9030500';
+
+export function sanitizeDisplayPhone(raw?: string | null, fallback = PRIMARY_PHONE): string {
   const val = String(raw || '').trim();
   if (!val || val === '102') return fallback;
   const cleaned = val.replace(/\b102\s*\/\s*/g, '').replace(/\s*\/\s*102\b/g, '').trim();
@@ -150,6 +153,23 @@ export const HOSPITAL_DEPARTMENTS = [
   'Dialysis / Kidney',
   'Oncology / Cancer',
   'Trauma / Orthopedics',
+  'Other',
+] as const;
+
+export const BLOOD_COMPONENTS = [
+  'Whole Blood',
+  'Packed Red Blood Cells (PRBC)',
+  'Platelets (RDP - Random Donor Platelets)',
+  'Single Donor Platelets (SDP / Apheresis)',
+  'Fresh Frozen Plasma (FFP)',
+  'Plasma',
+  'Cryoprecipitate',
+  'Granulocytes (White Blood Cells)',
+  'Washed Red Blood Cells',
+  'Irradiated Red Blood Cells',
+  'Leukoreduced Red Blood Cells',
+  'Pediatric / Split Units',
+  'Albumin',
   'Other',
 ] as const;
 

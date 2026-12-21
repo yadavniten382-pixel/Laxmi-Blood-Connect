@@ -159,6 +159,19 @@ const TRANSLATIONS: Record<string, { en: string; ne: string }> = {
     ne: 'हाम्रो अभियानलाई साथ दिने साझेदार अस्पताल, युवा संस्था र सामुदायिक समूहहरू।',
   },
 
+  'team.title': {
+    en: 'Our Team Members',
+    ne: 'हाम्रा टिम सदस्यहरू',
+  },
+  'team.subtitle': {
+    en: 'Dedicated volunteers, coordinators, and leaders serving communities across Nepal.',
+    ne: 'नेपालभर समुदायको सेवामा समर्पित स्वयम्सेवक, संयोजक र नेतृत्वकर्ताहरू।',
+  },
+  'team.category.core': { en: 'Core Team', ne: 'मुख्य टिम' },
+  'team.category.executive': { en: 'Executive Member', ne: 'कार्यकारी सदस्य' },
+  'team.category.general': { en: 'General Team', ne: 'साधारण सदस्य' },
+  'team.category.volunteer': { en: 'Volunteer', ne: 'स्वयम्सेवक' },
+
   'contact.emergencySupport': {
     en: 'Contact & Emergency Support',
     ne: 'सम्पर्क र आपतकालीन सहयोग',
@@ -186,8 +199,8 @@ const TRANSLATIONS: Record<string, { en: string; ne: string }> = {
   'footer.feedbackBtn': { en: 'Share Feedback', ne: 'प्रतिक्रिया पठाउनुहोस्' },
   'footer.termsBtn': { en: 'Terms & Conditions', ne: 'नियम तथा शर्तहरू' },
   'footer.copyright': {
-    en: 'Laxmi Blood Connects (LBC). Non-profit Humanitarian Blood Network.',
-    ne: 'लक्ष्मी ब्लड कनेक्ट्स (एलबीसी)। गैर-नाफामूलक मानवीय रक्त सञ्जाल।',
+    en: 'Laxmi Blood Connects (LBC). Non-Profit Organization.',
+    ne: 'लक्ष्मी ब्लड कनेक्ट्स (एलबीसी)। गैर-नाफामूलक संस्था।',
   },
 
   // Feedback Page

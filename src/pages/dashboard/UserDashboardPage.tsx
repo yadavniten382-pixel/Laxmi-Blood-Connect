@@ -9,7 +9,7 @@ import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { useAuth } from '@/src/context/AuthContext';
 import { getMemoryAuthToken, lbcApi, uploadFileToStorage } from '@/src/services/api';
-import { BLOOD_GROUPS, formatCurrencyNPR, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
+import { BLOOD_GROUPS, formatCurrencyNPR, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type {
   AppNotification,
   BeneficiaryApplication,
@@ -173,19 +173,24 @@ export function UserDashboardPage() {
 
           <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-2.5">
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Direct Support Contact</p>
-            <p className="font-mono-num text-sm font-bold text-[#252525]">
-              {sanitizeDisplayPhone('+977 970-9030500')}
-            </p>
+            <div>
+              <p className="font-mono-num text-sm font-bold text-[#252525]">
+                {PRIMARY_PHONE}
+              </p>
+              <p className="font-mono-num text-xs text-gray-600 mt-0.5">
+                Secondary: {SECONDARY_PHONE}
+              </p>
+            </div>
             <div className="flex flex-wrap gap-2">
               <a
-                href={getTelHref('+977 970-9030500')}
+                href={getTelHref(PRIMARY_PHONE)}
                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#D62828] px-3 py-2 text-xs font-bold text-white hover:bg-[#A4161A] transition-colors"
               >
                 <Phone className="h-3.5 w-3.5" />
                 Call
               </a>
               <a
-                href={getWhatsAppUrl('+977 970-9030500', 'Hello Laxmi Blood Connects, I need help with my account or blood request.')}
+                href={getWhatsAppUrl(PRIMARY_PHONE, 'Hello Laxmi Blood Connects, I need help with my account or blood request.')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition-colors"
@@ -484,6 +489,7 @@ export function UserDashboardPage() {
                           <div>
                             <p className="font-semibold text-[#252525]">
                               {req.patient_name} — {req.required_blood_group} ({req.units_needed} unit{req.units_needed > 1 ? 's' : ''})
+                              {req.blood_component ? ` · ${req.blood_component}` : ''}
                             </p>
                             <p className="text-xs text-gray-500">{req.hospital_name} · Needed {formatDate(req.required_date)}</p>
                           </div>

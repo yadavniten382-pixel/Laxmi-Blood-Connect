@@ -50,7 +50,7 @@ export function AdminUsersPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-[#252525]">User Management</h1>
-          <p className="text-sm text-gray-600">Manage registered accounts and role-based permissions.</p>
+          <p className="text-sm text-gray-600">View and manage registered user accounts.</p>
         </div>
         <div className="relative w-full sm:w-64">
           <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
@@ -71,7 +71,6 @@ export function AdminUsersPage() {
                   <th className="py-2 pr-4">Phone</th>
                   <th className="py-2 pr-4">Blood / Age</th>
                   <th className="py-2 pr-4">Nagrita No.</th>
-                  <th className="py-2 pr-4">Role</th>
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4">Joined</th>
                   <th className="py-2">Actions</th>
@@ -80,7 +79,7 @@ export function AdminUsersPage() {
               <tbody className="divide-y divide-gray-100">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-gray-500">
+                    <td colSpan={8} className="py-8 text-center text-gray-500">
                       No registered users found.
                     </td>
                   </tr>
@@ -95,29 +94,6 @@ export function AdminUsersPage() {
                         {typeof u.age === 'number' ? ` · ${u.age}y` : ''}
                       </td>
                       <td className="py-3 pr-4 font-mono-num text-gray-700">{u.nagrita_number || '—'}</td>
-                      <td className="py-3 pr-4">
-                        {isSuperAdmin ? (
-                          <SelectField
-                            className="h-8 text-xs w-40"
-                            value={u.role}
-                            onChange={async (e) => {
-                              try {
-                                await lbcApi.updateAdminUserRole(u.id, { role: e.target.value });
-                                toast.success('Role updated');
-                                load();
-                              } catch (err: any) {
-                                toast.error(err.message);
-                              }
-                            }}
-                          >
-                            <option value="registered_user">Registered User</option>
-                            <option value="admin">Admin</option>
-                            <option value="super_admin">Super Admin</option>
-                          </SelectField>
-                        ) : (
-                          <span className="capitalize">{u.role.replace('_', ' ')}</span>
-                        )}
-                      </td>
                       <td className="py-3 pr-4">
                         <span className={u.is_active ? 'text-emerald-700 font-semibold' : 'text-gray-500'}>
                           {u.is_active ? 'Active' : 'Suspended'}
@@ -165,6 +141,7 @@ export function AdminDonorsPage() {
   const [donors, setDonors] = useState<Donor[]>([]);
   const [q, setQ] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deleteAppId, setDeleteAppId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const pageSize = 8;
 
@@ -246,6 +223,14 @@ export function AdminDonorsPage() {
                     disabled={app.status === 'rejected'}
                   >
                     Reject
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Delete application for ${app.full_name}`}
+                    onClick={() => setDeleteAppId(app.id)}
+                  >
+                    <Trash2 className="h-4 w-4 text-[#A4161A]" />
                   </Button>
                 </div>
               </div>
@@ -341,9 +326,32 @@ export function AdminDonorsPage() {
         confirmLabel="Delete Donor"
         onConfirm={async () => {
           if (deleteId) {
-            await lbcApi.deleteAdminDonor(deleteId);
-            toast.success('Donor removed');
-            load();
+            try {
+              await lbcApi.deleteAdminDonor(deleteId);
+              toast.success('Donor removed');
+              load();
+            } catch (err: any) {
+              toast.error(err.message || 'Failed to delete donor');
+            }
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteAppId)}
+        onOpenChange={(o) => !o && setDeleteAppId(null)}
+        title="Delete Donor Application"
+        description="This permanently removes this donor application record from the admin queue."
+        confirmLabel="Delete Application"
+        onConfirm={async () => {
+          if (deleteAppId) {
+            try {
+              await lbcApi.deleteAdminDonorApplication(deleteAppId);
+              toast.success('Donor application deleted');
+              load();
+            } catch (err: any) {
+              toast.error(err.message || 'Failed to delete donor application');
+            }
           }
         }}
       />
@@ -449,8 +457,15 @@ export function AdminBloodRequestsPage() {
                       <div className="font-semibold">{r.patient_name}</div>
                       <div className="text-xs text-gray-500">{r.location}</div>
                     </td>
-                    <td className="py-3.5 pr-4 font-mono-num font-bold text-[#D62828]">
-                      {r.required_blood_group} ({r.units_needed}u)
+                    <td className="py-3.5 pr-4">
+                      <div className="font-mono-num font-bold text-[#D62828]">
+                        {r.required_blood_group} ({r.units_needed}u)
+                      </div>
+                      {r.blood_component && (
+                        <div className="text-xs font-medium text-gray-700 mt-0.5">
+                          {r.blood_component}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 pr-4">
                       <div className="font-medium">{r.hospital_name}</div>
@@ -535,16 +550,24 @@ export function AdminBloodRequestsPage() {
 }
 
 // ============================================================================
-// 5 & 6. HOSPITAL & BLOOD BANK MANAGEMENT
+// 5. UNIFIED HOSPITALS, BLOOD BANKS & RED CROSS MANAGEMENT
 // ============================================================================
-export function AdminFacilitiesPage({ kind }: { kind: 'hospital' | 'blood_bank' }) {
-  const [items, setItems] = useState<MedicalFacility[]>([]);
+export function AdminFacilitiesPage() {
+  const [hospitals, setHospitals] = useState<MedicalFacility[]>([]);
+  const [bloodBanks, setBloodBanks] = useState<MedicalFacility[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'hospital' | 'blood_bank'>('all');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<MedicalFacility | null>(null);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MedicalFacility | null>(null);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
+    kind: 'hospital' as 'hospital' | 'blood_bank',
     name: '',
-    facility_type: kind === 'blood_bank' ? 'Regional Blood Bank' : 'General Hospital',
+    facility_type: 'General Hospital',
     province_id: '',
     district_id: '',
     municipality_id: '',
@@ -560,20 +583,51 @@ export function AdminFacilitiesPage({ kind }: { kind: 'hospital' | 'blood_bank' 
   });
 
   const load = async () => {
-    const res = await lbcApi.getAdminFacilities();
-    setItems(kind === 'blood_bank' ? res.blood_banks : res.hospitals);
+    setLoading(true);
+    try {
+      const res = await lbcApi.getAdminFacilities();
+      setHospitals(res.hospitals.map((h) => ({ ...h, kind: 'hospital' as const })));
+      setBloodBanks(res.blood_banks.map((b) => ({ ...b, kind: 'blood_bank' as const })));
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to load hospitals and blood banks');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind]);
+  }, []);
+
+  const allItems = [...hospitals, ...bloodBanks];
+  const filteredItems = allItems
+    .filter((fac) => {
+      if (categoryFilter === 'hospital' && fac.kind !== 'hospital') return false;
+      if (categoryFilter === 'blood_bank' && fac.kind !== 'blood_bank') return false;
+      const needle = q.trim().toLowerCase();
+      if (!needle) return true;
+      return (
+        String(fac.name || '').toLowerCase().includes(needle) ||
+        String(fac.facility_type || '').toLowerCase().includes(needle) ||
+        String(fac.full_address || '').toLowerCase().includes(needle) ||
+        String(fac.district_name || '').toLowerCase().includes(needle) ||
+        String(fac.municipality_name || '').toLowerCase().includes(needle) ||
+        String(fac.province_name || '').toLowerCase().includes(needle) ||
+        String(fac.contact_number || '').toLowerCase().includes(needle)
+      );
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedItems = filteredItems.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const openCreate = () => {
     setEditing(null);
     setForm({
+      kind: categoryFilter === 'blood_bank' ? 'blood_bank' : 'hospital',
       name: '',
-      facility_type: kind === 'blood_bank' ? 'Regional Blood Bank' : 'General Hospital',
+      facility_type: categoryFilter === 'blood_bank' ? 'Red Cross Blood Bank (BTSC)' : 'General Hospital',
       province_id: '',
       district_id: '',
       municipality_id: '',
@@ -593,6 +647,7 @@ export function AdminFacilitiesPage({ kind }: { kind: 'hospital' | 'blood_bank' 
   const openEdit = (fac: MedicalFacility) => {
     setEditing(fac);
     setForm({
+      kind: fac.kind === 'blood_bank' ? 'blood_bank' : 'hospital',
       name: fac.name,
       facility_type: fac.facility_type,
       province_id: fac.province_id || '',
@@ -613,75 +668,244 @@ export function AdminFacilitiesPage({ kind }: { kind: 'hospital' | 'blood_bank' 
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      ...form,
-      latitude: form.latitude ? Number(form.latitude) : null,
-      longitude: form.longitude ? Number(form.longitude) : null,
-    };
-    if (editing) {
-      await lbcApi.updateAdminFacility(kind, editing.id, payload);
-      toast.success('Updated successfully');
-    } else {
-      await lbcApi.createAdminFacility(kind, payload);
-      toast.success('Created successfully');
+    setSaving(true);
+    try {
+      const { kind, ...rest } = form;
+      const payload = {
+        ...rest,
+        latitude: rest.latitude ? Number(rest.latitude) : null,
+        longitude: rest.longitude ? Number(rest.longitude) : null,
+      };
+      if (editing) {
+        if (editing.kind !== kind) {
+          await lbcApi.createAdminFacility(kind, payload);
+          await lbcApi.deleteAdminFacility(editing.kind, editing.id);
+        } else {
+          await lbcApi.updateAdminFacility(kind, editing.id, payload);
+        }
+        toast.success('Facility updated successfully');
+      } else {
+        await lbcApi.createAdminFacility(kind, payload);
+        toast.success(`${kind === 'blood_bank' ? 'Blood bank / Red Cross' : 'Hospital'} added successfully`);
+      }
+      setModalOpen(false);
+      await load();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to save facility');
+    } finally {
+      setSaving(false);
     }
-    setModalOpen(false);
-    load();
   };
-
-  const label = kind === 'blood_bank' ? 'Blood Bank' : 'Hospital';
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="font-display text-2xl font-bold text-[#252525]">{label} Management</h1>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">
+            Hospitals, Blood Banks &amp; Red Cross
+          </h1>
+          <p className="text-sm text-gray-600 mt-0.5">
+            All {allItems.length} verified &amp; added records shown below ({hospitals.length} hospitals, {bloodBanks.length} blood banks &amp; Red Cross centers).
+          </p>
+        </div>
         <Button onClick={openCreate}>
           <Plus className="h-4 w-4" />
-          Add {label}
+          Add Hospital / Blood Bank
         </Button>
       </div>
 
+      {/* Category Filter + Search */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setCategoryFilter('all');
+              setPage(1);
+            }}
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold border transition-colors cursor-pointer ${
+              categoryFilter === 'all'
+                ? 'bg-[#D62828] border-[#D62828] text-white'
+                : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+            }`}
+          >
+            All ({allItems.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCategoryFilter('hospital');
+              setPage(1);
+            }}
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold border transition-colors cursor-pointer ${
+              categoryFilter === 'hospital'
+                ? 'bg-[#026AA7] border-[#026AA7] text-white'
+                : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+            }`}
+          >
+            Hospitals ({hospitals.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCategoryFilter('blood_bank');
+              setPage(1);
+            }}
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold border transition-colors cursor-pointer ${
+              categoryFilter === 'blood_bank'
+                ? 'bg-[#A4161A] border-[#A4161A] text-white'
+                : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+            }`}
+          >
+            Blood Banks &amp; Red Cross ({bloodBanks.length})
+          </button>
+        </div>
+
+        <div className="relative w-full md:w-72">
+          <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
+          <Input
+            className="pl-9"
+            placeholder="Search name, district, phone..."
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+      </div>
+
       <Card>
-        <CardContent className="pt-6 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-gray-200 text-gray-500">
-                <th className="py-2 pr-4">Name</th>
-                <th className="py-2 pr-4">Type</th>
-                <th className="py-2 pr-4">Address</th>
-                <th className="py-2 pr-4">Contact</th>
-                <th className="py-2 pr-4">Published</th>
-                <th className="py-2">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {items.map((fac) => (
-                <tr key={fac.id}>
-                  <td className="py-3 pr-4 font-semibold">{fac.name}</td>
-                  <td className="py-3 pr-4">{fac.facility_type}</td>
-                  <td className="py-3 pr-4 text-gray-600">{fac.full_address}</td>
-                  <td className="py-3 pr-4 font-mono-num">{fac.contact_number}</td>
-                  <td className="py-3 pr-4">{fac.is_published ? 'Published' : 'Draft'}</td>
-                  <td className="py-3 flex gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(fac)}><Edit2 className="h-4 w-4" /></Button>
-                    <Button size="sm" variant="ghost" onClick={() => setDeleteId(fac.id)}><Trash2 className="h-4 w-4 text-[#A4161A]" /></Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <CardContent className="pt-6 overflow-x-auto space-y-4">
+          {loading ? (
+            <div className="h-48 bg-gray-100 rounded animate-pulse" />
+          ) : (
+            <>
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-gray-200 text-gray-500">
+                    <th className="py-2 pr-4">Category</th>
+                    <th className="py-2 pr-4">Name</th>
+                    <th className="py-2 pr-4">Type</th>
+                    <th className="py-2 pr-4">Address</th>
+                    <th className="py-2 pr-4">Contact</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {pagedItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-gray-500">
+                        No hospitals, blood banks, or Red Cross centers match your filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedItems.map((fac) => (
+                      <tr key={`${fac.kind}-${fac.id}`}>
+                        <td className="py-3 pr-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                              fac.kind === 'blood_bank'
+                                ? 'bg-red-50 text-[#A4161A] border border-red-200'
+                                : 'bg-blue-50 text-[#026AA7] border border-blue-200'
+                            }`}
+                          >
+                            {fac.kind === 'blood_bank' ? 'Blood Bank / Red Cross' : 'Hospital'}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4 font-semibold text-[#252525]">{fac.name}</td>
+                        <td className="py-3 pr-4 text-gray-600">{fac.facility_type}</td>
+                        <td className="py-3 pr-4 text-gray-600">
+                          {fac.full_address}
+                          {fac.district_name ? (
+                            <span className="block text-[11px] text-gray-400">
+                              {[fac.municipality_name, fac.district_name, fac.province_name].filter(Boolean).join(', ')}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="py-3 pr-4 font-mono-num whitespace-nowrap">{fac.contact_number}</td>
+                        <td className="py-3 pr-4">{fac.is_published ? 'Published' : 'Draft'}</td>
+                        <td className="py-3 flex gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => openEdit(fac)}>
+                            <Edit2 className="h-4 w-4" />
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setDeleteTarget(fac)}>
+                            <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+
+              <div className="flex items-center justify-between text-xs text-gray-600 pt-2 border-t border-gray-100">
+                <span>
+                  Showing {filteredItems.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–
+                  {Math.min(safePage * pageSize, filteredItems.length)} of {filteredItems.length} records (Page {safePage} of {totalPages})
+                </span>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" disabled={safePage <= 1} onClick={() => setPage((p) => p - 1)}>
+                    Prev
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={safePage >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                    Next
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing ? `Edit ${label}` : `Add ${label}`}</DialogTitle>
+            <DialogTitle>{editing ? 'Edit Facility' : 'Add Hospital / Blood Bank / Red Cross'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input required placeholder={`${label} Name`} value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-              <Input required placeholder="Facility Type" value={form.facility_type} onChange={(e) => setForm((f) => ({ ...f, facility_type: e.target.value }))} />
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-700">Category *</label>
+                <SelectField
+                  value={form.kind}
+                  onChange={(e) => {
+                    const nextKind = e.target.value as 'hospital' | 'blood_bank';
+                    setForm((f) => ({
+                      ...f,
+                      kind: nextKind,
+                      facility_type:
+                        !editing && (f.facility_type === 'General Hospital' || f.facility_type === 'Red Cross Blood Bank (BTSC)')
+                          ? nextKind === 'blood_bank'
+                            ? 'Red Cross Blood Bank (BTSC)'
+                            : 'General Hospital'
+                          : f.facility_type,
+                    }));
+                  }}
+                >
+                  <option value="hospital">Hospital</option>
+                  <option value="blood_bank">Blood Bank / Nepal Red Cross</option>
+                </SelectField>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-700">Facility Type *</label>
+                <Input
+                  required
+                  placeholder={form.kind === 'blood_bank' ? 'e.g., Red Cross Blood Bank (BTSC)' : 'e.g., Government / Private Hospital'}
+                  value={form.facility_type}
+                  onChange={(e) => setForm((f) => ({ ...f, facility_type: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-gray-700">Name *</label>
+              <Input
+                required
+                placeholder={form.kind === 'blood_bank' ? 'Blood Bank / NRCS Center Name' : 'Hospital Name'}
+                value={form.name}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              />
             </div>
             <LocationSelector
               provinceId={form.province_id}
@@ -744,21 +968,28 @@ export function AdminFacilitiesPage({ kind }: { kind: 'hospital' | 'blood_bank' 
                 <input type="checkbox" checked={form.is_published} onChange={(e) => setForm((f) => ({ ...f, is_published: e.target.checked }))} />
                 Published in public directory
               </label>
-              <Button type="submit">Save {label}</Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Facility'}
+              </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
 
       <ConfirmDialog
-        open={Boolean(deleteId)}
-        onOpenChange={(o) => !o && setDeleteId(null)}
-        title={`Delete ${label}`}
-        description="This permanently removes the facility from the directory and map."
+        open={Boolean(deleteTarget)}
+        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        title={`Delete ${deleteTarget?.kind === 'blood_bank' ? 'Blood Bank / Red Cross' : 'Hospital'}`}
+        description={`This permanently removes "${deleteTarget?.name || ''}" from the directory and map.`}
         onConfirm={async () => {
-          if (deleteId) {
-            await lbcApi.deleteAdminFacility(kind, deleteId);
-            load();
+          if (deleteTarget) {
+            try {
+              await lbcApi.deleteAdminFacility(deleteTarget.kind, deleteTarget.id);
+              toast.success('Facility deleted');
+              await load();
+            } catch (err: any) {
+              toast.error(err.message || 'Failed to delete facility');
+            }
           }
         }}
       />

@@ -472,6 +472,7 @@ export const lbcApi = {
         province_id: toUuid(payload.province_id),
         district_id: toUuid(payload.district_id),
         user_id: userData.user?.id || null,
+        blood_component: payload.blood_component || null,
         department: payload.department || null,
         bed_number: payload.bed_number || null,
         requisition_photo_url: payload.requisition_photo_url || null,
@@ -479,9 +480,22 @@ export const lbcApi = {
       };
       // Avoid .select().single(): Postgres evaluates the SELECT RLS policy on RETURNING rows,
       // which rejects anonymous emergency blood requests because status='pending' is hidden from public SELECT.
-      const { error } = await supabase
+      let { error } = await supabase
         .from('blood_requests')
         .insert(insertPayload);
+      if (error && /blood_component/i.test(error.message)) {
+        const { blood_component, ...fallbackPayload } = insertPayload;
+        if (blood_component) {
+          fallbackPayload.additional_info = [
+            `Component: ${blood_component}`,
+            fallbackPayload.additional_info || '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+        }
+        const retry = await supabase.from('blood_requests').insert(fallbackPayload);
+        error = retry.error;
+      }
       if (error) throw new Error(error.message);
       invalidatePublicCache();
       return {
@@ -1048,6 +1062,17 @@ export const lbcApi = {
     invalidatePublicCache();
     return res;
   },
+  async deleteAdminDonorApplication(id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('donor_applications').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/donor-applications/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
+  },
   async updateAdminDonor(id: string, body: Partial<Donor>) {
     if (isSupabaseConfigured && supabase) {
       const { error } = await supabase.from('donors').update(body).eq('id', id);
@@ -1127,19 +1152,159 @@ export const lbcApi = {
   },
 
   async getAdminFacilities(): Promise<{ hospitals: MedicalFacility[]; blood_banks: MedicalFacility[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const [hRes, bRes] = await Promise.all([
+        supabase.from('hospitals').select('*').order('name', { ascending: true }),
+        supabase.from('blood_banks').select('*').order('name', { ascending: true }),
+      ]);
+      if (hRes.error) throw new Error(hRes.error.message);
+      if (bRes.error) throw new Error(bRes.error.message);
+
+      const remoteHospitals = ((hRes.data || []) as any[]).map((x) => ({
+        ...x,
+        kind: 'hospital' as const,
+      })) as MedicalFacility[];
+      const remoteBloodBanks = ((bRes.data || []) as any[]).map((x) => ({
+        ...x,
+        kind: 'blood_bank' as const,
+      })) as MedicalFacility[];
+
+      const normalizeKey = (s?: string | null) =>
+        String(s || '')
+          .toLowerCase()
+          .replace(/\b(province|pradesh)\b/g, '')
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+
+      // Merge remote Supabase records with verified Nepal dataset (remote wins on normalized name match)
+      const hByName = new Map<string, MedicalFacility>();
+      for (const item of remoteHospitals) {
+        const key = normalizeKey(item.name);
+        if (key) hByName.set(key, item);
+      }
+      const bByName = new Map<string, MedicalFacility>();
+      for (const item of remoteBloodBanks) {
+        const key = normalizeKey(item.name);
+        if (key) bByName.set(key, item);
+      }
+      for (const seed of ALL_VERIFIED_NEPAL_FACILITIES) {
+        const key = normalizeKey(seed.name);
+        if (!key) continue;
+        if (seed.kind === 'blood_bank') {
+          if (!bByName.has(key)) bByName.set(key, seed);
+        } else {
+          if (!hByName.has(key)) hByName.set(key, seed);
+        }
+      }
+
+      return {
+        hospitals: Array.from(hByName.values()),
+        blood_banks: Array.from(bByName.values()),
+      };
+    }
     return apiFetch('/api/admin/facilities');
   },
   async createAdminFacility(kind: 'hospital' | 'blood_bank', body: Record<string, any>) {
+    if (isSupabaseConfigured && supabase) {
+      const table = kind === 'blood_bank' ? 'blood_banks' : 'hospitals';
+      const isUuid = (v: unknown) =>
+        typeof v === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+      const services = Array.isArray(body.services)
+        ? body.services
+        : String(body.services || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+      const row = {
+        name: String(body.name || '').trim(),
+        facility_type:
+          String(body.facility_type || '').trim() ||
+          (kind === 'blood_bank' ? 'Regional Blood Bank' : 'General Hospital'),
+        province_id: isUuid(body.province_id) ? body.province_id : null,
+        district_id: isUuid(body.district_id) ? body.district_id : null,
+        municipality_id: isUuid(body.municipality_id) ? body.municipality_id : null,
+        full_address: String(body.full_address || '').trim(),
+        contact_number: String(body.contact_number || '').trim(),
+        services,
+        opening_hours: String(body.opening_hours || '24 Hours Daily').trim(),
+        google_maps_url: body.google_maps_url ? String(body.google_maps_url).trim() : null,
+        latitude: body.latitude != null && body.latitude !== '' ? Number(body.latitude) : null,
+        longitude: body.longitude != null && body.longitude !== '' ? Number(body.longitude) : null,
+        website: body.website ? String(body.website).trim() : null,
+        is_published: body.is_published ?? true,
+      };
+      const { data, error } = await supabase.from(table).insert(row).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { facility: { ...data, kind } as MedicalFacility };
+    }
     const res = await apiFetch(`/api/admin/facilities/${kind}`, { method: 'POST', body: JSON.stringify(body) });
     invalidatePublicCache('/api/facilities');
     return res;
   },
   async updateAdminFacility(kind: 'hospital' | 'blood_bank', id: string, body: Record<string, any>) {
+    if (isSupabaseConfigured && supabase) {
+      const table = kind === 'blood_bank' ? 'blood_banks' : 'hospitals';
+      const isUuid = (v: unknown) =>
+        typeof v === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+      const services = Array.isArray(body.services)
+        ? body.services
+        : String(body.services || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+      const row = {
+        name: String(body.name || '').trim(),
+        facility_type:
+          String(body.facility_type || '').trim() ||
+          (kind === 'blood_bank' ? 'Regional Blood Bank' : 'General Hospital'),
+        province_id: isUuid(body.province_id) ? body.province_id : null,
+        district_id: isUuid(body.district_id) ? body.district_id : null,
+        municipality_id: isUuid(body.municipality_id) ? body.municipality_id : null,
+        full_address: String(body.full_address || '').trim(),
+        contact_number: String(body.contact_number || '').trim(),
+        services,
+        opening_hours: String(body.opening_hours || '24 Hours Daily').trim(),
+        google_maps_url: body.google_maps_url ? String(body.google_maps_url).trim() : null,
+        latitude: body.latitude != null && body.latitude !== '' ? Number(body.latitude) : null,
+        longitude: body.longitude != null && body.longitude !== '' ? Number(body.longitude) : null,
+        website: body.website ? String(body.website).trim() : null,
+        is_published: body.is_published ?? true,
+      };
+      // If editing a built-in verified dataset item (non-UUID id), persist it as a Supabase row
+      if (!isUuid(id)) {
+        const { data, error } = await supabase.from(table).insert(row).select('*').single();
+        if (error) throw new Error(error.message);
+        invalidatePublicCache();
+        return { facility: { ...data, kind } as MedicalFacility };
+      }
+      const { data, error } = await supabase.from(table).update(row).eq('id', id).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { facility: { ...data, kind } as MedicalFacility };
+    }
     const res = await apiFetch(`/api/admin/facilities/${kind}/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
     invalidatePublicCache('/api/facilities');
     return res;
   },
   async deleteAdminFacility(kind: 'hospital' | 'blood_bank', id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const isUuid = (v: unknown) =>
+        typeof v === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+      if (!isUuid(id)) {
+        throw new Error(
+          'This record comes from the built-in verified Nepal directory. Run migration 020 in Supabase SQL Editor first to manage or delete it from the database.'
+        );
+      }
+      const table = kind === 'blood_bank' ? 'blood_banks' : 'hospitals';
+      const { error } = await supabase.from(table).delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
     const res = await apiFetch(`/api/admin/facilities/${kind}/${id}`, { method: 'DELETE' });
     invalidatePublicCache('/api/facilities');
     return res;
@@ -1209,29 +1374,159 @@ export const lbcApi = {
   },
 
   async getAdminPartners(): Promise<{ partners: PartnerOrganization[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('partner_organizations')
+        .select('*')
+        .order('display_order', { ascending: true })
+        .order('created_at', { ascending: true });
+      if (error) throw new Error(error.message);
+      return { partners: (data || []) as PartnerOrganization[] };
+    }
     return apiFetch('/api/admin/partners');
   },
   async createAdminPartner(body: Partial<PartnerOrganization>) {
-    return apiFetch('/api/admin/partners', { method: 'POST', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const payload = {
+        name: String(body.name || '').trim(),
+        logo_url: body.logo_url ? String(body.logo_url).trim() : null,
+        description: String(body.description || '').trim(),
+        website: body.website ? String(body.website).trim() : null,
+        contact_info: body.contact_info ? String(body.contact_info).trim() : null,
+        partnership_category: String(body.partnership_category || 'Partner Organization').trim(),
+        display_order: Number(body.display_order || 0),
+        is_published: body.is_published ?? true,
+      };
+      const { data, error } = await supabase
+        .from('partner_organizations')
+        .insert(payload)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache('homepage');
+      return { partner: data as PartnerOrganization };
+    }
+    const res = await apiFetch('/api/admin/partners', { method: 'POST', body: JSON.stringify(body) });
+    invalidatePublicCache('homepage');
+    return res;
   },
   async updateAdminPartner(id: string, body: Partial<PartnerOrganization>) {
-    return apiFetch(`/api/admin/partners/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const patch: Record<string, any> = {};
+      if (body.name !== undefined) patch.name = String(body.name).trim();
+      if (body.logo_url !== undefined) patch.logo_url = body.logo_url ? String(body.logo_url).trim() : null;
+      if (body.description !== undefined) patch.description = String(body.description).trim();
+      if (body.website !== undefined) patch.website = body.website ? String(body.website).trim() : null;
+      if (body.contact_info !== undefined) patch.contact_info = body.contact_info ? String(body.contact_info).trim() : null;
+      if (body.partnership_category !== undefined) patch.partnership_category = String(body.partnership_category).trim();
+      if (body.display_order !== undefined) patch.display_order = Number(body.display_order);
+      if (body.is_published !== undefined) patch.is_published = Boolean(body.is_published);
+      patch.updated_at = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from('partner_organizations')
+        .update(patch)
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache('homepage');
+      return { partner: data as PartnerOrganization };
+    }
+    const res = await apiFetch(`/api/admin/partners/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    invalidatePublicCache('homepage');
+    return res;
   },
   async deleteAdminPartner(id: string) {
-    return apiFetch(`/api/admin/partners/${id}`, { method: 'DELETE' });
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('partner_organizations').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache('homepage');
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/partners/${id}`, { method: 'DELETE' });
+    invalidatePublicCache('homepage');
+    return res;
   },
 
   async getAdminTeam(): Promise<{ team: TeamMember[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('team_members')
+        .select('*')
+        .order('display_order', { ascending: true })
+        .order('created_at', { ascending: true });
+      if (error) throw new Error(error.message);
+      return { team: (data || []) as TeamMember[] };
+    }
     return apiFetch('/api/admin/team');
   },
   async createAdminTeamMember(body: Partial<TeamMember>) {
-    return apiFetch('/api/admin/team', { method: 'POST', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const allowedCategories = ['core', 'executive', 'general', 'volunteer'] as const;
+      const category = allowedCategories.includes(body.team_category as any)
+        ? body.team_category
+        : 'core';
+      const payload = {
+        full_name: String(body.full_name || '').trim(),
+        profile_image: body.profile_image ? String(body.profile_image).trim() : null,
+        designation: String(body.designation || '').trim(),
+        team_category: category,
+        description: body.description ? String(body.description).trim() : null,
+        social_links: body.social_links || {},
+        display_order: Number(body.display_order || 0),
+        is_active: body.is_active ?? true,
+      };
+      const { data, error } = await supabase
+        .from('team_members')
+        .insert(payload)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache('homepage');
+      return { member: data as TeamMember };
+    }
+    const res = await apiFetch('/api/admin/team', { method: 'POST', body: JSON.stringify(body) });
+    invalidatePublicCache('homepage');
+    return res;
   },
   async updateAdminTeamMember(id: string, body: Partial<TeamMember>) {
-    return apiFetch(`/api/admin/team/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const patch: Record<string, any> = {};
+      if (body.full_name !== undefined) patch.full_name = String(body.full_name).trim();
+      if (body.profile_image !== undefined) patch.profile_image = body.profile_image ? String(body.profile_image).trim() : null;
+      if (body.designation !== undefined) patch.designation = String(body.designation).trim();
+      if (body.team_category !== undefined) patch.team_category = body.team_category;
+      if (body.description !== undefined) patch.description = body.description ? String(body.description).trim() : null;
+      if (body.social_links !== undefined) patch.social_links = body.social_links || {};
+      if (body.display_order !== undefined) patch.display_order = Number(body.display_order);
+      if (body.is_active !== undefined) patch.is_active = Boolean(body.is_active);
+      patch.updated_at = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from('team_members')
+        .update(patch)
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache('homepage');
+      return { member: data as TeamMember };
+    }
+    const res = await apiFetch(`/api/admin/team/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    invalidatePublicCache('homepage');
+    return res;
   },
   async deleteAdminTeamMember(id: string) {
-    return apiFetch(`/api/admin/team/${id}`, { method: 'DELETE' });
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('team_members').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache('homepage');
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/team/${id}`, { method: 'DELETE' });
+    invalidatePublicCache('homepage');
+    return res;
   },
 
   async getAdminFeedback(): Promise<{ feedback: FeedbackItem[] }> {

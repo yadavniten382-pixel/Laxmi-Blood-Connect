@@ -159,8 +159,8 @@ export default async function handler(req: any, res: any) {
   if (!groqApiKey) {
     const guideReply =
       lang === 'ne'
-        ? `लक्ष्मी ब्लड कनेक्ट (LBC) नेपालभरका ७७ वटै जिल्लामा स्वैच्छिक रक्तदाता, १७० प्रमाणित अस्पताल/ब्लड बैंक/रेडक्रस केन्द्र, र आपतकालीन एम्बुलेन्स सम्पर्क जोड्ने पोर्टल हो। आपतकालीन रगत माग गर्न खाता अनिवार्य छैन। सिधै तलको बटन थिचेर पृष्ठ खोल्नुहोस्।\n\nसम्पर्क: +977 970-9030500 | laxmibloodconnects@gmail.com (मलंगवा, सर्लाही)।\n(नोट: पूर्ण AI उत्तरको लागि Vercel मा GROQ_API_KEY सेट गर्नुहोस्।)`
-        : `Laxmi Blood Connect (LBC) connects voluntary blood donors, 170 verified hospitals, blood banks & Nepal Red Cross centers across all 77 districts of Nepal, and emergency ambulances. Emergency blood requests do NOT require an account. Use the buttons below to jump straight to any page.\n\nContact Desk: +977 970-9030500 | laxmibloodconnects@gmail.com (Malangwa, Sarlahi, Nepal).\n(Note: Live Groq AI replies activate once GROQ_API_KEY is added in Vercel Environment Variables.)`;
+        ? `लक्ष्मी ब्लड कनेक्ट (LBC) नेपालभरका ७७ वटै जिल्लामा स्वैच्छिक रक्तदाता, १७० प्रमाणित अस्पताल/ब्लड बैंक/रेडक्रस केन्द्र, र आपतकालीन एम्बुलेन्स सम्पर्क जोड्ने पोर्टल हो। आपतकालीन रगत माग गर्न खाता अनिवार्य छैन। सिधै तलको बटन थिचेर पृष्ठ खोल्नुहोस्।\n\nसम्पर्क: +977 980-1676007 (वैकल्पिक: +977 970-9030500) | laxmibloodconnects@gmail.com (मलंगवा, सर्लाही)।\n(नोट: पूर्ण AI उत्तरको लागि Vercel मा GROQ_API_KEY सेट गर्नुहोस्।)`
+        : `Laxmi Blood Connect (LBC) connects voluntary blood donors, 170 verified hospitals, blood banks & Nepal Red Cross centers across all 77 districts of Nepal, and emergency ambulances. Emergency blood requests do NOT require an account. Use the buttons below to jump straight to any page.\n\nContact Desk: +977 980-1676007 (Secondary: +977 970-9030500) | laxmibloodconnects@gmail.com (Malangwa, Sarlahi, Nepal).\n(Note: Live Groq AI replies activate once GROQ_API_KEY is added in Vercel Environment Variables.)`;
 
     return res.status(200).json({
       reply: guideReply,
@@ -185,7 +185,7 @@ export default async function handler(req: any, res: any) {
     '- Terms & Regulations (/terms) — official rules & downloadable policy PDF.',
     '- Feedback (/feedback) — send suggestions/feedback.',
     '- Language switcher — EN / NE toggle in the top header (translates the whole portal automatically).',
-    '- Contact Desk — Phone/WhatsApp: +977 970-9030500, Email: laxmibloodconnects@gmail.com, Address: Malangwa, Sarlahi, Nepal, 45800.',
+    '- Contact Desk — Primary Phone/WhatsApp: +977 980-1676007, Secondary Phone: +977 970-9030500, Email: laxmibloodconnects@gmail.com, Address: Malangwa, Sarlahi, Nepal, 45800.',
     '- Developer — Developed by Niten Yadav, Web Developer (+977-9801972382, nitenydv382@gmail.com).',
     'Rules: Keep answers short (2-5 sentences), warm, clear, plain text ONLY (do NOT use markdown bold **asterisks** or headings), and strictly accurate to LBC. Never invent phone numbers, fake donor names, or medical diagnoses. Reply in Nepali if lang is "ne" or if the user writes in Nepali; otherwise reply in English.',
   ].join('\n');
