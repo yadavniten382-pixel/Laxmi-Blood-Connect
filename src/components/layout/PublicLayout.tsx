@@ -28,7 +28,7 @@ import type { SiteSettings } from '@/src/types/lbc';
 let visitTrackedThisLoad = false;
 
 export function PublicLayout() {
-  const { user, isAdmin, logout } = useAuth();
+  const { user, logout } = useAuth();
   const { lang, setLang, t } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -299,9 +299,9 @@ export function PublicLayout() {
             <div className="flex items-center gap-2 shrink-0">
               {user ? (
                 <div className="hidden sm:flex items-center gap-2">
-                  <Button asChild size="sm" variant={isAdmin ? 'secondary' : 'default'}>
-                    <Link to={isAdmin ? '/lbc/developer' : '/dashboard'}>
-                      {isAdmin ? t('nav.developerConsole') : t('nav.myAccount')}
+                  <Button asChild size="sm" variant="default">
+                    <Link to="/dashboard">
+                      {t('nav.myAccount')}
                     </Link>
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => logout()}>
@@ -362,8 +362,8 @@ export function PublicLayout() {
                 {user ? (
                   <>
                     <Button asChild size="sm" className="flex-1">
-                      <Link to={isAdmin ? '/lbc/developer' : '/dashboard'}>
-                        {isAdmin ? t('nav.developerConsole') : t('nav.myAccount')}
+                      <Link to="/dashboard">
+                        {t('nav.myAccount')}
                       </Link>
                     </Button>
                     <Button size="sm" variant="outline" onClick={() => logout()}>
