@@ -1977,10 +1977,17 @@ async function startServer() {
     sendCachedPayload(req, res, cachedHomepagePayload, 'public, max-age=10');
   });
 
+  app.get('/api/public/visit', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ visitors_count: db.visitors_count ?? 0 });
+  });
+
   app.post('/api/public/visit', (_req, res) => {
     db.visitors_count = (db.visitors_count ?? 0) + 1;
     db.visitors_real_tracked = true;
+    cachedHomepagePayload = null;
     saveDb();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ visitors_count: db.visitors_count });
   });
 
@@ -2052,14 +2059,71 @@ async function startServer() {
       public_display_consent: Boolean(body.public_display_consent),
       show_phone_publicly: body.show_phone_publicly !== undefined ? Boolean(body.show_phone_publicly) : true,
       show_email_publicly: Boolean(body.show_email_publicly),
-      status: 'pending',
-      admin_notes: '',
+      status: Boolean(body.public_display_consent) ? 'approved' : 'pending',
+      admin_notes: Boolean(body.public_display_consent) ? 'Auto-published via public display consent.' : '',
       created_at: ts,
       updated_at: ts,
     };
     db.donor_applications.unshift(record);
-    notifyAdmins('New Donor Application', `${record.full_name} (${record.blood_group}) applied to join the donor registry.`, '/lbc/developer/donors');
-    notifyUser(req.currentUser?.id, 'Donor Application Received', 'Your donor application is pending administrator verification.', '/dashboard');
+
+    if (record.public_display_consent) {
+      db.donors.unshift({
+        id: uuid(),
+        application_id: record.id,
+        user_id: record.user_id,
+        full_name: record.full_name,
+        profile_image: record.profile_image,
+        age: record.age,
+        blood_group: record.blood_group,
+        phone: record.phone,
+        email: record.email,
+        province_id: record.province_id,
+        district_id: record.district_id,
+        municipality_id: record.municipality_id,
+        ward_id: record.ward_id,
+        address: record.address,
+        temporary_same_as_permanent: record.temporary_same_as_permanent,
+        temporary_province_id: record.temporary_province_id,
+        temporary_district_id: record.temporary_district_id,
+        temporary_municipality_id: record.temporary_municipality_id,
+        temporary_ward_id: record.temporary_ward_id,
+        temporary_address: record.temporary_address,
+        last_donation_date: record.last_donation_date,
+        availability: record.availability,
+        description: record.description,
+        public_display_consent: true,
+        show_phone_publicly: record.show_phone_publicly,
+        show_email_publicly: record.show_email_publicly,
+        is_verified: false,
+        is_featured: false,
+        total_donations: 1,
+        created_at: ts,
+        updated_at: ts,
+      });
+      notifyAdmins(
+        'New Consented Donor Published',
+        `${record.full_name} (${record.blood_group}) gave public consent and is now live in the donor directory.`,
+        '/lbc/developer/donors'
+      );
+      notifyUser(
+        req.currentUser?.id,
+        'Donor Profile Published',
+        'Because you gave public display consent, your donor profile is now live in the Donor Directory.',
+        '/donors'
+      );
+    } else {
+      notifyAdmins(
+        'New Donor Application (Approval Required)',
+        `${record.full_name} (${record.blood_group}) submitted without public consent and requires admin approval.`,
+        '/lbc/developer/donors'
+      );
+      notifyUser(
+        req.currentUser?.id,
+        'Donor Application Received',
+        'Your donor application is pending administrator approval before appearing publicly.',
+        '/dashboard'
+      );
+    }
     saveDb();
     void dispatchEmailNotification({
       eventType: 'donor_application',
@@ -2072,7 +2136,9 @@ async function startServer() {
         `Email: ${record.email || 'Not provided'}`,
         `Permanent Address: ${record.address}`,
         `Temporary Address: ${record.temporary_same_as_permanent ? 'Same as permanent address' : record.temporary_address}`,
-        `Status: Pending admin verification`,
+        record.public_display_consent
+          ? `Status: Auto-published via public display consent (awaiting optional verification badge)`
+          : `Status: Pending admin approval (no public consent ticked)`,
       ],
       extraRecipients: [record.email],
     });
@@ -2082,6 +2148,7 @@ async function startServer() {
         full_name: record.full_name,
         blood_group: record.blood_group,
         status: record.status,
+        public_display_consent: record.public_display_consent,
         created_at: record.created_at,
       },
     });

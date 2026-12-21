@@ -147,7 +147,7 @@ export function DonorRegisterPage() {
             values.temporary_ward_id
           );
 
-      await lbcApi.submitDonorApplication({
+      const res = await lbcApi.submitDonorApplication({
         ...values,
         age: Number(values.age),
         address: formattedPermAddress,
@@ -161,12 +161,19 @@ export function DonorRegisterPage() {
         temporary_address: formattedTempAddress,
         profile_image: profileImageUrl,
       });
+      const autoPublished = res.application?.status === 'approved' || Boolean(values.public_display_consent);
       setSubmitted(true);
-      toast.success('Donor application submitted for verification!');
+      toast.success(
+        autoPublished
+          ? 'Your donor profile is now live in the public Donor Directory!'
+          : 'Donor application submitted for administrator approval!'
+      );
     } catch (err: any) {
       toast.error(err.message || 'Submission failed');
     }
   };
+
+  const consented = Boolean(watch('public_display_consent'));
 
   if (submitted) {
     return (
@@ -175,10 +182,18 @@ export function DonorRegisterPage() {
           <CardContent className="pt-8 pb-8 text-center space-y-4">
             <CheckCircle2 className="h-12 w-12 text-emerald-600 mx-auto" />
             <h1 className="font-display text-2xl font-bold text-[#252525]">
-              Donor Application Submitted
+              {consented ? 'Donor Profile Published' : 'Donor Application Submitted'}
             </h1>
             <p className="text-sm text-gray-600 max-w-md mx-auto">
-              Your registration is now <strong>pending administrator verification</strong>. Once approved, profiles with public display consent appear in the Donor Directory.
+              {consented ? (
+                <>
+                  Thank you for consenting to share your donor profile publicly. Your details are <strong>now visible in the public Donor Directory</strong>. Administrators may add a verified badge after review.
+                </>
+              ) : (
+                <>
+                  Your registration is saved as <strong>pending administrator approval</strong>. Because public display consent was not ticked, your details will not appear publicly until approved by an administrator.
+                </>
+              )}
             </p>
             <div className="flex justify-center gap-3 pt-2">
               {user && (
@@ -363,7 +378,7 @@ export function DonorRegisterPage() {
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input type="checkbox" className="mt-1 accent-[#D62828]" {...register('public_display_consent')} />
                 <span className="text-xs text-gray-700">
-                  I consent to display my name, photo, blood group, and municipality in the public LBC donor directory after admin approval.
+                  I consent to display my name, photo, blood group, and municipality immediately in the public LBC donor directory. (If left unchecked, administrator approval is required before appearing publicly.)
                 </span>
               </label>
               <label className="flex items-start gap-2.5 cursor-pointer">

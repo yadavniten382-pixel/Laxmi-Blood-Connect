@@ -250,7 +250,7 @@ export const lbcApi = {
       return cachedQuery(
         'homepage:v1',
         async () => {
-          const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, slidesRes, galleryRes, countsRes] = await Promise.all([
+          const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, slidesRes, galleryRes, countsRes, visitorsRes] = await Promise.all([
             client.from('site_settings').select('*'),
             client.from('public_donors_view').select('*').eq('is_featured', true).limit(6),
             client.from('partner_organizations').select('*').eq('is_published', true).order('display_order'),
@@ -263,6 +263,7 @@ export const lbcApi = {
             client.from('hero_slides').select('*').eq('is_active', true).order('display_order', { ascending: true }),
             client.from('gallery_photos').select('*').eq('is_published', true).order('display_order', { ascending: true }).limit(6),
             client.rpc('get_public_portal_counts'),
+            client.rpc('get_site_visitors'),
           ]);
           const settingsObj: Record<string, any> = {};
           for (const row of settingsRes.data || []) settingsObj[row.key] = row.value;
@@ -304,7 +305,7 @@ export const lbcApi = {
 
           return {
             site_settings: settingsObj as SiteSettings,
-            visitors_count: 0,
+            visitors_count: visitorsRes?.error ? 0 : Number(visitorsRes?.data ?? 0),
             blood_request_summary: requestSummary,
             stats: {
               verified_donors: totalVerifiedDonors,
@@ -335,9 +336,20 @@ export const lbcApi = {
     return cachedApiFetch('/api/public/homepage', 45 * 1000, 'homepage');
   },
 
+  async getVisitorsCount(): Promise<{ visitors_count: number }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.rpc('get_site_visitors');
+      if (error) return { visitors_count: 0 };
+      return { visitors_count: Number(data ?? 0) };
+    }
+    return apiFetch('/api/public/visit');
+  },
+
   async trackVisit(): Promise<{ visitors_count: number }> {
     if (isSupabaseConfigured && supabase) {
-      return { visitors_count: 0 };
+      const { data, error } = await supabase.rpc('increment_site_visitors');
+      if (error) return { visitors_count: 0 };
+      return { visitors_count: Number(data ?? 0) };
     }
     return apiFetch('/api/public/visit', { method: 'POST' });
   },
@@ -397,6 +409,7 @@ export const lbcApi = {
       return {
         application: {
           ...insertPayload,
+          status: payload.public_display_consent ? 'approved' : 'pending',
           id: '',
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),

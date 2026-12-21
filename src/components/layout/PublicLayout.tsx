@@ -25,6 +25,8 @@ import { lbcApi } from '@/src/services/api';
 import { getTelHref, getWhatsAppUrl, sanitizeDisplayPhone } from '@/src/lib/utils';
 import type { SiteSettings } from '@/src/types/lbc';
 
+let visitTrackedThisLoad = false;
+
 export function PublicLayout() {
   const { user, isAdmin, logout } = useAuth();
   const { lang, setLang, t } = useLanguage();
@@ -59,17 +61,31 @@ export function PublicLayout() {
       .getHomepageData()
       .then((res) => {
         setSiteSettings(res.site_settings);
-        if (typeof res.visitors_count === 'number' && res.visitors_count > 0) {
-          setVisitorsCount(res.visitors_count);
+        if (typeof res.visitors_count === 'number' && res.visitors_count >= 0) {
+          setVisitorsCount((prev) => (prev === null || res.visitors_count! > prev ? res.visitors_count! : prev));
         }
       })
       .catch(() => {});
+
+    if (!visitTrackedThisLoad) {
+      visitTrackedThisLoad = true;
+      lbcApi
+        .trackVisit()
+        .then((res) => {
+          if (typeof res.visitors_count === 'number' && res.visitors_count >= 0) {
+            setVisitorsCount(res.visitors_count);
+          }
+        })
+        .catch(() => {
+          visitTrackedThisLoad = false;
+        });
+    }
   }, []);
 
   const contact = siteSettings?.contact;
   const displayAddress = contact?.address || 'Malangwa, Sarlahi, Nepal, 45800';
   const displayPhone = sanitizeDisplayPhone(contact?.phone, '+977 970-9030500');
-  const displayEmail = contact?.email || 'contact@laxmibloodconnect.org';
+  const displayEmail = contact?.email || 'laxmibloodconnects@gmail.com';
 
   const primaryNav = [
     { to: '/', label: t('nav.home') },
@@ -116,13 +132,16 @@ export function PublicLayout() {
                 </span>
               </a>
 
-              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-xs font-medium">
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-xs font-medium"
+                aria-label="Total website visitors"
+              >
                 <Eye className="h-3.5 w-3.5 shrink-0" />
                 <span>
                   {t('common.visitors')}
-                  {visitorsCount && visitorsCount > 0 ? (
-                    <strong className="ml-1 font-bold">{visitorsCount}</strong>
-                  ) : null}
+                  <strong className="ml-1 font-bold font-mono-num tabular-nums">
+                    {visitorsCount !== null ? visitorsCount.toLocaleString() : '—'}
+                  </strong>
                 </span>
               </span>
             </div>
@@ -130,13 +149,15 @@ export function PublicLayout() {
             <div className="flex items-center gap-2.5 ml-auto">
               {/* Social icons on tablet/desktop */}
               <div className="hidden sm:flex items-center gap-1.5">
-                <Link
-                  to="/#contact"
-                  aria-label="Laxmi Blood Connects Facebook updates"
+                <a
+                  href="https://www.facebook.com/LBC.nepal"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Laxmi Blood Connects on Facebook"
                   className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
                 >
                   <Facebook className="h-3.5 w-3.5" />
-                </Link>
+                </a>
                 <Link
                   to="/#contact"
                   aria-label="Laxmi Blood Connects Twitter updates"
@@ -145,19 +166,21 @@ export function PublicLayout() {
                   <Twitter className="h-3.5 w-3.5" />
                 </Link>
                 <a
-                  href={`mailto:${displayEmail}`}
-                  aria-label="Email Laxmi Blood Connects"
+                  href="mailto:laxmibloodconnects@gmail.com"
+                  aria-label="Email Laxmi Blood Connects at laxmibloodconnects@gmail.com"
                   className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
                 >
                   <Mail className="h-3.5 w-3.5" />
                 </a>
-                <Link
-                  to="/gallery"
-                  aria-label="Laxmi Blood Connects photo gallery"
+                <a
+                  href="https://www.instagram.com/lbc.nepal?dmpr=eHk3MmRhNHpidWl3"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Laxmi Blood Connects on Instagram"
                   className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
                 >
                   <Instagram className="h-3.5 w-3.5" />
-                </Link>
+                </a>
                 <Link
                   to="/blogs"
                   aria-label="Laxmi Blood Connects community stories"
