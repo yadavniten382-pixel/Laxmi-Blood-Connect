@@ -393,7 +393,9 @@ export function AdminBloodRequestsPage() {
       await lbcApi.updateAdminBloodRequest(id, { status });
       toast.success(
         status === 'fulfilled'
-          ? 'Marked fulfilled — public pending count decreased and fulfilled count increased.'
+          ? 'Marked fulfilled — removed from SOS Help, public pending count decreased and fulfilled count increased.'
+          : status === 'verified'
+          ? 'Marked verified — patient details and contact number are now live on the public SOS Help page.'
           : `Blood request marked as ${status}.`
       );
       load();
@@ -407,7 +409,7 @@ export function AdminBloodRequestsPage() {
       <div>
         <h1 className="font-display text-2xl font-bold text-[#252525]">Blood Request Management</h1>
         <p className="text-sm text-gray-600 mt-1">
-          Changes here instantly update the public Pending, Fulfilled, and Total Blood Requests counters.
+          Changes here instantly update the public counters. Requests marked <strong>Verified</strong> appear with full details and contact numbers on the public <strong>SOS Help</strong> page until fulfilled or cancelled.
         </p>
       </div>
 
@@ -1021,9 +1023,30 @@ export function AdminAmbulancesPage() {
     is_published: true,
   });
 
+  const emptyForm = {
+    service_name: '',
+    provider_name: '',
+    contact_number: '',
+    province_id: '',
+    district_id: '',
+    municipality_id: '',
+    address: '',
+    service_details: '',
+    availability_status: 'available',
+    google_maps_url: '',
+    latitude: '',
+    longitude: '',
+    is_published: true,
+  };
+  const [saving, setSaving] = useState(false);
+
   const load = async () => {
-    const res = await lbcApi.getAdminAmbulances();
-    setItems(res.ambulances);
+    try {
+      const res = await lbcApi.getAdminAmbulances();
+      setItems(res.ambulances);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load ambulances');
+    }
   };
 
   useEffect(() => {
@@ -1032,19 +1055,26 @@ export function AdminAmbulancesPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      ...form,
-      latitude: form.latitude ? Number(form.latitude) : null,
-      longitude: form.longitude ? Number(form.longitude) : null,
-    };
-    if (editing) {
-      await lbcApi.updateAdminAmbulance(editing.id, payload);
-    } else {
-      await lbcApi.createAdminAmbulance(payload);
+    setSaving(true);
+    try {
+      const payload = {
+        ...form,
+        latitude: form.latitude ? Number(form.latitude) : null,
+        longitude: form.longitude ? Number(form.longitude) : null,
+      };
+      if (editing) {
+        await lbcApi.updateAdminAmbulance(editing.id, payload);
+      } else {
+        await lbcApi.createAdminAmbulance(payload);
+      }
+      toast.success('Ambulance record saved');
+      setModalOpen(false);
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save ambulance record');
+    } finally {
+      setSaving(false);
     }
-    toast.success('Ambulance record saved');
-    setModalOpen(false);
-    load();
   };
 
   return (
@@ -1054,6 +1084,7 @@ export function AdminAmbulancesPage() {
         <Button
           onClick={() => {
             setEditing(null);
+            setForm(emptyForm);
             setModalOpen(true);
           }}
         >
@@ -1168,7 +1199,7 @@ export function AdminAmbulancesPage() {
               </div>
             </div>
             <div className="flex justify-end">
-              <Button type="submit">Save Ambulance</Button>
+              <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save Ambulance'}</Button>
             </div>
           </form>
         </DialogContent>
@@ -1181,8 +1212,13 @@ export function AdminAmbulancesPage() {
         description="Remove this ambulance provider from the public directory?"
         onConfirm={async () => {
           if (deleteId) {
-            await lbcApi.deleteAdminAmbulance(deleteId);
-            load();
+            try {
+              await lbcApi.deleteAdminAmbulance(deleteId);
+              toast.success('Ambulance service deleted');
+              await load();
+            } catch (err: any) {
+              toast.error(err?.message || 'Failed to delete ambulance service');
+            }
           }
         }}
       />

@@ -18,6 +18,9 @@ const AdminLayout = lazy(() =>
 const DonorDirectoryPage = lazy(() =>
   import('@/src/pages/public/DonorDirectoryPage').then((m) => ({ default: m.DonorDirectoryPage }))
 );
+const SosHelpPage = lazy(() =>
+  import('@/src/pages/public/SosHelpPage').then((m) => ({ default: m.SosHelpPage }))
+);
 const DonorRegisterPage = lazy(() =>
   import('@/src/pages/public/DonorRegisterPage').then((m) => ({ default: m.DonorRegisterPage }))
 );
@@ -153,6 +156,7 @@ export default function App() {
               <Route element={<PublicLayout />}>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/donors" element={<DonorDirectoryPage />} />
+                <Route path="/sos" element={<SosHelpPage />} />
                 <Route path="/donor-register" element={<DonorRegisterPage />} />
                 <Route path="/hospitals" element={<HospitalsPage />} />
                 <Route path="/ambulances" element={<AmbulancesPage />} />

@@ -186,6 +186,29 @@ export async function uploadFileToStorage(
   return result.url;
 }
 
+export async function uploadImageWithFallback(
+  preferredBucket: string,
+  file: File,
+  fallbackBuckets: string[] = ['public-media', 'campaign-images', 'organization-logos']
+): Promise<string> {
+  const candidates = Array.from(new Set([preferredBucket, ...fallbackBuckets]));
+  let lastError: Error | null = null;
+  for (const bucket of candidates) {
+    try {
+      return await uploadFileToStorage(bucket, file);
+    } catch (err: any) {
+      lastError = err instanceof Error ? err : new Error(String(err || 'Upload failed'));
+      const msg = lastError.message.toLowerCase();
+      // Retry on bucket missing, policy mismatch, or mime rejection; stop on explicit auth/size errors
+      if (msg.includes('too large') || msg.includes('exceeded the maximum')) {
+        throw lastError;
+      }
+      continue;
+    }
+  }
+  throw lastError || new Error('Image upload failed. Please try pasting a direct https:// image URL.');
+}
+
 export const lbcApi = {
   // Locations
   async getLocations(): Promise<{
@@ -462,6 +485,21 @@ export const lbcApi = {
     return cachedApiFetch('/api/blood-requests', 15 * 1000);
   },
 
+  async getVerifiedSosRequests(): Promise<{ requests: BloodRequest[] }> {
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const res = await supabase.rpc('get_verified_sos_requests');
+        if (res.error || !Array.isArray(res.data)) {
+          return { requests: [] };
+        }
+        return { requests: res.data as BloodRequest[] };
+      } catch {
+        return { requests: [] };
+      }
+    }
+    return apiFetch('/api/sos-requests');
+  },
+
   async submitBloodRequest(payload: Partial<BloodRequest>): Promise<{ request: BloodRequest }> {
     if (isSupabaseConfigured && supabase) {
       const { data: userData } = await supabase.auth.getUser();
@@ -718,23 +756,128 @@ export const lbcApi = {
     beneficiaries: BeneficiaryApplication[];
     verified_donations: Array<{ id: string; donor_name: string; amount: number; payment_date: string; message?: string }>;
   }> {
+    if (isSupabaseConfigured && supabase) {
+      const [payRes, benRes, donRes] = await Promise.all([
+        supabase.from('organization_payment_settings').select('*').eq('is_active', true).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+        supabase.from('public_beneficiaries_view').select('*').order('created_at', { ascending: false }),
+        supabase.from('donations').select('id,donor_name,amount,payment_date,message').eq('status', 'verified').order('payment_date', { ascending: false }).limit(20),
+      ]);
+      const defaultPay: OrganizationPaymentSettings = {
+        id: 'default',
+        organization_name: 'Laxmi Blood Connects (LBC)',
+        qr_code_url: '',
+        bank_name: '',
+        account_name: 'Laxmi Blood Connects',
+        account_number: '',
+        branch: '',
+        payment_instructions: 'Scan the official QR code or transfer directly to our bank account, then submit your receipt for verification.',
+        donation_purpose: 'Supports voluntary blood donation camps and emergency coordination across Nepal.',
+        donation_info: 'All donations are manually verified by LBC administrators.',
+        updated_at: new Date().toISOString(),
+      };
+      return {
+        payment_settings: payRes.data ? ({ ...defaultPay, ...(payRes.data as any) }) : defaultPay,
+        beneficiaries: (benRes.data || []) as BeneficiaryApplication[],
+        verified_donations: (donRes.data || []) as any[],
+      };
+    }
     return apiFetch('/api/fundraising');
   },
 
   async submitDonation(payload: Partial<OrganizationDonation>): Promise<{ donation: OrganizationDonation }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data: userData } = await supabase.auth.getUser();
+      const row = {
+        user_id: userData.user?.id || null,
+        donor_name: String(payload.donor_name || '').trim(),
+        phone: String(payload.phone || '').trim(),
+        email: payload.email ? String(payload.email).trim() : null,
+        amount: Number(payload.amount || 0),
+        transaction_reference: String(payload.transaction_reference || '').trim(),
+        payment_date: String(payload.payment_date || new Date().toISOString().slice(0, 10)),
+        receipt_url: String(payload.receipt_url || '').trim(),
+        message: payload.message ? String(payload.message).trim() : null,
+        status: 'pending_verification',
+      };
+      const { data, error } = await supabase.from('donations').insert(row).select('*').single();
+      if (error) throw new Error(error.message);
+      return { donation: data as OrganizationDonation };
+    }
     return apiFetch('/api/donations', { method: 'POST', body: JSON.stringify(payload) });
   },
 
   async submitBeneficiaryApplication(payload: Partial<BeneficiaryApplication>): Promise<{ application: BeneficiaryApplication }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data: userData } = await supabase.auth.getUser();
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const toUuid = (v?: string | null) => (v && uuidRe.test(String(v)) ? String(v) : null);
+      const row = {
+        user_id: userData.user?.id || null,
+        full_name: String(payload.full_name || '').trim(),
+        public_display_name: payload.public_display_name ? String(payload.public_display_name).trim() : String(payload.full_name || '').trim(),
+        case_title: String(payload.case_title || '').trim(),
+        contact_number: String(payload.contact_number || '').trim(),
+        email: payload.email ? String(payload.email).trim() : null,
+        province_id: toUuid(payload.province_id),
+        district_id: toUuid(payload.district_id),
+        municipality_id: toUuid(payload.municipality_id),
+        address: String(payload.address || '').trim(),
+        reason_for_assistance: String(payload.reason_for_assistance || '').trim(),
+        required_amount: Number(payload.required_amount || 0),
+        detailed_description: String(payload.detailed_description || '').trim(),
+        medical_document_url: String(payload.medical_document_url || '').trim(),
+        applicant_photo_url: payload.applicant_photo_url ? String(payload.applicant_photo_url).trim() : null,
+        bank_details: String(payload.bank_details || '').trim(),
+        status: 'pending',
+        is_public: false,
+      };
+      const { data, error } = await supabase.from('beneficiary_applications').insert(row).select('*').single();
+      if (error) throw new Error(error.message);
+      return { application: data as BeneficiaryApplication };
+    }
     return apiFetch('/api/beneficiaries', { method: 'POST', body: JSON.stringify(payload) });
   },
 
   async submitBeneficiaryDonation(payload: Partial<BeneficiaryDonation>): Promise<{ donation: BeneficiaryDonation }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data: userData } = await supabase.auth.getUser();
+      const row = {
+        beneficiary_id: String(payload.beneficiary_id || '').trim(),
+        user_id: userData.user?.id || null,
+        donor_name: String(payload.donor_name || '').trim(),
+        phone: String(payload.phone || '').trim(),
+        email: payload.email ? String(payload.email).trim() : null,
+        amount: Number(payload.amount || 0),
+        transaction_reference: String(payload.transaction_reference || '').trim(),
+        payment_date: String(payload.payment_date || new Date().toISOString().slice(0, 10)),
+        receipt_url: String(payload.receipt_url || '').trim(),
+        message: payload.message ? String(payload.message).trim() : null,
+        status: 'pending_verification',
+      };
+      const { data, error } = await supabase.from('beneficiary_donations').insert(row).select('*').single();
+      if (error) throw new Error(error.message);
+      return { donation: data as BeneficiaryDonation };
+    }
     return apiFetch('/api/beneficiary-donations', { method: 'POST', body: JSON.stringify(payload) });
   },
 
   // Feedback
   async submitFeedback(payload: Partial<FeedbackItem>): Promise<{ feedback: FeedbackItem }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data: userData } = await supabase.auth.getUser();
+      const row = {
+        user_id: userData.user?.id || null,
+        name: String(payload.name || '').trim(),
+        email: payload.email ? String(payload.email).trim() : null,
+        category: String(payload.category || 'General').trim(),
+        rating: Number(payload.rating || 5),
+        message: String(payload.message || '').trim(),
+        status: 'new',
+      };
+      const { data, error } = await supabase.from('feedback').insert(row).select('*').single();
+      if (error) throw new Error(error.message);
+      return { feedback: data as FeedbackItem };
+    }
     return apiFetch('/api/feedback', { method: 'POST', body: JSON.stringify(payload) });
   },
 
@@ -1311,45 +1454,195 @@ export const lbcApi = {
   },
 
   async getAdminAmbulances(): Promise<{ ambulances: AmbulanceService[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.from('ambulance_services').select('*').order('created_at', { ascending: false });
+      if (error) throw new Error(error.message);
+      return { ambulances: (data || []) as AmbulanceService[] };
+    }
     return apiFetch('/api/admin/ambulances');
   },
   async createAdminAmbulance(body: Record<string, any>) {
+    if (isSupabaseConfigured && supabase) {
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const toUuid = (v: unknown) => (typeof v === 'string' && uuidRe.test(v) ? v : null);
+      const row = {
+        service_name: String(body.service_name || '').trim(),
+        provider_name: String(body.provider_name || '').trim(),
+        contact_number: String(body.contact_number || '').trim(),
+        province_id: toUuid(body.province_id),
+        district_id: toUuid(body.district_id),
+        municipality_id: toUuid(body.municipality_id),
+        address: String(body.address || '').trim(),
+        service_details: body.service_details ? String(body.service_details).trim() : null,
+        availability_status: ['available', 'on_call', 'unavailable'].includes(body.availability_status) ? body.availability_status : 'available',
+        latitude: body.latitude != null && body.latitude !== '' ? Number(body.latitude) : null,
+        longitude: body.longitude != null && body.longitude !== '' ? Number(body.longitude) : null,
+        is_published: body.is_published ?? true,
+      };
+      const { data, error } = await supabase.from('ambulance_services').insert(row).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ambulance: data as AmbulanceService };
+    }
     const res = await apiFetch('/api/admin/ambulances', { method: 'POST', body: JSON.stringify(body) });
     invalidatePublicCache('/api/ambulances');
     return res;
   },
   async updateAdminAmbulance(id: string, body: Record<string, any>) {
+    if (isSupabaseConfigured && supabase) {
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const toUuid = (v: unknown) => (typeof v === 'string' && uuidRe.test(v) ? v : null);
+      const patch: Record<string, any> = {
+        service_name: String(body.service_name || '').trim(),
+        provider_name: String(body.provider_name || '').trim(),
+        contact_number: String(body.contact_number || '').trim(),
+        province_id: toUuid(body.province_id),
+        district_id: toUuid(body.district_id),
+        municipality_id: toUuid(body.municipality_id),
+        address: String(body.address || '').trim(),
+        service_details: body.service_details ? String(body.service_details).trim() : null,
+        availability_status: ['available', 'on_call', 'unavailable'].includes(body.availability_status) ? body.availability_status : 'available',
+        latitude: body.latitude != null && body.latitude !== '' ? Number(body.latitude) : null,
+        longitude: body.longitude != null && body.longitude !== '' ? Number(body.longitude) : null,
+        is_published: body.is_published ?? true,
+        updated_at: new Date().toISOString(),
+      };
+      const { data, error } = await supabase.from('ambulance_services').update(patch).eq('id', id).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ambulance: data as AmbulanceService };
+    }
     const res = await apiFetch(`/api/admin/ambulances/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
     invalidatePublicCache('/api/ambulances');
     return res;
   },
   async deleteAdminAmbulance(id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('ambulance_services').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
     const res = await apiFetch(`/api/admin/ambulances/${id}`, { method: 'DELETE' });
     invalidatePublicCache('/api/ambulances');
     return res;
   },
 
   async getAdminCampaigns(): Promise<{ campaigns: Campaign[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.from('campaigns').select('*').order('event_date', { ascending: false });
+      if (error) throw new Error(error.message);
+      return { campaigns: (data || []) as Campaign[] };
+    }
     return apiFetch('/api/admin/campaigns');
   },
   async createAdminCampaign(body: Record<string, any>) {
-    return apiFetch('/api/admin/campaigns', { method: 'POST', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const row = {
+        title: String(body.title || '').trim(),
+        description: String(body.description || '').trim(),
+        cover_image: body.cover_image ? String(body.cover_image).trim() : null,
+        event_date: String(body.event_date || new Date().toISOString().slice(0, 10)),
+        event_time: String(body.event_time || '09:00 AM - 03:00 PM').trim(),
+        venue: String(body.venue || '').trim(),
+        organizer: String(body.organizer || 'Laxmi Blood Connects (LBC)').trim(),
+        supporting_partners: body.supporting_partners ? String(body.supporting_partners).trim() : null,
+        campaign_results: body.campaign_results ? String(body.campaign_results).trim() : null,
+        total_participants: Number(body.total_participants || 0),
+        blood_units_collected: Number(body.blood_units_collected || 0),
+        units_verified: Boolean(body.units_verified),
+        status: ['upcoming', 'ongoing', 'completed'].includes(body.status) ? body.status : 'upcoming',
+        is_published: body.is_published ?? true,
+      };
+      const { data, error } = await supabase.from('campaigns').insert(row).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { campaign: data as Campaign };
+    }
+    const res = await apiFetch('/api/admin/campaigns', { method: 'POST', body: JSON.stringify(body) });
+    invalidatePublicCache();
+    return res;
   },
   async updateAdminCampaign(id: string, body: Record<string, any>) {
-    return apiFetch(`/api/admin/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const patch = {
+        title: String(body.title || '').trim(),
+        description: String(body.description || '').trim(),
+        cover_image: body.cover_image ? String(body.cover_image).trim() : null,
+        event_date: String(body.event_date || new Date().toISOString().slice(0, 10)),
+        event_time: String(body.event_time || '09:00 AM - 03:00 PM').trim(),
+        venue: String(body.venue || '').trim(),
+        organizer: String(body.organizer || 'Laxmi Blood Connects (LBC)').trim(),
+        supporting_partners: body.supporting_partners ? String(body.supporting_partners).trim() : null,
+        campaign_results: body.campaign_results ? String(body.campaign_results).trim() : null,
+        total_participants: Number(body.total_participants || 0),
+        blood_units_collected: Number(body.blood_units_collected || 0),
+        units_verified: Boolean(body.units_verified),
+        status: ['upcoming', 'ongoing', 'completed'].includes(body.status) ? body.status : 'upcoming',
+        is_published: body.is_published ?? true,
+        updated_at: new Date().toISOString(),
+      };
+      const { data, error } = await supabase.from('campaigns').update(patch).eq('id', id).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { campaign: data as Campaign };
+    }
+    const res = await apiFetch(`/api/admin/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    invalidatePublicCache();
+    return res;
   },
   async deleteAdminCampaign(id: string) {
-    return apiFetch(`/api/admin/campaigns/${id}`, { method: 'DELETE' });
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('campaigns').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/campaigns/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
   },
 
   async getAdminBlogs(): Promise<{ blogs: BlogPost[]; categories: BlogCategory[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const [blogsRes, catsRes] = await Promise.all([
+        supabase.from('blogs').select('*, blog_categories(name)').order('created_at', { ascending: false }),
+        supabase.from('blog_categories').select('*').order('name', { ascending: true }),
+      ]);
+      if (blogsRes.error) throw new Error(blogsRes.error.message);
+      if (catsRes.error) throw new Error(catsRes.error.message);
+      return {
+        blogs: (blogsRes.data || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })) as BlogPost[],
+        categories: (catsRes.data || []) as BlogCategory[],
+      };
+    }
     return apiFetch('/api/admin/blogs');
   },
   async updateAdminBlog(id: string, body: Partial<BlogPost>) {
-    return apiFetch(`/api/admin/blogs/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const patch: Record<string, any> = { ...body, updated_at: new Date().toISOString() };
+      if (body.status === 'approved' && !body.published_at) {
+        patch.published_at = new Date().toISOString();
+      }
+      const { data, error } = await supabase.from('blogs').update(patch).eq('id', id).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { blog: data as BlogPost };
+    }
+    const res = await apiFetch(`/api/admin/blogs/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    invalidatePublicCache();
+    return res;
   },
   async deleteAdminBlog(id: string) {
-    return apiFetch(`/api/admin/blogs/${id}`, { method: 'DELETE' });
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('blogs').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/blogs/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
   },
 
   async getAdminFundraising(): Promise<{
@@ -1358,19 +1651,180 @@ export const lbcApi = {
     beneficiaries: BeneficiaryApplication[];
     beneficiary_donations: BeneficiaryDonation[];
   }> {
+    if (isSupabaseConfigured && supabase) {
+      const [payRes, donRes, benRes, benDonRes] = await Promise.all([
+        supabase.from('organization_payment_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+        supabase.from('donations').select('*').order('created_at', { ascending: false }),
+        supabase.from('beneficiary_applications').select('*').order('created_at', { ascending: false }),
+        supabase.from('beneficiary_donations').select('*, beneficiary_applications(case_title)').order('created_at', { ascending: false }),
+      ]);
+      if (payRes.error) throw new Error(payRes.error.message);
+      if (donRes.error) throw new Error(donRes.error.message);
+      if (benRes.error) throw new Error(benRes.error.message);
+      if (benDonRes.error) throw new Error(benDonRes.error.message);
+
+      const defaultPay: OrganizationPaymentSettings = {
+        id: '',
+        organization_name: 'Laxmi Blood Connects (LBC)',
+        qr_code_url: '',
+        bank_name: '',
+        account_name: 'Laxmi Blood Connects',
+        account_number: '',
+        branch: '',
+        payment_instructions: 'Scan the official QR code or transfer directly to the bank account below, then submit your transaction reference and receipt screenshot for admin verification.',
+        donation_purpose: 'Supports voluntary blood donation camps, emergency coordination, and verified patient assistance across Nepal.',
+        donation_info: 'All donations are manually verified by LBC administrators before appearing publicly.',
+        updated_at: new Date().toISOString(),
+      };
+      return {
+        payment_settings: payRes.data ? ({ ...defaultPay, ...(payRes.data as any) }) : defaultPay,
+        donations: (donRes.data || []) as OrganizationDonation[],
+        beneficiaries: (benRes.data || []) as BeneficiaryApplication[],
+        beneficiary_donations: (benDonRes.data || []).map((p: any) => ({
+          ...p,
+          beneficiary_title: p.beneficiary_applications?.case_title || 'Patient Case',
+        })) as BeneficiaryDonation[],
+      };
+    }
     return apiFetch('/api/admin/fundraising');
   },
   async updatePaymentSettings(body: Partial<OrganizationPaymentSettings>) {
-    return apiFetch('/api/admin/payment-settings', { method: 'PUT', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const payload = {
+        organization_name: String(body.organization_name || 'Laxmi Blood Connects (LBC)').trim(),
+        qr_code_url: body.qr_code_url ? String(body.qr_code_url).trim() : null,
+        bank_name: String(body.bank_name || '').trim(),
+        account_name: String(body.account_name || '').trim(),
+        account_number: String(body.account_number || '').trim(),
+        branch: body.branch ? String(body.branch).trim() : null,
+        payment_instructions: String(body.payment_instructions || '').trim(),
+        donation_purpose: String(body.donation_purpose || '').trim(),
+        donation_info: String(body.donation_info || 'All donations are manually verified by LBC administrators.').trim(),
+        is_active: true,
+        updated_at: new Date().toISOString(),
+      };
+      const existingId = body.id && uuidRe.test(body.id) ? body.id : null;
+      if (existingId) {
+        const { data, error } = await supabase
+          .from('organization_payment_settings')
+          .update(payload)
+          .eq('id', existingId)
+          .select('*')
+          .single();
+        if (error) throw new Error(error.message);
+        invalidatePublicCache();
+        return { payment_settings: data as OrganizationPaymentSettings };
+      }
+      const { data: firstRow } = await supabase
+        .from('organization_payment_settings')
+        .select('id')
+        .limit(1)
+        .maybeSingle();
+      if (firstRow?.id) {
+        const { data, error } = await supabase
+          .from('organization_payment_settings')
+          .update(payload)
+          .eq('id', firstRow.id)
+          .select('*')
+          .single();
+        if (error) throw new Error(error.message);
+        invalidatePublicCache();
+        return { payment_settings: data as OrganizationPaymentSettings };
+      }
+      const { data, error } = await supabase
+        .from('organization_payment_settings')
+        .insert(payload)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { payment_settings: data as OrganizationPaymentSettings };
+    }
+    const res = (await apiFetch('/api/admin/payment-settings', { method: 'PUT', body: JSON.stringify(body) })) as {
+      payment_settings: OrganizationPaymentSettings;
+    };
+    invalidatePublicCache();
+    return res;
   },
   async reviewDonation(id: string, status: 'verified' | 'rejected' | 'pending_verification', admin_notes?: string) {
-    return apiFetch(`/api/admin/donations/${id}`, { method: 'PATCH', body: JSON.stringify({ status, admin_notes }) });
+    if (isSupabaseConfigured && supabase) {
+      const { data: userData } = await supabase.auth.getUser();
+      const patch: Record<string, any> = {
+        status,
+        admin_notes: admin_notes || null,
+        updated_at: new Date().toISOString(),
+      };
+      if (status === 'verified') {
+        patch.verified_by = userData.user?.id || null;
+        patch.verified_at = new Date().toISOString();
+      }
+      const { data, error } = await supabase.from('donations').update(patch).eq('id', id).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { donation: data as OrganizationDonation };
+    }
+    const res = await apiFetch(`/api/admin/donations/${id}`, { method: 'PATCH', body: JSON.stringify({ status, admin_notes }) });
+    invalidatePublicCache();
+    return res;
   },
   async updateBeneficiary(id: string, body: Partial<BeneficiaryApplication>) {
-    return apiFetch(`/api/admin/beneficiaries/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('beneficiary_applications')
+        .update({ ...body, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { beneficiary: data as BeneficiaryApplication };
+    }
+    const res = await apiFetch(`/api/admin/beneficiaries/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    invalidatePublicCache();
+    return res;
   },
   async reviewBeneficiaryDonation(id: string, status: 'verified' | 'rejected' | 'pending_verification') {
-    return apiFetch(`/api/admin/beneficiary-donations/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+    if (isSupabaseConfigured && supabase) {
+      const { data: existing, error: fetchErr } = await supabase
+        .from('beneficiary_donations')
+        .select('*')
+        .eq('id', id)
+        .single();
+      if (fetchErr) throw new Error(fetchErr.message);
+      const { data: userData } = await supabase.auth.getUser();
+      const { data, error } = await supabase
+        .from('beneficiary_donations')
+        .update({
+          status,
+          verified_by: status === 'verified' ? userData.user?.id || null : null,
+          verified_at: status === 'verified' ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      if (status === 'verified' && existing.status !== 'verified' && existing.beneficiary_id) {
+        const { data: benRow } = await supabase
+          .from('beneficiary_applications')
+          .select('collected_amount')
+          .eq('id', existing.beneficiary_id)
+          .single();
+        if (benRow) {
+          const nextAmount = Number(benRow.collected_amount || 0) + Number(existing.amount || 0);
+          await supabase
+            .from('beneficiary_applications')
+            .update({ collected_amount: nextAmount, updated_at: new Date().toISOString() })
+            .eq('id', existing.beneficiary_id);
+        }
+      }
+      invalidatePublicCache();
+      return { donation: data as BeneficiaryDonation };
+    }
+    const res = await apiFetch(`/api/admin/beneficiary-donations/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+    invalidatePublicCache();
+    return res;
   },
 
   async getAdminPartners(): Promise<{ partners: PartnerOrganization[] }> {
@@ -1530,24 +1984,114 @@ export const lbcApi = {
   },
 
   async getAdminFeedback(): Promise<{ feedback: FeedbackItem[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase.from('feedback').select('*').order('created_at', { ascending: false });
+      if (error) throw new Error(error.message);
+      return { feedback: (data || []) as FeedbackItem[] };
+    }
     return apiFetch('/api/admin/feedback');
   },
   async updateAdminFeedback(id: string, body: Partial<FeedbackItem>) {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('feedback')
+        .update({ ...body, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('*')
+        .single();
+      if (error) throw new Error(error.message);
+      return { feedback: data as FeedbackItem };
+    }
     return apiFetch(`/api/admin/feedback/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
   },
   async deleteAdminFeedback(id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.from('feedback').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      return { ok: true };
+    }
     return apiFetch(`/api/admin/feedback/${id}`, { method: 'DELETE' });
   },
 
   async updateSiteSettings(body: Partial<SiteSettings>) {
-    return apiFetch('/api/admin/site-settings', { method: 'PUT', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const allowedKeys: Array<keyof SiteSettings> = [
+        'emergency_banner',
+        'hero',
+        'about',
+        'contact',
+        'terms_conditions',
+        'portal_card_images',
+        'explore_cards',
+        'text_overrides',
+      ];
+      const rows = allowedKeys
+        .filter((k) => body[k] !== undefined)
+        .map((k) => ({
+          key: k,
+          value: body[k] as any,
+          updated_at: new Date().toISOString(),
+        }));
+      if (rows.length > 0) {
+        const { error } = await supabase.from('site_settings').upsert(rows, { onConflict: 'key' });
+        if (error) throw new Error(error.message);
+      }
+      invalidatePublicCache();
+      if (body.text_overrides && typeof body.text_overrides === 'object') {
+        window.dispatchEvent(new CustomEvent('lbc:text-overrides-updated', { detail: body.text_overrides }));
+      }
+      return { site_settings: body };
+    }
+    const res = await apiFetch('/api/admin/site-settings', { method: 'PUT', body: JSON.stringify(body) });
+    invalidatePublicCache();
+    if (body.text_overrides && typeof body.text_overrides === 'object') {
+      window.dispatchEvent(new CustomEvent('lbc:text-overrides-updated', { detail: body.text_overrides }));
+    }
+    return res;
   },
 
   async createLocation(level: 'provinces' | 'districts' | 'municipalities' | 'wards', body: Record<string, any>) {
-    return apiFetch(`/api/admin/locations/${level}`, { method: 'POST', body: JSON.stringify(body) });
+    if (isSupabaseConfigured && supabase) {
+      const tableMap = {
+        provinces: 'locations_provinces',
+        districts: 'locations_districts',
+        municipalities: 'locations_municipalities',
+        wards: 'locations_wards',
+      } as const;
+      const payload =
+        level === 'wards'
+          ? {
+              municipality_id: body.municipality_id,
+              ward_number: Number(body.ward_number || 1),
+              name: body.name || `Ward ${Number(body.ward_number || 1)}`,
+              is_active: true,
+            }
+          : { ...body, is_active: true };
+      const { data, error } = await supabase.from(tableMap[level]).insert(payload as any).select('*').single();
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { item: data };
+    }
+    const res = await apiFetch(`/api/admin/locations/${level}`, { method: 'POST', body: JSON.stringify(body) });
+    invalidatePublicCache();
+    return res;
   },
   async deleteLocation(level: 'provinces' | 'districts' | 'municipalities' | 'wards', id: string) {
-    return apiFetch(`/api/admin/locations/${level}/${id}`, { method: 'DELETE' });
+    if (isSupabaseConfigured && supabase) {
+      const tableMap = {
+        provinces: 'locations_provinces',
+        districts: 'locations_districts',
+        municipalities: 'locations_municipalities',
+        wards: 'locations_wards',
+      } as const;
+      const { error } = await supabase.from(tableMap[level]).delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/locations/${level}/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
   },
 
   async getAdminEmailNotifications(): Promise<{
@@ -1555,6 +2099,19 @@ export const lbcApi = {
     notification_email: string;
     logs: EmailNotificationLog[];
   }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data } = await supabase
+        .from('site_settings')
+        .select('value')
+        .eq('key', 'contact')
+        .maybeSingle();
+      const email = (data?.value as any)?.email || 'laxmibloodconnects@gmail.com';
+      return {
+        smtp_configured: false,
+        notification_email: email,
+        logs: [],
+      };
+    }
     return apiFetch('/api/admin/email-notifications');
   },
 

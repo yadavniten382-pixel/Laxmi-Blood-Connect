@@ -2167,6 +2167,40 @@ async function startServer() {
     });
   });
 
+  app.get('/api/sos-requests', (_req, res) => {
+    const urgencyRank: Record<string, number> = { critical: 0, urgent: 1, standard: 2 };
+    const verifiedRequests = db.blood_requests
+      .filter((r) => r.status === 'verified')
+      .slice()
+      .sort((a, b) => {
+        const ua = urgencyRank[String(a.urgency || 'standard')] ?? 3;
+        const ub = urgencyRank[String(b.urgency || 'standard')] ?? 3;
+        if (ua !== ub) return ua - ub;
+        return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+      })
+      .map((r) => ({
+        id: r.id,
+        patient_name: r.patient_name,
+        required_blood_group: r.required_blood_group,
+        blood_component: r.blood_component || '',
+        hospital_name: r.hospital_name,
+        department: r.department || '',
+        bed_number: r.bed_number || '',
+        requisition_photo_url: r.requisition_photo_url || '',
+        location: r.location,
+        province_id: r.province_id || '',
+        district_id: r.district_id || '',
+        required_date: r.required_date,
+        contact_details: r.contact_details,
+        urgency: r.urgency,
+        units_needed: r.units_needed,
+        additional_info: r.additional_info || '',
+        status: r.status,
+        created_at: r.created_at,
+      }));
+    res.json({ requests: verifiedRequests });
+  });
+
   app.post('/api/blood-requests', (req: AuthedRequest, res) => {
     const body = req.body || {};
     if (!body.patient_name || !body.required_blood_group || !body.hospital_name || !body.location || !body.required_date || !body.contact_details) {

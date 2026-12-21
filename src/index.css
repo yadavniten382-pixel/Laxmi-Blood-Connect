@@ -151,3 +151,24 @@
 .animate-lbc-marquee-rtl:hover {
   animation-play-state: paused;
 }
+
+@keyframes lbc-sos-blink {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 2px 0 #7f1d1d, 0 0 0 0 rgba(220, 38, 38, 0.55);
+  }
+  50% {
+    opacity: 0.78;
+    box-shadow: 0 2px 0 #7f1d1d, 0 0 0 5px rgba(220, 38, 38, 0);
+  }
+}
+
+.animate-sos-blink {
+  animation: lbc-sos-blink 1.15s ease-in-out infinite;
+}
+
+.animate-sos-blink:active {
+  animation: none;
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #7f1d1d;
+}

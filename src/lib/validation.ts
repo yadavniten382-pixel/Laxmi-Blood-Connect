@@ -91,7 +91,7 @@ export const donorRegistrationSchema = z
     district_id: z.string().min(1, 'Select permanent district'),
     municipality_id: z.string().min(1, 'Select permanent municipality'),
     ward_id: z.string().optional(),
-    address: z.string().min(3, 'Permanent street or tole address is required'),
+    address: z.string().optional().or(z.literal('')),
     temporary_same_as_permanent: z.boolean().default(true),
     temporary_province_id: z.string().optional().or(z.literal('')),
     temporary_district_id: z.string().optional().or(z.literal('')),

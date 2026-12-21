@@ -1,18 +1,20 @@
-import { useEffect, useState } from 'react';
-import { Download, Mail, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Download, Eye, EyeOff, Globe, Mail, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, Upload } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { StatusTag } from '@/src/components/common/StatusTag';
+import { DEFAULT_TRANSLATIONS, useLanguage, type TextOverridesMap } from '@/src/context/LanguageContext';
 import { useLocations } from '@/src/hooks/useLocations';
-import { lbcApi, uploadFileToStorage } from '@/src/services/api';
-import { formatCurrencyNPR, formatDate } from '@/src/lib/utils';
+import { lbcApi, uploadFileToStorage, uploadImageWithFallback } from '@/src/services/api';
+import { formatCurrencyNPR, formatDate, isSafeImageUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type {
   AdminActivityLog,
   AdminOverviewStats,
   EmailNotificationLog,
+  ExploreCardConfig,
   FeedbackItem,
   OrganizationPaymentSettings,
   PartnerOrganization,
@@ -568,8 +570,12 @@ export function AdminFeedbackPage() {
   const [items, setItems] = useState<FeedbackItem[]>([]);
 
   const load = async () => {
-    const res = await lbcApi.getAdminFeedback();
-    setItems(res.feedback);
+    try {
+      const res = await lbcApi.getAdminFeedback();
+      setItems(res.feedback);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load feedback');
+    }
   };
 
   useEffect(() => {
@@ -581,151 +587,693 @@ export function AdminFeedbackPage() {
       <h1 className="font-display text-2xl font-bold text-[#252525]">Feedback Management</h1>
       <Card>
         <CardContent className="pt-6 space-y-3">
-          {items.map((f) => (
-            <div key={f.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <p className="font-semibold text-sm">{f.name} · <span className="text-xs text-gray-500">{f.category} · Rating {f.rating}/5</span></p>
-                <p className="text-sm text-gray-700">{f.message}</p>
-                <p className="text-xs text-gray-400">{formatDate(f.created_at)}</p>
+          {items.length === 0 ? (
+            <p className="text-sm text-gray-500">No feedback submissions yet.</p>
+          ) : (
+            items.map((f) => (
+              <div key={f.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="font-semibold text-sm">{f.name} · <span className="text-xs text-gray-500">{f.category} · Rating {f.rating}/5</span></p>
+                  <p className="text-sm text-gray-700">{f.message}</p>
+                  <p className="text-xs text-gray-400">{formatDate(f.created_at)}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <SelectField
+                    className="h-8 text-xs w-28"
+                    value={f.status}
+                    onChange={async (e) => {
+                      try {
+                        await lbcApi.updateAdminFeedback(f.id, { status: e.target.value as any });
+                        toast.success('Feedback status updated');
+                        await load();
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to update feedback');
+                      }
+                    }}
+                  >
+                    <option value="new">New</option>
+                    <option value="reviewed">Reviewed</option>
+                    <option value="archived">Archived</option>
+                  </SelectField>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={async () => {
+                      try {
+                        await lbcApi.deleteAdminFeedback(f.id);
+                        toast.success('Feedback deleted');
+                        await load();
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to delete feedback');
+                      }
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <SelectField
-                  className="h-8 text-xs w-28"
-                  value={f.status}
-                  onChange={async (e) => {
-                    await lbcApi.updateAdminFeedback(f.id, { status: e.target.value as any });
-                    load();
-                  }}
-                >
-                  <option value="new">New</option>
-                  <option value="reviewed">Reviewed</option>
-                  <option value="archived">Archived</option>
-                </SelectField>
-                <Button size="sm" variant="ghost" onClick={async () => { await lbcApi.deleteAdminFeedback(f.id); load(); }}>
-                  <Trash2 className="h-4 w-4 text-[#A4161A]" />
-                </Button>
-              </div>
-            </div>
-          ))}
+            ))
+          )}
         </CardContent>
       </Card>
     </div>
   );
 }
 
-// ============================================================================
-// 15. WEBSITE CONTENT MANAGEMENT
-// ============================================================================
+const EXPLORE_CUSTOMIZER_DEFS: Array<{
+  route: string;
+  label: string;
+  titleKey: string;
+  descKey: string;
+  defaultImage: string;
+}> = [
+  { route: '/donors', label: 'Find Blood Donors', titleKey: 'hub.donors.title', descKey: 'hub.donors.desc', defaultImage: '/src/assets/images/portal_blood_donors_1797769397643.jpg' },
+  { route: '/donor-register', label: 'Become a Donor', titleKey: 'hub.register.title', descKey: 'hub.register.desc', defaultImage: '/src/assets/images/donor_community_avatar_1797585674080.jpg' },
+  { route: '/hospitals', label: 'Hospitals & Blood Banks', titleKey: 'hub.hospitals.title', descKey: 'hub.hospitals.desc', defaultImage: '/src/assets/images/hospital_blood_center_1797585672584.jpg' },
+  { route: '/ambulances', label: 'Emergency Ambulances', titleKey: 'hub.ambulances.title', descKey: 'hub.ambulances.desc', defaultImage: '/src/assets/images/portal_ambulance_nepal_1797769399385.jpg' },
+  { route: '/campaigns', label: 'Blood Campaigns', titleKey: 'hub.campaigns.title', descKey: 'hub.campaigns.desc', defaultImage: '/src/assets/images/campaign_community_drive_1797585672551.jpg' },
+  { route: '/gallery', label: 'Photo Gallery', titleKey: 'hub.gallery.title', descKey: 'hub.gallery.desc', defaultImage: '/src/assets/images/portal_gallery_community_1797769400368.jpg' },
+  { route: '/fundraising', label: 'Fundraising & Relief', titleKey: 'hub.fundraising.title', descKey: 'hub.fundraising.desc', defaultImage: '/src/assets/images/portal_fundraising_care_1797769400587.jpg' },
+  { route: '/blogs', label: 'Health Blog & Guides', titleKey: 'hub.blogs.title', descKey: 'hub.blogs.desc', defaultImage: '/src/assets/images/blog_blood_science_1797585674387.jpg' },
+];
+
+const TEXT_GROUP_LABELS: Record<string, string> = {
+  brand: 'Brand Name',
+  common: 'Common Buttons & Labels',
+  nav: 'Header Navigation',
+  hero: 'Hero Section & CTAs',
+  status: 'Live Blood Request Counters',
+  hub: 'Explore Portal Headings & Topics',
+  about: 'About, Mission & Vision',
+  team: 'Team Members Section',
+  partners: 'Supporting Organizations',
+  contact: 'Contact Desk',
+  footer: 'Footer & Links',
+  feedback: 'Feedback Page',
+  terms: 'Terms & Conditions Page',
+  gallery: 'Photo Gallery Page',
+};
+
 export function AdminContentSettingsPage() {
+  const { applyTextOverrides } = useLanguage();
   const [settings, setSettings] = useState<SiteSettings | null>(null);
+  const [exploreCards, setExploreCards] = useState<Record<string, ExploreCardConfig>>({});
+  const [textOverrides, setTextOverrides] = useState<TextOverridesMap>({});
+  const [activeTab, setActiveTab] = useState<'general' | 'explore' | 'all-text'>('general');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedGroup, setSelectedGroup] = useState('all');
+  const [saving, setSaving] = useState(false);
+  const [uploadingRoute, setUploadingRoute] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    lbcApi.getHomepageData().then((res) => setSettings(res.site_settings));
+    lbcApi
+      .getHomepageData()
+      .then((res) => {
+        const s = res.site_settings || ({} as SiteSettings);
+        const normalized: SiteSettings = {
+          emergency_banner: s.emergency_banner || { enabled: false, message: '', cta_text: 'Learn More', cta_link: '/donors' },
+          hero: s.hero || { headline: '', subheadline: '', primary_cta: 'Find Blood Now', secondary_cta: 'Become a Donor' },
+          about: s.about || { title: '', summary: '', mission: '', vision: '' },
+          contact: {
+            email: s.contact?.email || 'laxmibloodconnects@gmail.com',
+            phone: s.contact?.phone || PRIMARY_PHONE,
+            secondary_phone: s.contact?.secondary_phone || SECONDARY_PHONE,
+            emergency_hotline: s.contact?.emergency_hotline || PRIMARY_PHONE,
+            address: s.contact?.address || 'Malangwa, Sarlahi, Nepal, 45800',
+            hours: s.contact?.hours || '24/7 Emergency Coordination',
+          },
+          portal_card_images: s.portal_card_images || {},
+          explore_cards: s.explore_cards || {},
+          text_overrides: s.text_overrides || {},
+        };
+        setSettings(normalized);
+        setExploreCards(normalized.explore_cards || {});
+        setTextOverrides(normalized.text_overrides || {});
+      })
+      .catch((err: any) => {
+        setLoadError(err?.message || 'Failed to load website settings');
+        toast.error(err?.message || 'Failed to load website settings');
+      });
   }, []);
+
+  const translationGroups = useMemo(() => {
+    const keys = Object.keys(DEFAULT_TRANSLATIONS);
+    const groupSet = Array.from(new Set(keys.map((k) => k.split('.')[0])));
+    return groupSet;
+  }, []);
+
+  const filteredTranslationKeys = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return Object.keys(DEFAULT_TRANSLATIONS).filter((key) => {
+      const group = key.split('.')[0];
+      if (selectedGroup !== 'all' && group !== selectedGroup) return false;
+      if (!q) return true;
+      const def = DEFAULT_TRANSLATIONS[key];
+      const ov = textOverrides[key];
+      return (
+        key.toLowerCase().includes(q) ||
+        def.en.toLowerCase().includes(q) ||
+        def.ne.toLowerCase().includes(q) ||
+        String(ov?.en || '').toLowerCase().includes(q) ||
+        String(ov?.ne || '').toLowerCase().includes(q)
+      );
+    });
+  }, [searchQuery, selectedGroup, textOverrides]);
+
+  const modifiedTextCount = useMemo(() => {
+    return Object.values(textOverrides).filter((v) => Boolean(v?.en?.trim() || v?.ne?.trim())).length;
+  }, [textOverrides]);
+
+  const handleSaveAll = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!settings) return;
+    setSaving(true);
+    try {
+      // Clean empty overrides so defaults apply automatically when blank
+      const cleanedOverrides: TextOverridesMap = {};
+      for (const [k, val] of Object.entries(textOverrides)) {
+        const en = val?.en?.trim();
+        const ne = val?.ne?.trim();
+        if (en || ne) {
+          cleanedOverrides[k] = {
+            ...(en ? { en } : {}),
+            ...(ne ? { ne } : {}),
+          };
+        }
+      }
+
+      // Sync explore_cards image URLs with portal_card_images for full compatibility
+      const syncedPortalImages: Record<string, string> = { ...(settings.portal_card_images || {}) };
+      const cleanedExplore: Record<string, ExploreCardConfig> = {};
+      for (const def of EXPLORE_CUSTOMIZER_DEFS) {
+        const card = exploreCards[def.route];
+        if (!card) continue;
+        const img = String(card.image_url || '').trim();
+        if (img && !isSafeImageUrl(img)) {
+          toast.error(`Invalid image URL for "${def.label}". Use https://, http://, or a /path.`);
+          setSaving(false);
+          return;
+        }
+        cleanedExplore[def.route] = {
+          ...(card.title?.trim() ? { title: card.title.trim() } : {}),
+          ...(card.description?.trim() ? { description: card.description.trim() } : {}),
+          ...(card.button_label?.trim() ? { button_label: card.button_label.trim() } : {}),
+          ...(img ? { image_url: img } : {}),
+          visible: card.visible !== false,
+        };
+        if (img) syncedPortalImages[def.route] = img;
+      }
+
+      const payload: Partial<SiteSettings> = {
+        ...settings,
+        portal_card_images: syncedPortalImages,
+        explore_cards: cleanedExplore,
+        text_overrides: cleanedOverrides,
+      };
+      await lbcApi.updateSiteSettings(payload);
+      setTextOverrides(cleanedOverrides);
+      setExploreCards(cleanedExplore);
+      applyTextOverrides(cleanedOverrides);
+      toast.success('All website content saved and published live!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save website content');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loadError) {
+    return (
+      <Card>
+        <CardContent className="p-6 text-sm text-[#A4161A]">
+          Could not load website content settings: {loadError}
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (!settings) return <div className="h-48 bg-gray-200 rounded-xl animate-pulse" />;
 
   return (
-    <div className="space-y-6 max-w-4xl">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-[#252525]">Website Content Management</h1>
-        <p className="text-sm text-gray-600">Update homepage announcements, hero copy, mission/vision, and contact info dynamically.</p>
+    <div className="space-y-6 max-w-5xl">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">Full Website Content Customizer</h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Edit every section, every Explore Portal topic, and every single word on the public website live.
+          </p>
+        </div>
+        <Button onClick={() => handleSaveAll()} disabled={saving}>
+          <Save className="h-4 w-4" />
+          {saving ? 'Publishing...' : 'Save & Publish Live'}
+        </Button>
       </div>
 
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          await lbcApi.updateSiteSettings(settings);
-          toast.success('Homepage content saved');
-        }}
-        className="space-y-6"
-      >
-        <Card>
-          <CardHeader><CardTitle className="text-base">Emergency Announcement Bar</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <label className="flex items-center gap-2 text-xs font-medium">
-              <input
-                type="checkbox"
-                checked={settings.emergency_banner.enabled}
-                onChange={(e) => setSettings({ ...settings, emergency_banner: { ...settings.emergency_banner, enabled: e.target.checked } })}
-              />
-              Show Emergency Announcement Bar
-            </label>
-            <Input
-              value={settings.emergency_banner.message}
-              onChange={(e) => setSettings({ ...settings, emergency_banner: { ...settings.emergency_banner, message: e.target.value } })}
-            />
-          </CardContent>
-        </Card>
+      {/* Mode Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
+        {[
+          { id: 'general' as const, label: 'Hero, About & Contact' },
+          { id: 'explore' as const, label: 'Explore Portal Topics (8)' },
+          { id: 'all-text' as const, label: `Every Website Word (${modifiedTextCount} custom)` },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+              activeTab === tab.id
+                ? 'bg-[#D62828] text-white shadow-xs'
+                : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-        <Card>
-          <CardHeader><CardTitle className="text-base">Hero Section</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <Input
-              placeholder="Headline"
-              value={settings.hero.headline}
-              onChange={(e) => setSettings({ ...settings, hero: { ...settings.hero, headline: e.target.value } })}
-            />
-            <Textarea
-              rows={2}
-              placeholder="Subheadline"
-              value={settings.hero.subheadline}
-              onChange={(e) => setSettings({ ...settings, hero: { ...settings.hero, subheadline: e.target.value } })}
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader><CardTitle className="text-base">About, Mission & Vision</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            <Textarea
-              rows={2}
-              value={settings.about.summary}
-              onChange={(e) => setSettings({ ...settings, about: { ...settings.about, summary: e.target.value } })}
-            />
-            <Textarea
-              rows={2}
-              value={settings.about.mission}
-              onChange={(e) => setSettings({ ...settings, about: { ...settings.about, mission: e.target.value } })}
-            />
-            <Textarea
-              rows={2}
-              value={settings.about.vision}
-              onChange={(e) => setSettings({ ...settings, about: { ...settings.about, vision: e.target.value } })}
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader><CardTitle className="text-base">Contact Information</CardTitle></CardHeader>
-          <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-600">Notification &amp; Contact Email</label>
-              <Input type="email" value={settings.contact.email} onChange={(e) => setSettings({ ...settings, contact: { ...settings.contact, email: e.target.value } })} />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-gray-600">Contact &amp; WhatsApp Mobile Number</label>
+      {activeTab === 'general' && (
+        <form onSubmit={handleSaveAll} className="space-y-6">
+          <Card>
+            <CardHeader><CardTitle className="text-base">Emergency Announcement Bar</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="accent-[#D62828]"
+                  checked={settings.emergency_banner.enabled}
+                  onChange={(e) => setSettings({ ...settings, emergency_banner: { ...settings.emergency_banner, enabled: e.target.checked } })}
+                />
+                Show Emergency Announcement Bar
+              </label>
               <Input
-                value={settings.contact.phone}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    contact: { ...settings.contact, phone: e.target.value, emergency_hotline: e.target.value },
-                  })
-                }
+                placeholder="Announcement message..."
+                value={settings.emergency_banner.message}
+                onChange={(e) => setSettings({ ...settings, emergency_banner: { ...settings.emergency_banner, message: e.target.value } })}
               />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-gray-600">Office Address</label>
-              <Input value={settings.contact.address} onChange={(e) => setSettings({ ...settings, contact: { ...settings.contact, address: e.target.value } })} />
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
-        <div className="flex justify-end">
-          <Button type="submit">Save Website Content</Button>
+          <Card>
+            <CardHeader><CardTitle className="text-base">Hero Headline, Subheadline &amp; Buttons</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Main Headline</label>
+                <Input
+                  placeholder="Every Drop Connects a Life Across Nepal."
+                  value={settings.hero.headline}
+                  onChange={(e) => setSettings({ ...settings, hero: { ...settings.hero, headline: e.target.value } })}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Subheadline</label>
+                <Textarea
+                  rows={2}
+                  placeholder="Short description under the headline..."
+                  value={settings.hero.subheadline}
+                  onChange={(e) => setSettings({ ...settings, hero: { ...settings.hero, subheadline: e.target.value } })}
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-600">Primary Button Text</label>
+                  <Input
+                    placeholder="Find Blood Now"
+                    value={settings.hero.primary_cta}
+                    onChange={(e) => setSettings({ ...settings, hero: { ...settings.hero, primary_cta: e.target.value } })}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-600">Secondary Button Text</label>
+                  <Input
+                    placeholder="Become a Donor"
+                    value={settings.hero.secondary_cta}
+                    onChange={(e) => setSettings({ ...settings, hero: { ...settings.hero, secondary_cta: e.target.value } })}
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle className="text-base">About, Mission &amp; Vision</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">About Section Title</label>
+                <Input
+                  placeholder="About Laxmi Blood Connect (LBC)"
+                  value={settings.about.title}
+                  onChange={(e) => setSettings({ ...settings, about: { ...settings.about, title: e.target.value } })}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">About Summary</label>
+                <Textarea
+                  rows={3}
+                  value={settings.about.summary}
+                  onChange={(e) => setSettings({ ...settings, about: { ...settings.about, summary: e.target.value } })}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Our Mission</label>
+                <Textarea
+                  rows={2}
+                  value={settings.about.mission}
+                  onChange={(e) => setSettings({ ...settings, about: { ...settings.about, mission: e.target.value } })}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Our Vision</label>
+                <Textarea
+                  rows={2}
+                  value={settings.about.vision}
+                  onChange={(e) => setSettings({ ...settings, about: { ...settings.about, vision: e.target.value } })}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle className="text-base">Contact Information</CardTitle></CardHeader>
+            <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Notification &amp; Contact Email</label>
+                <Input type="email" value={settings.contact.email} onChange={(e) => setSettings({ ...settings, contact: { ...settings.contact, email: e.target.value } })} />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Primary Phone (All Call Buttons)</label>
+                <Input
+                  value={settings.contact.phone}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      contact: { ...settings.contact, phone: e.target.value, emergency_hotline: e.target.value },
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Secondary Phone (Display Only)</label>
+                <Input
+                  value={settings.contact.secondary_phone || ''}
+                  onChange={(e) => setSettings({ ...settings, contact: { ...settings.contact, secondary_phone: e.target.value } })}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Office Hours</label>
+                <Input
+                  value={settings.contact.hours || ''}
+                  onChange={(e) => setSettings({ ...settings, contact: { ...settings.contact, hours: e.target.value } })}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-gray-600">Office Address</label>
+                <Input value={settings.contact.address} onChange={(e) => setSettings({ ...settings, contact: { ...settings.contact, address: e.target.value } })} />
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="flex justify-end">
+            <Button type="submit" disabled={saving}>
+              <Save className="h-4 w-4" />
+              {saving ? 'Publishing...' : 'Save & Publish Live'}
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {activeTab === 'explore' && (
+        <div className="space-y-4">
+          <p className="text-xs text-gray-600">
+            Customize the title, short description, button label, image, and visibility of every single card in the homepage Explore Portal. Click <strong>Save &amp; Publish Live</strong> to update immediately.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {EXPLORE_CUSTOMIZER_DEFS.map((def) => {
+              const card = exploreCards[def.route] || {};
+              const isVisible = card.visible !== false;
+              const fallbackImg = settings.portal_card_images?.[def.route] || def.defaultImage;
+              const previewUrl = card.image_url?.trim() && isSafeImageUrl(card.image_url) ? card.image_url.trim() : fallbackImg;
+              const isUploading = uploadingRoute === def.route;
+
+              return (
+                <Card key={def.route} className={isVisible ? '' : 'opacity-65 border-dashed'}>
+                  <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">
+                    <div>
+                      <CardTitle className="text-sm font-bold">{def.label}</CardTitle>
+                      <p className="text-[11px] font-mono text-gray-500">{def.route}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setExploreCards((prev) => ({
+                          ...prev,
+                          [def.route]: { ...prev[def.route], visible: !isVisible },
+                        }))
+                      }
+                    >
+                      {isVisible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                      {isVisible ? 'Visible' : 'Hidden'}
+                    </Button>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-100">
+                      <img src={previewUrl} alt={def.label} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-gray-700">Card Title</label>
+                      <Input
+                        placeholder={DEFAULT_TRANSLATIONS[def.titleKey]?.en || def.label}
+                        value={card.title || ''}
+                        onChange={(e) =>
+                          setExploreCards((prev) => ({
+                            ...prev,
+                            [def.route]: { ...prev[def.route], title: e.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-gray-700">Short Description</label>
+                      <Textarea
+                        rows={2}
+                        placeholder={DEFAULT_TRANSLATIONS[def.descKey]?.en || ''}
+                        value={card.description || ''}
+                        onChange={(e) =>
+                          setExploreCards((prev) => ({
+                            ...prev,
+                            [def.route]: { ...prev[def.route], description: e.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-gray-700">Action Link Text</label>
+                      <Input
+                        placeholder="Open Section"
+                        value={card.button_label || ''}
+                        onChange={(e) =>
+                          setExploreCards((prev) => ({
+                            ...prev,
+                            [def.route]: { ...prev[def.route], button_label: e.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-gray-700">Image URL (or upload below)</label>
+                      <Input
+                        placeholder="https://example.com/photo.jpg"
+                        value={card.image_url || ''}
+                        onChange={(e) =>
+                          setExploreCards((prev) => ({
+                            ...prev,
+                            [def.route]: { ...prev[def.route], image_url: e.target.value },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+                        <Upload className="h-3.5 w-3.5 text-[#D62828]" />
+                        <span>{isUploading ? 'Uploading...' : 'Upload Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="sr-only"
+                          disabled={isUploading}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setUploadingRoute(def.route);
+                            try {
+                              const url = await uploadImageWithFallback('public-media', file);
+                              setExploreCards((prev) => ({
+                                ...prev,
+                                [def.route]: { ...prev[def.route], image_url: url },
+                              }));
+                              toast.success('Image uploaded — click Save & Publish Live.');
+                            } catch (err: any) {
+                              toast.error(err?.message || 'Image upload failed. You can paste a direct URL above.');
+                            } finally {
+                              setUploadingRoute(null);
+                            }
+                          }}
+                        />
+                      </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setExploreCards((prev) => {
+                            const next = { ...prev };
+                            delete next[def.route];
+                            return next;
+                          })
+                        }
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reset Card
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={() => handleSaveAll()} disabled={saving}>
+              <Save className="h-4 w-4" />
+              {saving ? 'Publishing...' : 'Save & Publish Live'}
+            </Button>
+          </div>
         </div>
-      </form>
+      )}
+
+      {activeTab === 'all-text' && (
+        <div className="space-y-4">
+          <Card>
+            <CardContent className="pt-5 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input
+                  className="pl-9"
+                  placeholder="Search any word, label, or section..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+              <SelectField
+                className="sm:w-64"
+                value={selectedGroup}
+                onChange={(e) => setSelectedGroup(e.target.value)}
+              >
+                <option value="all">All Sections ({Object.keys(DEFAULT_TRANSLATIONS).length} phrases)</option>
+                {translationGroups.map((g) => (
+                  <option key={g} value={g}>
+                    {TEXT_GROUP_LABELS[g] || g}
+                  </option>
+                ))}
+              </SelectField>
+              {modifiedTextCount > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setTextOverrides({});
+                    toast.info('Cleared custom text edits in form — click Save & Publish Live to restore all defaults.');
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset All
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="space-y-3">
+            {filteredTranslationKeys.map((key) => {
+              const def = DEFAULT_TRANSLATIONS[key];
+              const ov = textOverrides[key] || {};
+              const isCustomized = Boolean(ov.en?.trim() || ov.ne?.trim());
+              const group = key.split('.')[0];
+              return (
+                <Card key={key} className={isCustomized ? 'border-[#D62828]/40 bg-[#FFFBFB]' : ''}>
+                  <CardContent className="pt-4 pb-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs">
+                        <Globe className="h-3.5 w-3.5 text-[#D62828]" />
+                        <span className="font-semibold text-[#1F242D]">{TEXT_GROUP_LABELS[group] || group}</span>
+                        <code className="rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">{key}</code>
+                        {isCustomized && (
+                          <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-[#B91C1C]">Custom</span>
+                        )}
+                      </div>
+                      {isCustomized && (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-gray-600 hover:text-[#B91C1C] cursor-pointer"
+                          onClick={() =>
+                            setTextOverrides((prev) => {
+                              const next = { ...prev };
+                              delete next[key];
+                              return next;
+                            })
+                          }
+                        >
+                          Reset to default
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-gray-500">English</label>
+                        <Input
+                          placeholder={def.en}
+                          value={ov.en || ''}
+                          onChange={(e) =>
+                            setTextOverrides((prev) => ({
+                              ...prev,
+                              [key]: { ...prev[key], en: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-gray-500">Nepali (नेपाली)</label>
+                        <Input
+                          placeholder={def.ne}
+                          value={ov.ne || ''}
+                          onChange={(e) =>
+                            setTextOverrides((prev) => ({
+                              ...prev,
+                              [key]: { ...prev[key], ne: e.target.value },
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+            {filteredTranslationKeys.length === 0 && (
+              <p className="text-sm text-gray-500 text-center py-8">No matching text phrases found.</p>
+            )}
+          </div>
+
+          <div className="flex justify-end sticky bottom-4">
+            <Button onClick={() => handleSaveAll()} disabled={saving} className="shadow-lg">
+              <Save className="h-4 w-4" />
+              {saving ? 'Publishing...' : 'Save & Publish Live'}
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -735,26 +1283,99 @@ export function AdminContentSettingsPage() {
 // ============================================================================
 export function AdminQrSettingsPage() {
   const [settings, setSettings] = useState<OrganizationPaymentSettings | null>(null);
+  const [uploadingQr, setUploadingQr] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoadError(null);
+    try {
+      const res = await lbcApi.getAdminFundraising();
+      setSettings(res.payment_settings);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Failed to load payment settings');
+      toast.error(err?.message || 'Failed to load payment settings');
+    }
+  };
 
   useEffect(() => {
-    lbcApi.getAdminFundraising().then((res) => setSettings(res.payment_settings));
+    load();
   }, []);
+
+  if (loadError) {
+    return (
+      <Card className="max-w-3xl">
+        <CardContent className="p-6 space-y-3 text-sm text-[#A4161A]">
+          <p>Could not load Organization QR settings: {loadError}</p>
+          <Button size="sm" variant="outline" onClick={load}>Retry</Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (!settings) return <div className="h-48 bg-gray-200 rounded-xl animate-pulse" />;
 
+  const handleQrFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error('Please upload a JPG, PNG, or WebP QR code image.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('QR code image must be under 5 MB.');
+      return;
+    }
+    setUploadingQr(true);
+    try {
+      const url = await uploadImageWithFallback('organization-qr', file, [
+        'public-media',
+        'campaign-images',
+        'organization-logos',
+      ]);
+      setSettings((prev) => (prev ? { ...prev, qr_code_url: url } : prev));
+      toast.success('QR code uploaded! Click "Save QR & Bank Settings" to publish it live.');
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          'QR upload failed. Run migration 023 in Supabase SQL Editor or paste a direct QR image URL below.'
+      );
+    } finally {
+      setUploadingQr(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-3xl">
-      <h1 className="font-display text-2xl font-bold text-[#252525]">Organization QR & Bank Settings</h1>
+      <div>
+        <h1 className="font-display text-2xl font-bold text-[#252525]">Organization QR &amp; Bank Settings</h1>
+        <p className="text-sm text-gray-600 mt-1">
+          Upload your official bank/eSewa/Khalti/Fonepay QR code. It appears live on the public Fundraising page.
+        </p>
+      </div>
 
       <Card>
         <CardContent className="pt-6">
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await lbcApi.updatePaymentSettings(settings);
-              toast.success('Organization payment settings updated');
+              if (settings.qr_code_url?.trim() && !isSafeImageUrl(settings.qr_code_url)) {
+                toast.error('QR image URL must start with https://, http://, or a local /path.');
+                return;
+              }
+              setSaving(true);
+              try {
+                const res = await lbcApi.updatePaymentSettings(settings);
+                if (res?.payment_settings) setSettings(res.payment_settings);
+                toast.success('Organization QR & bank settings saved and published live!');
+              } catch (err: any) {
+                toast.error(err?.message || 'Failed to save QR & bank settings');
+              } finally {
+                setSaving(false);
+              }
             }}
-            className="space-y-4"
+            className="space-y-5"
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -775,25 +1396,60 @@ export function AdminQrSettingsPage() {
               </div>
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium">Upload Official QR Code</label>
-              <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-600">
-                <Upload className="h-4 w-4 text-[#D62828]" />
-                <span>{settings.qr_code_url ? 'QR Code Active (Click to Replace)' : 'Upload QR Image'}</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      const url = await uploadFileToStorage('organization-qr', file);
-                      setSettings({ ...settings, qr_code_url: url });
-                      toast.success('QR code uploaded');
-                    }
-                  }}
-                />
-              </label>
+            <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 space-y-4">
+              <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                <div className="h-32 w-32 rounded-xl border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0 p-2">
+                  {settings.qr_code_url && isSafeImageUrl(settings.qr_code_url) ? (
+                    <img
+                      src={settings.qr_code_url}
+                      alt="Organization QR preview"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-[11px] text-gray-400 text-center">No QR Uploaded</span>
+                  )}
+                </div>
+
+                <div className="flex-1 space-y-2.5 w-full">
+                  <label className="block text-xs font-semibold text-gray-700">Official Organization QR Code</label>
+                  <div className="flex flex-wrap gap-2">
+                    <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-[#D62828]/50 bg-white px-4 text-xs font-semibold text-[#B91C1C] hover:bg-red-50 transition-colors">
+                      <Upload className="h-4 w-4 shrink-0" />
+                      <span>
+                        {uploadingQr
+                          ? 'Uploading QR...'
+                          : settings.qr_code_url
+                            ? 'Replace QR Image'
+                            : 'Upload QR Image (JPG/PNG/WebP)'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        disabled={uploadingQr}
+                        onChange={handleQrFile}
+                      />
+                    </label>
+                    {settings.qr_code_url && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSettings({ ...settings, qr_code_url: '' })}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-[#A4161A]" />
+                        Remove QR
+                      </Button>
+                    )}
+                  </div>
+                  <Input
+                    placeholder="Or paste direct QR image URL (https://...)"
+                    value={settings.qr_code_url || ''}
+                    onChange={(e) => setSettings({ ...settings, qr_code_url: e.target.value })}
+                  />
+                </div>
+              </div>
             </div>
 
             <div>
@@ -806,7 +1462,10 @@ export function AdminQrSettingsPage() {
             </div>
 
             <div className="flex justify-end">
-              <Button type="submit">Save QR & Bank Settings</Button>
+              <Button type="submit" disabled={saving || uploadingQr}>
+                <Save className="h-4 w-4" />
+                {saving ? 'Saving...' : 'Save QR & Bank Settings'}
+              </Button>
             </div>
           </form>
         </CardContent>
@@ -823,10 +1482,13 @@ export function AdminReportsPage() {
   const [bloodData, setBloodData] = useState<Array<{ blood_group: string; donors: number; requests: number }>>([]);
 
   useEffect(() => {
-    lbcApi.getAdminOverview().then((res) => {
-      setStats(res.stats);
-      setBloodData(res.charts.bloodGroupCounts);
-    });
+    lbcApi
+      .getAdminOverview()
+      .then((res) => {
+        setStats(res.stats);
+        setBloodData(res.charts.bloodGroupCounts);
+      })
+      .catch((err: any) => toast.error(err?.message || 'Failed to load reports'));
   }, []);
 
   const exportCsv = () => {
@@ -890,7 +1552,10 @@ export function AdminSettingsPage() {
   const [newWard, setNewWard] = useState({ municipality_id: '', ward_number: 1 });
 
   useEffect(() => {
-    lbcApi.getAdminOverview().then((res) => setLogs(res.activity_logs));
+    lbcApi
+      .getAdminOverview()
+      .then((res) => setLogs(res.activity_logs))
+      .catch((err: any) => toast.error(err?.message || 'Failed to load audit logs'));
   }, []);
 
   return (
@@ -907,10 +1572,14 @@ export function AdminSettingsPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await lbcApi.createLocation('provinces', newProv);
-                setNewProv({ name: '', code: '' });
-                reload();
-                toast.success('Province added');
+                try {
+                  await lbcApi.createLocation('provinces', newProv);
+                  setNewProv({ name: '', code: '' });
+                  reload();
+                  toast.success('Province added');
+                } catch (err: any) {
+                  toast.error(err?.message || 'Failed to add province');
+                }
               }}
               className="flex gap-2"
             >
@@ -927,10 +1596,14 @@ export function AdminSettingsPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await lbcApi.createLocation('districts', newDist);
-                setNewDist({ province_id: '', name: '' });
-                reload();
-                toast.success('District added');
+                try {
+                  await lbcApi.createLocation('districts', newDist);
+                  setNewDist({ province_id: '', name: '' });
+                  reload();
+                  toast.success('District added');
+                } catch (err: any) {
+                  toast.error(err?.message || 'Failed to add district');
+                }
               }}
               className="flex gap-2"
             >
@@ -950,10 +1623,14 @@ export function AdminSettingsPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await lbcApi.createLocation('municipalities', newMun);
-                setNewMun({ district_id: '', name: '', municipality_type: 'Municipality' });
-                reload();
-                toast.success('Municipality added');
+                try {
+                  await lbcApi.createLocation('municipalities', newMun);
+                  setNewMun({ district_id: '', name: '', municipality_type: 'Municipality' });
+                  reload();
+                  toast.success('Municipality added');
+                } catch (err: any) {
+                  toast.error(err?.message || 'Failed to add municipality');
+                }
               }}
               className="flex gap-2"
             >
@@ -973,9 +1650,13 @@ export function AdminSettingsPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await lbcApi.createLocation('wards', newWard);
-                reload();
-                toast.success('Ward added');
+                try {
+                  await lbcApi.createLocation('wards', newWard);
+                  reload();
+                  toast.success('Ward added');
+                } catch (err: any) {
+                  toast.error(err?.message || 'Failed to add ward');
+                }
               }}
               className="flex gap-2"
             >
@@ -1027,6 +1708,8 @@ export function AdminEmailNotificationsPage() {
       setSmtpConfigured(res.smtp_configured);
       setNotificationEmail(res.notification_email);
       setLogs(res.logs);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load email notification logs');
     } finally {
       setLoading(false);
     }

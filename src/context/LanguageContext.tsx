@@ -5,7 +5,7 @@ export type Language = 'en' | 'ne';
 
 const STORAGE_KEY = 'lbc_lang';
 
-const TRANSLATIONS: Record<string, { en: string; ne: string }> = {
+export const DEFAULT_TRANSLATIONS: Record<string, { en: string; ne: string }> = {
   // Brand & Common
   'brand.name': { en: 'Laxmi Blood Connects', ne: 'लक्ष्मी ब्लड कनेक्ट्स' },
   'brand.short': { en: 'LBC', ne: 'एलबीसी' },
@@ -264,11 +264,17 @@ const TRANSLATIONS: Record<string, { en: string; ne: string }> = {
   },
 };
 
+export type TextOverridesMap = Record<string, { en?: string; ne?: string }>;
+
+const TEXT_OVERRIDES_STORAGE_KEY = 'lbc_text_overrides_v1';
+
 interface LanguageContextValue {
   lang: Language;
   setLang: (lang: Language) => void;
   toggleLang: () => void;
   t: (key: string, fallback?: string) => string;
+  textOverrides: TextOverridesMap;
+  applyTextOverrides: (overrides: TextOverridesMap) => void;
 }
 
 const LanguageContext = createContext<LanguageContextValue | undefined>(undefined);
@@ -283,6 +289,42 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     }
     return 'en';
   });
+
+  const [textOverrides, setTextOverrides] = useState<TextOverridesMap>(() => {
+    try {
+      const raw = window.localStorage.getItem(TEXT_OVERRIDES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as TextOverridesMap;
+        }
+      }
+    } catch {
+      // Ignore storage access issues
+    }
+    return {};
+  });
+
+  const applyTextOverrides = useCallback((next: TextOverridesMap) => {
+    const safeNext = next && typeof next === 'object' && !Array.isArray(next) ? next : {};
+    setTextOverrides(safeNext);
+    try {
+      window.localStorage.setItem(TEXT_OVERRIDES_STORAGE_KEY, JSON.stringify(safeNext));
+    } catch {
+      // Ignore storage access issues
+    }
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const custom = event as CustomEvent<TextOverridesMap>;
+      if (custom.detail && typeof custom.detail === 'object') {
+        applyTextOverrides(custom.detail);
+      }
+    };
+    window.addEventListener('lbc:text-overrides-updated', handler);
+    return () => window.removeEventListener('lbc:text-overrides-updated', handler);
+  }, [applyTextOverrides]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -309,14 +351,22 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   const t = useCallback(
     (key: string, fallback?: string) => {
-      const entry = TRANSLATIONS[key];
+      const override = textOverrides[key];
+      const overrideVal = override ? (override[lang] || (lang === 'ne' ? undefined : override.en)) : undefined;
+      if (overrideVal && String(overrideVal).trim()) {
+        return String(overrideVal);
+      }
+      const entry = DEFAULT_TRANSLATIONS[key];
       if (!entry) return fallback || key;
       return entry[lang] || entry.en || fallback || key;
     },
-    [lang]
+    [lang, textOverrides]
   );
 
-  const value = useMemo(() => ({ lang, setLang, toggleLang, t }), [lang, setLang, toggleLang, t]);
+  const value = useMemo(
+    () => ({ lang, setLang, toggleLang, t, textOverrides, applyTextOverrides }),
+    [lang, setLang, toggleLang, t, textOverrides, applyTextOverrides]
+  );
 
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }

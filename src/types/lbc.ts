@@ -413,6 +413,14 @@ export interface TermsSettings {
   updated_at?: string;
 }
 
+export interface ExploreCardConfig {
+  title?: string;
+  description?: string;
+  button_label?: string;
+  image_url?: string;
+  visible?: boolean;
+}
+
 export interface SiteSettings {
   emergency_banner: {
     enabled: boolean;
@@ -442,6 +450,8 @@ export interface SiteSettings {
   };
   terms_conditions?: TermsSettings;
   portal_card_images?: Record<string, string>;
+  explore_cards?: Record<string, ExploreCardConfig>;
+  text_overrides?: Record<string, { en?: string; ne?: string }>;
 }
 
 export interface AdminActivityLog {

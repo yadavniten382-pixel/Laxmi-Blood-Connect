@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import {
+  AlertTriangle,
   Building2,
   ChevronDown,
   Eye,
@@ -28,7 +29,7 @@ let visitTrackedThisLoad = false;
 
 export function PublicLayout() {
   const { user, logout } = useAuth();
-  const { lang, setLang, t } = useLanguage();
+  const { lang, setLang, t, applyTextOverrides } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
@@ -60,6 +61,9 @@ export function PublicLayout() {
       .getHomepageData()
       .then((res) => {
         setSiteSettings(res.site_settings);
+        if (res.site_settings?.text_overrides && typeof res.site_settings.text_overrides === 'object') {
+          applyTextOverrides(res.site_settings.text_overrides);
+        }
         if (typeof res.visitors_count === 'number' && res.visitors_count >= 0) {
           setVisitorsCount((prev) => (prev === null || res.visitors_count! > prev ? res.visitors_count! : prev));
         }
@@ -237,14 +241,14 @@ export function PublicLayout() {
 
         {/* Main White Navigation Bar */}
         <div className="border-b border-gray-200 bg-white">
-          <div className="mx-auto max-w-7xl flex items-center justify-between gap-4 px-4 sm:px-6 py-3">
+          <div className="mx-auto max-w-[1440px] flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 py-2.5 sm:py-3">
             {/* Logo + Stacked Action Buttons */}
-            <div className="flex items-center gap-4 shrink-0">
+            <div className="flex items-center gap-3 sm:gap-4 shrink-0">
               <Link to="/" className="flex items-center shrink-0">
                 <img
                   src="/assets/lbc-logo-full.png"
                   alt="Laxmi Blood Connects"
-                  className="h-11 sm:h-13 w-auto object-contain"
+                  className="h-10 sm:h-12 w-auto object-contain"
                 />
               </Link>
 
@@ -267,7 +271,7 @@ export function PublicLayout() {
             {/* Clean, Spacious Primary Navigation */}
             <nav
               aria-label="Primary navigation"
-              className="hidden lg:flex items-center gap-6 text-[15px] font-semibold text-[#B71C1C]"
+              className="hidden lg:flex items-center gap-4 xl:gap-6 text-sm xl:text-[15px] font-semibold text-[#B71C1C]"
             >
               {primaryNav.map((item) => (
                 <Link
@@ -307,8 +311,18 @@ export function PublicLayout() {
               </div>
             </nav>
 
-            {/* Primary Account Action & Mobile Toggle */}
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Primary Account Action, 3D SOS Help & Mobile Toggle */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              <Link
+                to="/sos"
+                aria-label="SOS Help - Verified Emergency Blood Requests"
+                className="animate-sos-blink inline-flex items-center gap-1 rounded-lg border border-red-300/70 bg-gradient-to-b from-[#EF4444] to-[#B91C1C] px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-white whitespace-nowrap shrink-0 hover:brightness-110 transition-[filter]"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse shrink-0" aria-hidden="true" />
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+                <span>SOS Help</span>
+              </Link>
+
               {user ? (
                 <div className="hidden sm:flex items-center gap-2">
                   <Button asChild size="sm" variant="default">
@@ -335,7 +349,7 @@ export function PublicLayout() {
                 type="button"
                 aria-label="Toggle navigation menu"
                 onClick={() => setMobileOpen((v) => !v)}
-                className="lg:hidden rounded-lg p-2 text-[#B71C1C] hover:bg-red-50 cursor-pointer"
+                className="lg:hidden rounded-lg p-1.5 sm:p-2 text-[#B71C1C] hover:bg-red-50 cursor-pointer"
               >
                 {mobileOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
               </button>

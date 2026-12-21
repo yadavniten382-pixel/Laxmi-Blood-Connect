@@ -21,6 +21,7 @@ export function DonorRegisterPage() {
   const [profileImageUrl, setProfileImageUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [autoFilled, setAutoFilled] = useState(false);
+  const [addressEditedByUser, setAddressEditedByUser] = useState(false);
 
   const {
     register,
@@ -75,7 +76,10 @@ export function DonorRegisterPage() {
     if (permDist) setValue('district_id', permDist);
     if (permMun) setValue('municipality_id', permMun);
     if (permWard) setValue('ward_id', permWard);
-    if (permAddr) setValue('address', permAddr);
+    if (permAddr) {
+      setValue('address', permAddr);
+      setAddressEditedByUser(true);
+    }
 
     setValue('temporary_same_as_permanent', tempSame);
     if (!tempSame) {
@@ -92,6 +96,23 @@ export function DonorRegisterPage() {
   }, [user, autoFilled, setValue, profileImageUrl]);
 
   const tempSameAsPerm = watch('temporary_same_as_permanent');
+  const permProvId = watch('province_id');
+  const permDistId = watch('district_id');
+  const permMunId = watch('municipality_id');
+  const permWardId = watch('ward_id');
+
+  useEffect(() => {
+    if (addressEditedByUser) return;
+    const provName = provinces.find((p) => p.id === permProvId)?.name;
+    const distName = districts.find((d) => d.id === permDistId)?.name;
+    const munName = municipalities.find((m) => m.id === permMunId)?.name;
+    const wardMatch = permWardId?.match(/-(\d+)$/);
+    const wardLabel = wardMatch ? `Ward ${wardMatch[1]}` : '';
+    const autoAddr = [wardLabel, munName, distName, provName].filter(Boolean).join(', ');
+    if (autoAddr) {
+      setValue('address', autoAddr, { shouldValidate: true });
+    }
+  }, [permProvId, permDistId, permMunId, permWardId, provinces, districts, municipalities, addressEditedByUser, setValue]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -123,6 +144,7 @@ export function DonorRegisterPage() {
     const extra = [wardLabel, munName, distName, provName].filter(Boolean).join(', ');
     const base = String(street || '').trim();
     if (!extra) return base;
+    if (!base) return extra;
     if (base.toLowerCase().includes(String(munName || '').toLowerCase()) && munName) return base;
     return `${base} (${extra})`;
   };
@@ -319,8 +341,21 @@ export function DonorRegisterPage() {
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-700">Permanent Street / Tole Address *</label>
-                <Input placeholder="e.g., Malangwa Chok, Ward 4" {...register('address')} />
+                <label className="mb-1 block text-xs font-medium text-gray-700">
+                  Permanent Street / Tole Address <span className="text-gray-400 font-normal">(Optional — auto-filled)</span>
+                </label>
+                <Input
+                  placeholder="Auto-filled from your selected Province, District, Municipality & Ward"
+                  {...register('address', {
+                    onChange: (e) => {
+                      const val = String(e.target.value || '').trim();
+                      setAddressEditedByUser(val.length > 0);
+                    },
+                  })}
+                />
+                <p className="mt-1 text-[11px] text-gray-500">
+                  Automatically fills from the location selected above. You can optionally add a specific tole or landmark.
+                </p>
                 {errors.address && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.address.message)}</p>}
               </div>
             </div>

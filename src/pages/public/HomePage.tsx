@@ -159,113 +159,117 @@ export function HomePage() {
   };
 
   const customPortalImages = data?.site_settings?.portal_card_images || {};
+  const customExploreCards = data?.site_settings?.explore_cards || {};
   const resolvePortalImage = (route: string, fallback: string) => {
+    const cardImg = customExploreCards[route]?.image_url;
+    if (typeof cardImg === 'string' && isSafeImageUrl(cardImg)) return cardImg.trim();
     const custom = customPortalImages[route];
     return typeof custom === 'string' && isSafeImageUrl(custom) ? custom.trim() : fallback;
   };
 
-  const portalSections = [
+  const basePortalDefs = [
     {
       to: '/donors',
       title: t('hub.donors.title'),
       description: t('hub.donors.desc'),
       icon: Droplet,
-      imageUrl: resolvePortalImage('/donors', '/src/assets/images/portal_blood_donors_1797769397643.jpg'),
+      defaultImage: '/src/assets/images/portal_blood_donors_1797769397643.jpg',
       imageAlt: 'Compassionate volunteer blood donor assisted by a nurse',
       imageClass: 'object-center',
-      cardBg: 'bg-gradient-to-br from-[#DC2626] via-[#B91C1C] to-[#7F1D1D]',
-      wide: true,
     },
     {
       to: '/donor-register',
       title: t('hub.register.title'),
       description: t('hub.register.desc'),
       icon: UserPlus,
-      imageUrl: resolvePortalImage('/donor-register', '/src/assets/images/donor_community_avatar_1797585674080.jpg'),
+      defaultImage: '/src/assets/images/donor_community_avatar_1797585674080.jpg',
       imageAlt: 'Smiling community volunteer ready to register as a blood donor',
       imageClass: 'object-top',
-      cardBg: 'bg-gradient-to-br from-[#E11D48] via-[#BE123C] to-[#881337]',
-      wide: false,
     },
     {
       to: '/hospitals',
       title: t('hub.hospitals.title'),
       description: t('hub.hospitals.desc'),
       icon: Building2,
-      imageUrl: resolvePortalImage('/hospitals', '/src/assets/images/hospital_blood_center_1797585672584.jpg'),
+      defaultImage: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
       imageAlt: 'Modern hospital blood bank storage and cross-matching laboratory',
       imageClass: 'object-center',
-      cardBg: 'bg-gradient-to-br from-[#0284C7] via-[#0369A1] to-[#0C4A6E]',
-      wide: false,
     },
     {
       to: '/ambulances',
       title: t('hub.ambulances.title'),
       description: t('hub.ambulances.desc'),
       icon: Ambulance,
-      imageUrl: resolvePortalImage('/ambulances', '/src/assets/images/portal_ambulance_nepal_1797769399385.jpg'),
+      defaultImage: '/src/assets/images/portal_ambulance_nepal_1797769399385.jpg',
       imageAlt: 'Emergency ambulance parked outside hospital entrance ready for dispatch',
       imageClass: 'object-[55%_76%]',
-      cardBg: 'bg-gradient-to-br from-[#EA580C] via-[#C2410C] to-[#9A3412]',
-      wide: false,
     },
     {
       to: '/campaigns',
       title: t('hub.campaigns.title'),
       description: t('hub.campaigns.desc'),
       icon: Calendar,
-      imageUrl: resolvePortalImage('/campaigns', '/src/assets/images/campaign_community_drive_1797585672551.jpg'),
+      defaultImage: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
       imageAlt: 'Community blood donation camp mobilization drive',
       imageClass: 'object-center',
-      cardBg: 'bg-gradient-to-br from-[#059669] via-[#047857] to-[#065F46]',
-      wide: false,
     },
     {
       to: '/gallery',
       title: t('hub.gallery.title'),
       description: t('hub.gallery.desc'),
       icon: Images,
-      imageUrl: resolvePortalImage('/gallery', '/src/assets/images/portal_gallery_community_1797769400368.jpg'),
+      defaultImage: '/src/assets/images/portal_gallery_community_1797769400368.jpg',
       imageAlt: 'Smiling Nepali volunteers sharing photos from a blood donation camp',
       imageClass: 'object-top',
-      cardBg: 'bg-gradient-to-br from-[#7C3AED] via-[#6D28D9] to-[#4C1D95]',
-      wide: false,
     },
     {
       to: '/fundraising',
       title: t('hub.fundraising.title'),
       description: t('hub.fundraising.desc'),
       icon: HandHeart,
-      imageUrl: resolvePortalImage('/fundraising', '/src/assets/images/portal_fundraising_care_1797769400587.jpg'),
+      defaultImage: '/src/assets/images/portal_fundraising_care_1797769400587.jpg',
       imageAlt: 'Community hands supporting humanitarian fundraising beside fresh marigolds',
       imageClass: 'object-center',
-      cardBg: 'bg-gradient-to-br from-[#DB2777] via-[#BE185D] to-[#831843]',
-      wide: false,
     },
     {
       to: '/blogs',
       title: t('hub.blogs.title'),
       description: t('hub.blogs.desc'),
       icon: BookOpen,
-      imageUrl: resolvePortalImage('/blogs', '/src/assets/images/blog_blood_science_1797585674387.jpg'),
+      defaultImage: '/src/assets/images/blog_blood_science_1797585674387.jpg',
       imageAlt: 'Clinical blood science and diagnostic laboratory research',
       imageClass: 'object-center',
-      cardBg: 'bg-gradient-to-br from-[#4F46E5] via-[#4338CA] to-[#312E81]',
-      wide: false,
     },
   ];
+
+  const portalSections = basePortalDefs
+    .filter((def) => customExploreCards[def.to]?.visible !== false)
+    .map((def) => {
+      const ov = customExploreCards[def.to];
+      return {
+        ...def,
+        title: lang === 'ne' ? def.title : (ov?.title?.trim() || def.title),
+        description: lang === 'ne' ? def.description : (ov?.description?.trim() || def.description),
+        buttonLabel: lang === 'ne' ? t('common.openSection') : (ov?.button_label?.trim() || t('common.openSection')),
+        imageUrl: resolvePortalImage(def.to, def.defaultImage),
+      };
+    });
 
   const headlineText =
     lang === 'ne' ? t('hero.defaultHeadline') : hero?.headline || t('hero.defaultHeadline');
   const subheadlineText =
     lang === 'ne' ? t('hero.defaultSubheadline') : hero?.subheadline || t('hero.defaultSubheadline');
+  const primaryCtaText =
+    lang === 'ne' ? t('hero.findBloodCta') : hero?.primary_cta || t('hero.findBloodCta');
+  const secondaryCtaText =
+    lang === 'ne' ? t('hero.becomeDonorCta') : hero?.secondary_cta || t('hero.becomeDonorCta');
 
   return (
     <div className="bg-[#F8F9FA]">
       {/* 1. Full-Width Admin-Managed Hero Photo Slideshow */}
       <section
         aria-label="Laxmi Blood Connect photo slideshow"
-        className="group relative w-full h-[calc(100vh-8rem)] min-h-[400px] max-h-[720px] overflow-hidden bg-neutral-900"
+        className="group relative w-full h-[220px] sm:h-[310px] md:h-[380px] lg:h-[430px] overflow-hidden bg-neutral-900"
       >
         {activeSlides.map((slide, idx) => {
           const shouldLoad = idx === 0 || idx === slideIndex || preloadAllSlides;
@@ -335,12 +339,12 @@ export function HomePage() {
             <Button asChild size="lg" className="h-14 px-8 text-base sm:text-lg font-bold shadow-sm">
               <Link to="/donors">
                 <Droplet className="h-5 w-5" />
-                {t('hero.findBloodCta')}
+                {primaryCtaText}
                 <ArrowRight className="h-5 w-5" />
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="h-14 px-8 text-base sm:text-lg font-bold border-2">
-              <Link to="/donor-register">{t('hero.becomeDonorCta')}</Link>
+              <Link to="/donor-register">{secondaryCtaText}</Link>
             </Button>
           </div>
         </div>
@@ -401,42 +405,32 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 3. De-Congested Button-Driven Portal Hub (Each Button Opens Its Dedicated Page) */}
-      <section className="py-16 sm:py-24 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl">
-        <div className="mb-12 max-w-3xl space-y-3">
-          <p className="text-sm font-semibold text-[#D62828]">
+      {/* 3. Compact, Professional Light-Themed Explore Portal Hub (2-Column Mobile Grid) */}
+      <section className="py-12 sm:py-16 px-3 sm:px-6 lg:px-8 mx-auto max-w-7xl">
+        <div className="mb-8 sm:mb-10 max-w-3xl space-y-2">
+          <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-[#B91C1C]">
             {t('hub.eyebrow')}
           </p>
-          <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
+          <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
             {t('hub.title')}
           </h2>
-          <p className="text-base sm:text-lg text-gray-600 leading-relaxed">
+          <p className="text-sm sm:text-base text-gray-600 leading-relaxed">
             {t('hub.subtitle')}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
           {portalSections.map((sec) => {
             const Icon = sec.icon;
             return (
               <Link
                 key={sec.to}
                 to={sec.to}
-                className={`group overflow-hidden rounded-2xl ${sec.cardBg} text-white shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-200 flex ${
-                  sec.wide
-                    ? 'lg:col-span-2 flex-col lg:flex-row lg:min-h-[300px]'
-                    : 'flex-col'
-                }`}
+                className="group overflow-hidden rounded-xl border border-gray-200/90 bg-white shadow-xs hover:border-[#D62828]/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col"
               >
-                <div
-                  className={`relative overflow-hidden bg-black/20 shrink-0 ${
-                    sec.wide
-                      ? 'aspect-[4/3] w-full lg:aspect-auto lg:w-[52%]'
-                      : 'aspect-[4/3] w-full'
-                  }`}
-                >
-                  <div className="absolute inset-0 flex items-center justify-center text-white/40">
-                    <Icon className="h-14 w-14" aria-hidden="true" />
+                <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#F3F4F6] border-b border-gray-100 shrink-0">
+                  <div className="absolute inset-0 flex items-center justify-center text-[#B91C1C]/25">
+                    <Icon className="h-8 w-8 sm:h-10 sm:w-10" aria-hidden="true" />
                   </div>
                   <img
                     src={sec.imageUrl}
@@ -451,19 +445,24 @@ export function HomePage() {
                   />
                 </div>
 
-                <div className="flex flex-1 flex-col justify-between gap-6 p-6 sm:p-7">
-                  <div className="space-y-2.5">
-                    <h3 className="font-display text-xl sm:text-[23px] font-bold tracking-tight text-white leading-snug">
-                      {sec.title}
-                    </h3>
-                    <p className="text-[15px] sm:text-base text-white/90 leading-relaxed">
+                <div className="flex flex-1 flex-col justify-between gap-2.5 p-3 sm:p-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-start gap-2">
+                      <span className="mt-0.5 flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg bg-[#FDF2F2] border border-[#FECACA]/70 text-[#B91C1C]">
+                        <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                      </span>
+                      <h3 className="font-display text-[13px] sm:text-[15px] font-bold tracking-tight text-[#1F242D] leading-snug line-clamp-2 group-hover:text-[#B91C1C] transition-colors">
+                        {sec.title}
+                      </h3>
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-[#525B68] leading-relaxed line-clamp-2">
                       {sec.description}
                     </p>
                   </div>
 
-                  <span className="inline-flex items-center gap-2 self-start rounded-xl bg-white/15 px-4 py-2.5 text-sm sm:text-base font-bold text-white border border-white/30 group-hover:bg-white group-hover:text-[#1F242D] transition-colors whitespace-nowrap">
-                    {t('common.openSection')}
-                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                  <span className="inline-flex items-center gap-1 pt-1 text-[11px] sm:text-xs font-bold text-[#B91C1C] group-hover:text-[#8F1111] transition-colors">
+                    <span>{sec.buttonLabel}</span>
+                    <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5 transition-transform group-hover:translate-x-0.5" />
                   </span>
                 </div>
               </Link>

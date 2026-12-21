@@ -7,7 +7,8 @@ import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
-import { lbcApi, uploadFileToStorage, getMemoryAuthToken } from '@/src/services/api';
+import { lbcApi, uploadImageWithFallback, getMemoryAuthToken } from '@/src/services/api';
+import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
 import { formatCurrencyNPR, formatDate } from '@/src/lib/utils';
 import type { BeneficiaryApplication, BeneficiaryDonation, BlogCategory, BlogPost, Campaign, OrganizationDonation } from '@/src/types/lbc';
 
@@ -36,9 +37,33 @@ export function AdminCampaignsPage() {
     is_published: true,
   });
 
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const emptyForm = {
+    title: '',
+    description: '',
+    cover_image: '',
+    event_date: new Date().toISOString().slice(0, 10),
+    event_time: '09:00 AM - 03:00 PM',
+    venue: '',
+    organizer: 'Laxmi Blood Connect (LBC)',
+    supporting_partners: '',
+    campaign_results: '',
+    total_participants: 0,
+    blood_units_collected: 0,
+    units_verified: false,
+    status: 'upcoming',
+    is_published: true,
+  };
+
   const load = async () => {
-    const res = await lbcApi.getAdminCampaigns();
-    setCampaigns(res.campaigns);
+    try {
+      const res = await lbcApi.getAdminCampaigns();
+      setCampaigns(res.campaigns);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load campaigns');
+    }
   };
 
   useEffect(() => {
@@ -47,21 +72,28 @@ export function AdminCampaignsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editing) {
-      await lbcApi.updateAdminCampaign(editing.id, form);
-    } else {
-      await lbcApi.createAdminCampaign(form);
+    setSaving(true);
+    try {
+      if (editing) {
+        await lbcApi.updateAdminCampaign(editing.id, form);
+      } else {
+        await lbcApi.createAdminCampaign(form);
+      }
+      toast.success('Campaign saved');
+      setModalOpen(false);
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save campaign');
+    } finally {
+      setSaving(false);
     }
-    toast.success('Campaign saved');
-    setModalOpen(false);
-    load();
   };
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="font-display text-2xl font-bold text-[#252525]">Campaign Management</h1>
-        <Button onClick={() => { setEditing(null); setModalOpen(true); }}>
+        <Button onClick={() => { setEditing(null); setForm(emptyForm); setModalOpen(true); }}>
           <Plus className="h-4 w-4" />
           New Campaign
         </Button>
@@ -153,24 +185,35 @@ export function AdminCampaignsPage() {
                 Units Verified
               </label>
             </div>
-            <label className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-600">
+            <label className="flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-600 hover:bg-gray-50">
               <Upload className="h-4 w-4 text-[#D62828]" />
-              <span>{form.cover_image ? 'Cover Uploaded' : 'Upload Cover Photo'}</span>
+              <span>{uploadingCover ? 'Uploading Cover...' : form.cover_image ? 'Cover Uploaded (Click to Replace)' : 'Upload Cover Photo'}</span>
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 className="hidden"
+                disabled={uploadingCover}
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
-                  if (file) {
-                    const url = await uploadFileToStorage('campaign-images', file);
+                  e.target.value = '';
+                  if (!file) return;
+                  setUploadingCover(true);
+                  try {
+                    const url = await uploadImageWithFallback('campaign-images', file);
                     setForm((f) => ({ ...f, cover_image: url }));
+                    toast.success('Cover photo uploaded');
+                  } catch (err: any) {
+                    toast.error(err?.message || 'Cover photo upload failed');
+                  } finally {
+                    setUploadingCover(false);
                   }
                 }}
               />
             </label>
             <div className="flex justify-end">
-              <Button type="submit">Save Campaign</Button>
+              <Button type="submit" disabled={saving || uploadingCover}>
+                {saving ? 'Saving...' : 'Save Campaign'}
+              </Button>
             </div>
           </form>
         </DialogContent>
@@ -183,8 +226,13 @@ export function AdminCampaignsPage() {
         description="Permanently delete this blood donation campaign?"
         onConfirm={async () => {
           if (deleteId) {
-            await lbcApi.deleteAdminCampaign(deleteId);
-            load();
+            try {
+              await lbcApi.deleteAdminCampaign(deleteId);
+              toast.success('Campaign deleted');
+              await load();
+            } catch (err: any) {
+              toast.error(err?.message || 'Failed to delete campaign');
+            }
           }
         }}
       />
@@ -203,9 +251,13 @@ export function AdminBlogsPage() {
   const [newPost, setNewPost] = useState({ title: '', category_id: '', excerpt: '', content_html: '<p></p>' });
 
   const load = async () => {
-    const res = await lbcApi.getAdminBlogs();
-    setBlogs(res.blogs);
-    setCategories(res.categories);
+    try {
+      const res = await lbcApi.getAdminBlogs();
+      setBlogs(res.blogs);
+      setCategories(res.categories);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load blogs');
+    }
   };
 
   useEffect(() => {
@@ -238,9 +290,13 @@ export function AdminBlogsPage() {
                   className="h-8 text-xs w-32"
                   value={b.status}
                   onChange={async (e) => {
-                    await lbcApi.updateAdminBlog(b.id, { status: e.target.value as any });
-                    toast.success('Blog status updated');
-                    load();
+                    try {
+                      await lbcApi.updateAdminBlog(b.id, { status: e.target.value as any });
+                      toast.success('Blog status updated');
+                      await load();
+                    } catch (err: any) {
+                      toast.error(err?.message || 'Failed to update blog status');
+                    }
                   }}
                 >
                   <option value="pending">Pending</option>
@@ -265,10 +321,15 @@ export function AdminBlogsPage() {
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              await lbcApi.submitBlog({ ...newPost, status: 'approved' });
-              toast.success('Article published');
-              setCreateOpen(false);
-              load();
+              try {
+                await lbcApi.submitBlog({ ...newPost, status: 'approved' });
+                toast.success('Article published');
+                setNewPost({ title: '', category_id: '', excerpt: '', content_html: '<p></p>' });
+                setCreateOpen(false);
+                await load();
+              } catch (err: any) {
+                toast.error(err?.message || 'Failed to publish article');
+              }
             }}
             className="space-y-3"
           >
@@ -293,8 +354,13 @@ export function AdminBlogsPage() {
         description="Remove this article permanently?"
         onConfirm={async () => {
           if (deleteId) {
-            await lbcApi.deleteAdminBlog(deleteId);
-            load();
+            try {
+              await lbcApi.deleteAdminBlog(deleteId);
+              toast.success('Article deleted');
+              await load();
+            } catch (err: any) {
+              toast.error(err?.message || 'Failed to delete article');
+            }
           }
         }}
       />
@@ -308,19 +374,47 @@ async function openPrivateDocument(url: string) {
     toast.info('No file attached');
     return;
   }
-  const token = getMemoryAuthToken();
-  const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!res.ok) {
-    toast.error('Unable to open private document');
-    return;
+  try {
+    if (isSupabaseConfigured && supabase && (url.startsWith('donation-receipts/') || url.startsWith('beneficiary-documents/'))) {
+      const slashIdx = url.indexOf('/');
+      const bucket = url.slice(0, slashIdx);
+      const path = url.slice(slashIdx + 1);
+      const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 120);
+      if (error || !data?.signedUrl) {
+        toast.error(error?.message || 'Unable to generate secure download link');
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = data.signedUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+      return;
+    }
+    if (/^https?:\/\//i.test(url)) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+      return;
+    }
+    const token = getMemoryAuthToken();
+    const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) {
+      toast.error('Unable to open private document');
+      return;
+    }
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = url.split('/').pop() || 'document';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 10000);
+  } catch (err: any) {
+    toast.error(err?.message || 'Unable to open private document');
   }
-  const blob = await res.blob();
-  const objUrl = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = objUrl;
-  a.download = url.split('/').pop() || 'document';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(objUrl), 10000);
 }
 
 // ============================================================================
@@ -330,8 +424,12 @@ export function AdminDonationsPage() {
   const [donations, setDonations] = useState<OrganizationDonation[]>([]);
 
   const load = async () => {
-    const res = await lbcApi.getAdminFundraising();
-    setDonations(res.donations);
+    try {
+      const res = await lbcApi.getAdminFundraising();
+      setDonations(res.donations);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load donations');
+    }
   };
 
   useEffect(() => {
@@ -385,9 +483,13 @@ export function AdminDonationsPage() {
                     <Button
                       size="sm"
                       onClick={async () => {
-                        await lbcApi.reviewDonation(d.id, 'verified');
-                        toast.success('Donation verified');
-                        load();
+                        try {
+                          await lbcApi.reviewDonation(d.id, 'verified');
+                          toast.success('Donation verified');
+                          await load();
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Failed to verify donation');
+                        }
                       }}
                       disabled={d.status === 'verified'}
                     >
@@ -397,9 +499,13 @@ export function AdminDonationsPage() {
                       size="sm"
                       variant="outline"
                       onClick={async () => {
-                        await lbcApi.reviewDonation(d.id, 'rejected', 'Receipt could not be matched');
-                        toast.success('Donation rejected');
-                        load();
+                        try {
+                          await lbcApi.reviewDonation(d.id, 'rejected', 'Receipt could not be matched');
+                          toast.success('Donation rejected');
+                          await load();
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Failed to reject donation');
+                        }
                       }}
                       disabled={d.status === 'rejected'}
                     >
@@ -424,9 +530,13 @@ export function AdminBeneficiariesPage() {
   const [pledges, setPledges] = useState<BeneficiaryDonation[]>([]);
 
   const load = async () => {
-    const res = await lbcApi.getAdminFundraising();
-    setBeneficiaries(res.beneficiaries);
-    setPledges(res.beneficiary_donations);
+    try {
+      const res = await lbcApi.getAdminFundraising();
+      setBeneficiaries(res.beneficiaries);
+      setPledges(res.beneficiary_donations);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load beneficiaries');
+    }
   };
 
   useEffect(() => {
@@ -474,12 +584,16 @@ export function AdminBeneficiariesPage() {
                     value={b.status}
                     onChange={async (e) => {
                       const nextStatus = e.target.value as any;
-                      await lbcApi.updateBeneficiary(b.id, {
-                        status: nextStatus,
-                        is_public: nextStatus === 'approved' || nextStatus === 'completed',
-                      });
-                      toast.success('Beneficiary status updated');
-                      load();
+                      try {
+                        await lbcApi.updateBeneficiary(b.id, {
+                          status: nextStatus,
+                          is_public: nextStatus === 'approved' || nextStatus === 'completed',
+                        });
+                        toast.success('Beneficiary status updated');
+                        await load();
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to update beneficiary status');
+                      }
                     }}
                   >
                     <option value="pending">Pending</option>
@@ -522,9 +636,13 @@ export function AdminBeneficiariesPage() {
                     size="sm"
                     disabled={p.status === 'verified'}
                     onClick={async () => {
-                      await lbcApi.reviewBeneficiaryDonation(p.id, 'verified');
-                      toast.success('Verified & added to beneficiary collected amount');
-                      load();
+                      try {
+                        await lbcApi.reviewBeneficiaryDonation(p.id, 'verified');
+                        toast.success('Verified & added to beneficiary collected amount');
+                        await load();
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to verify support receipt');
+                      }
                     }}
                   >
                     Verify & Credit
