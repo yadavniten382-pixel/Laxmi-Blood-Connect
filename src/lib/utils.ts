@@ -54,6 +54,50 @@ export function isSafePdfUrl(url?: string | null): boolean {
   }
 }
 
+export function getVideoEmbedInfo(
+  rawUrl?: string | null
+): { kind: 'iframe' | 'video' | 'link'; src: string } | null {
+  const url = String(rawUrl || '').trim();
+  if (!url || !isSafeHttpUrl(url)) return null;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+
+    // YouTube watch / short / shorts / embed URLs
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
+      let videoId = '';
+      if (host === 'youtu.be') {
+        videoId = parsed.pathname.split('/').filter(Boolean)[0] || '';
+      } else if (parsed.pathname.startsWith('/embed/')) {
+        videoId = parsed.pathname.split('/embed/')[1]?.split('/')[0] || '';
+      } else if (parsed.pathname.startsWith('/shorts/')) {
+        videoId = parsed.pathname.split('/shorts/')[1]?.split('/')[0] || '';
+      } else {
+        videoId = parsed.searchParams.get('v') || '';
+      }
+      if (videoId && /^[A-Za-z0-9_-]{6,20}$/.test(videoId)) {
+        return { kind: 'iframe', src: `https://www.youtube.com/embed/${videoId}` };
+      }
+    }
+
+    // Vimeo URLs
+    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
+      const m = parsed.pathname.match(/(?:video\/)?(\d{5,15})/);
+      if (m) {
+        return { kind: 'iframe', src: `https://player.vimeo.com/video/${m[1]}` };
+      }
+    }
+
+    // Direct HTML5 video files
+    if (/\.(mp4|webm|ogg)(\?|$)/i.test(url)) {
+      return { kind: 'video', src: url };
+    }
+  } catch {
+    return null;
+  }
+  return { kind: 'link', src: url };
+}
+
 export function getTelHref(phone?: string | null): string {
   const cleaned = String(phone || '').replace(/[^\d+]/g, '');
   return cleaned ? `tel:${cleaned}` : '#';

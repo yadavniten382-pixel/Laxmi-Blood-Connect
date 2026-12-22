@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CheckCircle2, ExternalLink, FileText, MapPin, MessageCircle, PhoneCall, QrCode, ShieldAlert, Upload, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, FileText, MapPin, MessageCircle, PhoneCall, Plus, QrCode, ShieldAlert, Trash2, Upload, Video, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -10,10 +10,10 @@ import { Input, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
-import { lbcApi, uploadFileToStorage } from '@/src/services/api';
-import { formatCurrencyNPR, formatDate, getTelHref, getWhatsAppUrl, isSafeHttpUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
+import { lbcApi, uploadFileToStorage, uploadImageWithFallback } from '@/src/services/api';
+import { formatCurrencyNPR, formatDate, getTelHref, getVideoEmbedInfo, getWhatsAppUrl, isSafeHttpUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import { beneficiaryApplicationSchema, donationFormSchema } from '@/src/lib/validation';
-import type { BeneficiaryApplication, OrganizationPaymentSettings } from '@/src/types/lbc';
+import type { BeneficiaryApplication, BeneficiaryMediaItem, OrganizationPaymentSettings } from '@/src/types/lbc';
 
 export function FundraisingPage() {
   const location = useLocation();
@@ -37,6 +37,9 @@ export function FundraisingPage() {
   const [benMedDocUrl, setBenMedDocUrl] = useState('');
   const [benPhotoUrl, setBenPhotoUrl] = useState('');
   const [benPrivateQrUrl, setBenPrivateQrUrl] = useState('');
+  const [benAdditionalPhotos, setBenAdditionalPhotos] = useState<BeneficiaryMediaItem[]>([]);
+  const [benVideoUrl, setBenVideoUrl] = useState('');
+  const [uploadingExtra, setUploadingExtra] = useState(false);
   const [supportTarget, setSupportTarget] = useState<BeneficiaryApplication | null>(null);
   const [supportReceiptUrl, setSupportReceiptUrl] = useState('');
   const [selectedProfile, setSelectedProfile] = useState<BeneficiaryApplication | null>(null);
@@ -160,6 +163,28 @@ export function FundraisingPage() {
     }
   };
 
+  const handleUploadExtraPhotos = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingExtra(true);
+    try {
+      const uploaded: BeneficiaryMediaItem[] = [];
+      for (const file of Array.from(files)) {
+        const url = await uploadImageWithFallback('beneficiary-images', file);
+        uploaded.push({
+          url,
+          name: file.name,
+          caption: '',
+        });
+      }
+      setBenAdditionalPhotos((prev) => [...prev, ...uploaded]);
+      toast.success(`${uploaded.length} additional file${uploaded.length > 1 ? 's' : ''} uploaded`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to upload additional photo');
+    } finally {
+      setUploadingExtra(false);
+    }
+  };
+
   const onBeneficiaryAppSubmit = async (values: any) => {
     if (!benMedDocUrl) {
       toast.error('Please upload a supporting hospital or medical document.');
@@ -171,12 +196,16 @@ export function FundraisingPage() {
         medical_document_url: benMedDocUrl,
         applicant_photo_url: benPhotoUrl,
         private_qr_url: benPrivateQrUrl,
+        additional_photos: benAdditionalPhotos,
+        video_url: benVideoUrl.trim() || undefined,
       });
       toast.success('Assistance application submitted securely. Medical records remain private for admin review.');
       benForm.reset();
       setBenMedDocUrl('');
       setBenPhotoUrl('');
       setBenPrivateQrUrl('');
+      setBenAdditionalPhotos([]);
+      setBenVideoUrl('');
     } catch (err: any) {
       toast.error(err.message || 'Application submission failed');
     }
@@ -436,7 +465,15 @@ export function FundraisingPage() {
                   {beneficiaries.map((ben) => {
                     const reqAmt = Number(ben.required_amount || 0);
                     const colAmt = Number(ben.collected_amount || 0);
-                    const pct = reqAmt > 0 ? Math.min(100, Math.round((colAmt / reqAmt) * 100)) : 0;
+                    const remAmt = Math.max(0, reqAmt - colAmt);
+                    const pct =
+                      ben.status === 'completed'
+                        ? 100
+                        : reqAmt > 0
+                          ? Math.min(100, Math.round((colAmt / reqAmt) * 100))
+                          : 0;
+                    const isFull = pct >= 100 || ben.status === 'completed';
+                    const extraCount = Array.isArray(ben.additional_photos) ? ben.additional_photos.length : 0;
                     return (
                       <Card
                         key={ben.id}
@@ -449,59 +486,83 @@ export function FundraisingPage() {
                             setSelectedProfile(ben);
                           }
                         }}
-                        className="cursor-pointer transition-all hover:border-[#D62828]/50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#D62828]/40"
+                        className="rounded-xl overflow-hidden cursor-pointer transition-all hover:border-[#D62828]/50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#D62828]/40"
                       >
-                        <CardContent className="pt-6 space-y-4">
+                        <CardContent className="pt-5 pb-5 space-y-4">
                           <div className="flex items-start justify-between gap-4">
-                            <div className="flex items-center gap-3 min-w-0">
+                            <div className="flex items-center gap-3.5 min-w-0">
                               {ben.applicant_photo_url && isSafeHttpUrl(ben.applicant_photo_url) ? (
                                 <img
                                   src={ben.applicant_photo_url}
                                   alt={ben.public_display_name || ben.full_name}
                                   referrerPolicy="no-referrer"
-                                  className="h-14 w-14 rounded-full object-cover border border-gray-200 shrink-0"
+                                  className="h-14 w-14 rounded-lg object-cover border border-gray-200 shrink-0"
                                 />
                               ) : (
-                                <div className="h-14 w-14 rounded-full bg-red-50 border border-red-100 flex items-center justify-center font-display font-bold text-[#A4161A] shrink-0">
+                                <div className="h-14 w-14 rounded-lg bg-red-50 border border-red-100 flex items-center justify-center font-display font-bold text-[#A4161A] shrink-0">
                                   {(ben.public_display_name || ben.full_name || 'B').slice(0, 2).toUpperCase()}
                                 </div>
                               )}
                               <div className="min-w-0">
-                                <p className="text-xs font-medium text-gray-500">
+                                <p className="text-xs font-medium text-gray-500 truncate">
                                   {ben.public_display_name || ben.full_name} · {ben.district_name || 'Nepal'}
                                 </p>
                                 <h2 className="font-display text-lg font-bold text-[#252525] line-clamp-1">
                                   {ben.case_title}
                                 </h2>
+                                {(extraCount > 0 || ben.video_url) && (
+                                  <p className="text-[11px] text-[#026AA7] font-medium mt-0.5">
+                                    {extraCount > 0 ? `${extraCount} extra photo${extraCount > 1 ? 's' : ''}` : ''}
+                                    {extraCount > 0 && ben.video_url ? ' · ' : ''}
+                                    {ben.video_url ? 'Video available' : ''}
+                                  </p>
+                                )}
                               </div>
                             </div>
                             <StatusTag status={ben.status} />
                           </div>
 
-                          <p className="text-sm text-gray-600 line-clamp-3">{ben.detailed_description}</p>
+                          <p className="text-sm text-gray-600 line-clamp-2">{ben.detailed_description}</p>
 
                           {reqAmt > 0 && (
-                            <div className="space-y-1.5">
-                              <div className="flex justify-between text-xs font-mono-num">
-                                <span className="font-semibold text-[#252525]">
-                                  Collected: {formatCurrencyNPR(colAmt)}
+                            <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 space-y-2">
+                              <div className="flex items-center justify-between text-xs font-mono-num">
+                                <span className={`font-bold ${isFull ? 'text-emerald-700' : 'text-[#A4161A]'}`}>
+                                  {isFull ? 'Goal 100% Fulfilled' : `${pct}% Funded`}
                                 </span>
-                                <span className="text-gray-500">
-                                  Goal: {formatCurrencyNPR(reqAmt)} ({pct}%)
+                                <span className="text-gray-600">
+                                  Goal: <strong>{formatCurrencyNPR(reqAmt)}</strong>
                                 </span>
                               </div>
-                              <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
+                              <div className="relative h-6 w-full rounded-md bg-gray-200/90 overflow-hidden border border-gray-300/60">
                                 <div
-                                  className="h-full rounded-full bg-[#D62828] transition-all"
+                                  className={`h-full transition-all duration-500 ${
+                                    isFull
+                                      ? 'bg-emerald-600'
+                                      : pct >= 60
+                                        ? 'bg-gradient-to-r from-[#D62828] via-amber-500 to-emerald-500'
+                                        : 'bg-gradient-to-r from-[#A4161A] to-[#D62828]'
+                                  }`}
                                   style={{ width: `${pct}%` }}
                                 />
+                                <span
+                                  className={`absolute inset-0 flex items-center justify-center text-[11px] font-bold font-mono-num ${
+                                    pct >= 45 ? 'text-white drop-shadow-xs' : 'text-[#1F242D]'
+                                  }`}
+                                >
+                                  {formatCurrencyNPR(colAmt)} / {formatCurrencyNPR(reqAmt)}
+                                </span>
+                              </div>
+                              <div className="flex justify-between text-[11px] font-mono-num text-gray-600">
+                                <span>Collected: <strong className="text-emerald-700">{formatCurrencyNPR(colAmt)}</strong></span>
+                                <span>Remaining: <strong className="text-[#252525]">{formatCurrencyNPR(remAmt)}</strong></span>
                               </div>
                             </div>
                           )}
 
                           <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100">
                             <span className="text-xs font-semibold text-[#026AA7]">
-                              View Profile &amp; Documents →
+                              Click to view full details, photos &amp; QR →
                             </span>
                             <Button
                               size="sm"
@@ -509,9 +570,9 @@ export function FundraisingPage() {
                                 e.stopPropagation();
                                 setSupportTarget(ben);
                               }}
-                              disabled={ben.status === 'completed'}
+                              disabled={isFull}
                             >
-                              {ben.status === 'completed' ? 'Goal Completed' : 'Support This Case'}
+                              {isFull ? 'Goal Completed' : 'Support This Case'}
                             </Button>
                           </div>
                         </CardContent>
@@ -624,8 +685,94 @@ export function FundraisingPage() {
                     </label>
                   </div>
 
+                  {/* Additional Unlimited Photos / Supporting Documents */}
+                  <div className="rounded-xl border border-gray-200 bg-gray-50/80 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[#252525]">
+                          Additional Photos &amp; Documents (Optional — Add as many as needed)
+                        </p>
+                        <p className="text-[11px] text-gray-500">
+                          Upload hospital bills, ward photos, prescriptions, or extra proof images.
+                        </p>
+                      </div>
+                      <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#D62828]/40 bg-white px-3 text-xs font-semibold text-[#A4161A] hover:bg-red-50 transition-colors">
+                        <Plus className="h-4 w-4" />
+                        <span>{uploadingExtra ? 'Uploading...' : 'Add More Photos'}</span>
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*,application/pdf"
+                          className="hidden"
+                          disabled={uploadingExtra}
+                          onChange={(e) => {
+                            const files = e.target.files;
+                            void handleUploadExtraPhotos(files).finally(() => {
+                              e.target.value = '';
+                            });
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {benAdditionalPhotos.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        {benAdditionalPhotos.map((item, idx) => {
+                          const isPdf = /\.pdf(\?|$)/i.test(item.url);
+                          return (
+                            <div key={`${item.url}-${idx}`} className="rounded-lg border border-gray-200 bg-white p-2 space-y-2">
+                              <div className="relative h-24 rounded-md overflow-hidden bg-gray-100 flex items-center justify-center">
+                                {isPdf ? (
+                                  <FileText className="h-8 w-8 text-[#D62828]" />
+                                ) : (
+                                  <img
+                                    src={item.url}
+                                    alt={item.caption || item.name || `Attachment ${idx + 1}`}
+                                    referrerPolicy="no-referrer"
+                                    className="h-full w-full object-cover"
+                                  />
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label="Remove attachment"
+                                  onClick={() =>
+                                    setBenAdditionalPhotos((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="absolute top-1 right-1 rounded-full bg-black/65 p-1 text-white hover:bg-[#D62828] cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                              <Input
+                                className="h-7 text-[11px]"
+                                placeholder="Caption (optional)"
+                                value={item.caption || ''}
+                                onChange={(e) =>
+                                  setBenAdditionalPhotos((prev) =>
+                                    prev.map((p, i) => (i === idx ? { ...p, caption: e.target.value } : p))
+                                  )
+                                }
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-gray-700">
+                      Video URL (Optional — YouTube, Vimeo, Facebook, or direct video link)
+                    </label>
+                    <Input
+                      placeholder="https://youtube.com/watch?v=... (optional)"
+                      value={benVideoUrl}
+                      onChange={(e) => setBenVideoUrl(e.target.value)}
+                    />
+                  </div>
+
                   <div className="flex justify-end pt-2">
-                    <Button type="submit" disabled={benForm.formState.isSubmitting}>
+                    <Button type="submit" disabled={benForm.formState.isSubmitting || uploadingExtra}>
                       {benForm.formState.isSubmitting ? 'Submitting...' : 'Submit Application for Review'}
                     </Button>
                   </div>
@@ -728,35 +875,110 @@ export function FundraisingPage() {
                   </p>
                 )}
 
-                <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-2">
-                  <div className="flex flex-wrap justify-between gap-2 text-xs font-mono-num">
-                    <span>
-                      Collected: <strong className="text-emerald-700">{formatCurrencyNPR(Number(selectedProfile.collected_amount || 0))}</strong>
-                    </span>
-                    <span>
-                      Required: <strong className="text-[#252525]">{formatCurrencyNPR(Number(selectedProfile.required_amount || 0))}</strong>
-                    </span>
-                  </div>
-                  <div className="h-2.5 w-full rounded-full bg-gray-200 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#D62828]"
-                      style={{
-                        width: `${
-                          Number(selectedProfile.required_amount || 0) > 0
-                            ? Math.min(
-                                100,
-                                Math.round(
-                                  (Number(selectedProfile.collected_amount || 0) /
-                                    Number(selectedProfile.required_amount || 1)) *
-                                    100
-                                )
-                              )
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                </div>
+                {(() => {
+                  const reqAmt = Number(selectedProfile.required_amount || 0);
+                  const colAmt = Number(selectedProfile.collected_amount || 0);
+                  const remAmt = Math.max(0, reqAmt - colAmt);
+                  const pct =
+                    selectedProfile.status === 'completed'
+                      ? 100
+                      : reqAmt > 0
+                        ? Math.min(100, Math.round((colAmt / reqAmt) * 100))
+                        : 0;
+                  const isFull = pct >= 100 || selectedProfile.status === 'completed';
+                  const barRows = [
+                    { label: 'Required Goal', value: reqAmt, barPct: reqAmt > 0 ? 100 : 0, color: 'bg-gray-700' },
+                    { label: 'Collected So Far', value: colAmt, barPct: pct, color: isFull ? 'bg-emerald-600' : 'bg-[#D62828]' },
+                    { label: 'Remaining Needed', value: remAmt, barPct: reqAmt > 0 ? Math.min(100, Math.round((remAmt / reqAmt) * 100)) : 0, color: 'bg-amber-500' },
+                  ];
+                  return (
+                    <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-num">
+                        <span className={`font-bold ${isFull ? 'text-emerald-700' : 'text-[#A4161A]'}`}>
+                          {isFull ? 'Goal 100% Fulfilled' : `${pct}% of Goal Fulfilled`}
+                        </span>
+                        <span className="text-gray-600">
+                          {formatCurrencyNPR(colAmt)} / {formatCurrencyNPR(reqAmt)}
+                        </span>
+                      </div>
+                      <div className="relative h-6 w-full rounded-md bg-gray-200 overflow-hidden border border-gray-300/60">
+                        <div
+                          className={`h-full transition-all duration-500 ${
+                            isFull
+                              ? 'bg-emerald-600'
+                              : pct >= 60
+                                ? 'bg-gradient-to-r from-[#D62828] via-amber-500 to-emerald-500'
+                                : 'bg-gradient-to-r from-[#A4161A] to-[#D62828]'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                        <span
+                          className={`absolute inset-0 flex items-center justify-center text-[11px] font-bold font-mono-num ${
+                            pct >= 45 ? 'text-white drop-shadow-xs' : 'text-[#1F242D]'
+                          }`}
+                        >
+                          {pct}%
+                        </span>
+                      </div>
+                      {/* Visual Bar Graph Comparison */}
+                      <div className="space-y-2 pt-2 border-t border-gray-200/80">
+                        {barRows.map((row) => (
+                          <div key={row.label} className="grid grid-cols-12 items-center gap-2 text-[11px]">
+                            <span className="col-span-4 text-gray-600 font-medium truncate">{row.label}</span>
+                            <div className="col-span-5 h-2.5 rounded-sm bg-gray-200 overflow-hidden">
+                              <div className={`h-full ${row.color} transition-all duration-500`} style={{ width: `${row.barPct}%` }} />
+                            </div>
+                            <span className="col-span-3 text-right font-mono-num font-semibold text-[#1F242D] truncate">
+                              {formatCurrencyNPR(row.value)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Video Embed / Watch Link */}
+                {(() => {
+                  const vid = getVideoEmbedInfo(selectedProfile.video_url);
+                  if (!vid) return null;
+                  return (
+                    <div className="space-y-2 border-t border-gray-100 pt-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 flex items-center gap-1.5">
+                        <Video className="h-3.5 w-3.5 text-[#D62828]" />
+                        Case Video
+                      </p>
+                      {vid.kind === 'iframe' ? (
+                        <div className="aspect-video w-full overflow-hidden rounded-xl border border-gray-200 bg-black">
+                          <iframe
+                            src={vid.src}
+                            title={`${selectedProfile.case_title} video`}
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                            className="h-full w-full"
+                          />
+                        </div>
+                      ) : vid.kind === 'video' ? (
+                        <video
+                          controls
+                          src={vid.src}
+                          className="w-full max-h-80 rounded-xl border border-gray-200 bg-black"
+                        />
+                      ) : (
+                        <a
+                          href={vid.src}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 rounded-lg border border-[#D62828]/30 bg-red-50/70 px-4 py-2.5 text-xs font-semibold text-[#A4161A] hover:bg-red-100/70 transition-colors"
+                        >
+                          <Video className="h-4 w-4" />
+                          <span>Watch Case Video</span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {selectedProfile.reason_for_assistance && (
                   <div className="space-y-1">
@@ -789,26 +1011,30 @@ export function FundraisingPage() {
                   </div>
                 )}
 
-                {/* Uploaded Photos, Reports & QR */}
-                {(selectedProfile.applicant_photo_url ||
-                  selectedProfile.medical_document_url ||
-                  selectedProfile.private_qr_url) && (
-                  <div className="space-y-3 border-t border-gray-100 pt-4">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                      Uploaded Photos, Reports &amp; QR (Click any image to enlarge)
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {[
-                        { label: 'Applicant Photo', url: selectedProfile.applicant_photo_url },
-                        { label: 'Medical Report / Document', url: selectedProfile.medical_document_url },
-                        { label: 'Payment QR Code', url: selectedProfile.private_qr_url },
-                      ]
-                        .filter((item) => item.url && isSafeHttpUrl(item.url))
-                        .map((item) => {
+                {/* Uploaded Photos, Reports, QR & All Additional Photos */}
+                {(() => {
+                  const mediaList: Array<{ label: string; url?: string }> = [
+                    { label: 'Applicant Photo', url: selectedProfile.applicant_photo_url },
+                    { label: 'Medical Report / Document', url: selectedProfile.medical_document_url },
+                    { label: 'Payment QR Code', url: selectedProfile.private_qr_url },
+                    ...((selectedProfile.additional_photos || []).map((p, i) => ({
+                      label: p.caption?.trim() || p.name?.trim() || `Additional Photo ${i + 1}`,
+                      url: p.url,
+                    }))),
+                  ].filter((item) => item.url && isSafeHttpUrl(item.url));
+
+                  if (mediaList.length === 0) return null;
+                  return (
+                    <div className="space-y-3 border-t border-gray-100 pt-4">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Uploaded Photos, Reports &amp; QR ({mediaList.length}) — Click any image to enlarge
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {mediaList.map((item, idx) => {
                           const isPdf = /\.pdf(\?|$)/i.test(item.url!);
                           return (
                             <div
-                              key={item.label}
+                              key={`${item.label}-${idx}`}
                               className="rounded-xl border border-gray-200 bg-white overflow-hidden flex flex-col"
                             >
                               {isPdf ? (
@@ -852,9 +1078,10 @@ export function FundraisingPage() {
                             </div>
                           );
                         })}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
                   <div className="text-xs text-gray-600">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Edit2, ExternalLink, Eye, FileText, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { Edit2, ExternalLink, Eye, FileText, Plus, Search, Trash2, Upload, Video, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -9,8 +9,8 @@ import { StatusTag } from '@/src/components/common/StatusTag';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
 import { lbcApi, resolvePrivateDocumentUrl, uploadImageWithFallback, getMemoryAuthToken } from '@/src/services/api';
 import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
-import { formatCurrencyNPR, formatDate } from '@/src/lib/utils';
-import type { BeneficiaryApplication, BeneficiaryDonation, BlogCategory, BlogPost, Campaign, CampaignPartner, OrganizationDonation } from '@/src/types/lbc';
+import { formatCurrencyNPR, formatDate, getVideoEmbedInfo } from '@/src/lib/utils';
+import type { BeneficiaryApplication, BeneficiaryDonation, BeneficiaryMediaItem, BlogCategory, BlogPost, Campaign, CampaignPartner, OrganizationDonation } from '@/src/types/lbc';
 
 const BASIC_BLOG_SLUGS = new Set([
   'blood-donation',
@@ -1084,6 +1084,8 @@ export function AdminBeneficiariesPage() {
     applicant_photo_url: '',
     medical_document_url: '',
     private_qr_url: '',
+    additional_photos: [] as BeneficiaryMediaItem[],
+    video_url: '',
     status: 'pending' as BeneficiaryApplication['status'],
     is_public: false,
     admin_notes: '',
@@ -1140,6 +1142,8 @@ export function AdminBeneficiariesPage() {
       applicant_photo_url: b.applicant_photo_url || '',
       medical_document_url: b.medical_document_url || '',
       private_qr_url: b.private_qr_url || '',
+      additional_photos: Array.isArray(b.additional_photos) ? b.additional_photos : [],
+      video_url: b.video_url || '',
       status: b.status,
       is_public: Boolean(b.is_public),
       admin_notes: b.admin_notes || '',
@@ -1164,6 +1168,24 @@ export function AdminBeneficiariesPage() {
     }
   };
 
+  const handleUploadAdditionalMedia = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadingField('additional_photos');
+    try {
+      const uploaded: BeneficiaryMediaItem[] = [];
+      for (const file of Array.from(files)) {
+        const url = await uploadImageWithFallback('beneficiary-images', file);
+        uploaded.push({ url, name: file.name, caption: '' });
+      }
+      setEditForm((f) => ({ ...f, additional_photos: [...f.additional_photos, ...uploaded] }));
+      toast.success(`${uploaded.length} extra file${uploaded.length > 1 ? 's' : ''} uploaded`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to upload extra file');
+    } finally {
+      setUploadingField(null);
+    }
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTarget) return;
@@ -1173,6 +1195,7 @@ export function AdminBeneficiariesPage() {
         ...editForm,
         required_amount: Number(editForm.required_amount || 0),
         collected_amount: Number(editForm.collected_amount || 0),
+        video_url: editForm.video_url.trim() || undefined,
       });
       toast.success('Beneficiary profile updated');
       setEditTarget(null);
@@ -1401,6 +1424,32 @@ export function AdminBeneficiariesPage() {
                   </div>
                 )}
 
+                {(() => {
+                  const vid = getVideoEmbedInfo(profileTarget.video_url);
+                  if (!vid) return null;
+                  return (
+                    <div className="space-y-2 border-t border-gray-100 pt-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 flex items-center gap-1.5">
+                        <Video className="h-3.5 w-3.5 text-[#D62828]" />
+                        Attached Video
+                      </p>
+                      {vid.kind === 'iframe' ? (
+                        <div className="aspect-video w-full overflow-hidden rounded-xl border border-gray-200 bg-black">
+                          <iframe src={vid.src} title="Beneficiary video" allowFullScreen className="h-full w-full" />
+                        </div>
+                      ) : vid.kind === 'video' ? (
+                        <video controls src={vid.src} className="w-full max-h-72 rounded-xl border border-gray-200 bg-black" />
+                      ) : (
+                        <a href={vid.src} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#026AA7] hover:underline">
+                          <Video className="h-4 w-4" />
+                          <span>{vid.src}</span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 <div className="space-y-2 border-t border-gray-100 pt-3">
                   <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                     Uploaded Photos, Medical Report &amp; QR (Click image to enlarge)
@@ -1409,6 +1458,14 @@ export function AdminBeneficiariesPage() {
                     <BeneficiaryMediaCard label="Applicant Photo" rawUrl={profileTarget.applicant_photo_url} onZoom={setLightboxImage} />
                     <BeneficiaryMediaCard label="Medical Report" rawUrl={profileTarget.medical_document_url} onZoom={setLightboxImage} />
                     <BeneficiaryMediaCard label="Payment QR Code" rawUrl={profileTarget.private_qr_url} onZoom={setLightboxImage} />
+                    {(profileTarget.additional_photos || []).map((item, idx) => (
+                      <BeneficiaryMediaCard
+                        key={`${item.url}-${idx}`}
+                        label={item.caption?.trim() || item.name?.trim() || `Additional Photo ${idx + 1}`}
+                        rawUrl={item.url}
+                        onZoom={setLightboxImage}
+                      />
+                    ))}
                   </div>
                 </div>
 
@@ -1536,6 +1593,84 @@ export function AdminBeneficiariesPage() {
                     )}
                   </div>
                 ))}
+              </div>
+
+              {/* Additional Unlimited Photos / Documents */}
+              <div className="border-t border-gray-200 pt-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#252525]">
+                    Additional Photos &amp; Documents ({editForm.additional_photos.length})
+                  </p>
+                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[#D62828]/40 bg-white px-2.5 text-[11px] font-semibold text-[#A4161A] hover:bg-red-50">
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{uploadingField === 'additional_photos' ? 'Uploading...' : 'Add More Photos'}</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      disabled={uploadingField !== null}
+                      onChange={(e) => {
+                        const files = e.target.files;
+                        void handleUploadAdditionalMedia(files).finally(() => {
+                          e.target.value = '';
+                        });
+                      }}
+                    />
+                  </label>
+                </div>
+                {editForm.additional_photos.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {editForm.additional_photos.map((item, idx) => (
+                      <div key={`${item.url}-${idx}`} className="rounded-lg border border-gray-200 bg-white p-1.5 space-y-1.5">
+                        <div className="relative h-20 rounded overflow-hidden bg-gray-100 flex items-center justify-center">
+                          {/\.pdf(\?|$)/i.test(item.url) ? (
+                            <FileText className="h-6 w-6 text-[#D62828]" />
+                          ) : (
+                            <img src={item.url} alt={item.caption || item.name || 'Attachment'} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Remove attachment"
+                            onClick={() =>
+                              setEditForm((f) => ({
+                                ...f,
+                                additional_photos: f.additional_photos.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="absolute top-1 right-1 rounded-full bg-black/65 p-1 text-white hover:bg-[#D62828] cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                        <Input
+                          className="h-7 text-[11px]"
+                          placeholder="Caption (optional)"
+                          value={item.caption || ''}
+                          onChange={(e) =>
+                            setEditForm((f) => ({
+                              ...f,
+                              additional_photos: f.additional_photos.map((p, i) =>
+                                i === idx ? { ...p, caption: e.target.value } : p
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-700">
+                  Case Video URL (Optional — YouTube, Vimeo, Facebook, or direct MP4)
+                </label>
+                <Input
+                  placeholder="https://youtube.com/watch?v=..."
+                  value={editForm.video_url}
+                  onChange={(e) => setEditForm((f) => ({ ...f, video_url: e.target.value }))}
+                />
               </div>
             </div>
 

@@ -401,8 +401,16 @@ export function AdminDonorsPage() {
     }
   };
 
+  const approvedAppIds = new Set(donors.map((d) => d.application_id).filter(Boolean));
+  const pendingApplications = applications.filter(
+    (a) =>
+      a.status === 'pending' &&
+      !a.public_display_consent &&
+      !approvedAppIds.has(a.id)
+  );
+
   const appNeedle = appQ.trim().toLowerCase();
-  const filteredApps = applications.filter((a) => {
+  const filteredApps = pendingApplications.filter((a) => {
     if (!appNeedle) return true;
     return (
       (a.full_name || '').toLowerCase().includes(appNeedle) ||
@@ -410,8 +418,7 @@ export function AdminDonorsPage() {
       (a.phone || '').toLowerCase().includes(appNeedle) ||
       (a.email || '').toLowerCase().includes(appNeedle) ||
       (a.address || '').toLowerCase().includes(appNeedle) ||
-      (a.nagrita_number || '').toLowerCase().includes(appNeedle) ||
-      (a.status || '').toLowerCase().includes(appNeedle)
+      (a.nagrita_number || '').toLowerCase().includes(appNeedle)
     );
   });
 
@@ -438,21 +445,26 @@ export function AdminDonorsPage() {
       <div>
         <h1 className="font-display text-2xl font-bold text-[#252525]">Donor Management</h1>
         <p className="text-sm text-gray-600">
-          Search, edit, approve, delete, or override public portal visibility for donors. Setting a donor to <strong>Available</strong> automatically shows them in the public Donor Directory.
+          Donors who tick public display consent are automatically approved, published to the public portal, and moved straight into <strong>Approved Donors</strong>. Only non-consented requests appear in Pending Donor Applications below.
         </p>
       </div>
 
-      {/* Pending Applications */}
+      {/* Pending Applications (Non-Consented Only) */}
       <Card>
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <CardTitle className="text-base">
-            Pending &amp; Recent Donor Applications ({filteredApps.length})
-          </CardTitle>
+          <div>
+            <CardTitle className="text-base">
+              Pending Donor Applications ({filteredApps.length})
+            </CardTitle>
+            <p className="text-xs text-gray-500 mt-1">
+              Applications without public display consent awaiting admin review.
+            </p>
+          </div>
           <div className="relative w-full sm:w-72">
             <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
             <Input
               className="pl-9"
-              placeholder="Search applications..."
+              placeholder="Search pending applications..."
               value={appQ}
               onChange={(e) => setAppQ(e.target.value)}
             />
@@ -460,7 +472,11 @@ export function AdminDonorsPage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {filteredApps.length === 0 ? (
-            <p className="text-sm text-gray-500">No donor applications match your search.</p>
+            <p className="text-sm text-gray-500">
+              {appNeedle
+                ? 'No pending donor applications match your search.'
+                : 'No pending donor applications awaiting approval. Consented donors are listed automatically in Approved Donors below.'}
+            </p>
           ) : (
             filteredApps.map((app) => (
               <div
@@ -472,12 +488,8 @@ export function AdminDonorsPage() {
                     <span className="font-semibold text-[#252525]">{app.full_name}</span>
                     <span className="font-mono-num font-bold text-[#D62828]">{app.blood_group}</span>
                     <StatusTag status={app.status} />
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        app.public_display_consent ? 'text-emerald-700' : 'text-amber-700'
-                      }`}
-                    >
-                      {app.public_display_consent ? 'User consented to public display' : 'No user consent (admin can allow)'}
+                    <span className="text-[11px] font-semibold text-amber-700">
+                      No user consent (admin can allow)
                     </span>
                   </div>
                   <p className="text-xs text-gray-600">
@@ -489,39 +501,37 @@ export function AdminDonorsPage() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {!app.public_display_consent && app.status !== 'approved' && (
-                    <Button
-                      size="sm"
-                      onClick={async () => {
-                        try {
-                          await lbcApi.reviewDonorApplication(app.id, 'approved', 'Approved & allowed publicly by admin', true);
-                          toast.success('Donor approved & published to public portal');
-                          load();
-                        } catch (err: any) {
-                          toast.error(err.message || 'Failed to approve donor');
-                        }
-                      }}
-                    >
-                      Approve &amp; Show Public
-                    </Button>
-                  )}
                   <Button
                     size="sm"
-                    variant={!app.public_display_consent ? 'outline' : 'default'}
                     onClick={async () => {
                       try {
-                        await lbcApi.reviewDonorApplication(app.id, 'approved');
-                        toast.success(
-                          app.public_display_consent
-                            ? 'Donor approved & live in public directory'
-                            : 'Donor approved (hidden from public until enabled)'
+                        await lbcApi.reviewDonorApplication(
+                          app.id,
+                          'approved',
+                          'Approved & allowed publicly by admin',
+                          true
                         );
+                        toast.success('Donor approved, moved to Approved Donors & published publicly');
                         load();
                       } catch (err: any) {
                         toast.error(err.message || 'Failed to approve donor');
                       }
                     }}
-                    disabled={app.status === 'approved'}
+                  >
+                    Approve &amp; Show Public
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        await lbcApi.reviewDonorApplication(app.id, 'approved');
+                        toast.success('Donor approved & moved to Approved Donors (hidden from public until enabled)');
+                        load();
+                      } catch (err: any) {
+                        toast.error(err.message || 'Failed to approve donor');
+                      }
+                    }}
                   >
                     Approve
                   </Button>
@@ -537,7 +547,6 @@ export function AdminDonorsPage() {
                         toast.error(err.message || 'Failed to reject application');
                       }
                     }}
-                    disabled={app.status === 'rejected'}
                   >
                     Reject
                   </Button>

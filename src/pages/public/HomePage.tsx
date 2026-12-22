@@ -9,6 +9,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Droplet,
+  ExternalLink,
+  FileText,
   HandHeart,
   Images,
   Mail,
@@ -19,6 +21,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { Reveal, useCountUp } from '@/src/components/common/Reveal';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { getCachedHomepageSnapshot, lbcApi } from '@/src/services/api';
@@ -74,8 +77,8 @@ export function HomePage() {
   const [loading, setLoading] = useState(() => !getCachedHomepageSnapshot());
   const [slideIndex, setSlideIndex] = useState(0);
   const [teamSlideIndex, setTeamSlideIndex] = useState(0);
-  const [teamPaused, setTeamPaused] = useState(false);
   const [preloadAllSlides, setPreloadAllSlides] = useState(false);
+  const [pendingPartner, setPendingPartner] = useState<PartnerOrganization | null>(null);
 
   const activeSlides = (() => {
     const custom = (data?.hero_slides || []).filter((s) => s.is_active !== false && isSafeImageUrl(s.image_url));
@@ -129,15 +132,7 @@ export function HomePage() {
     if (teamSlideIndex >= teamMembers.length) setTeamSlideIndex(0);
   }, [teamMembers.length, teamSlideIndex]);
 
-  useEffect(() => {
-    if (teamPaused || teamMembers.length <= 1) return;
-    const timer = window.setInterval(() => {
-      setTeamSlideIndex((prev) => (prev + 1) % teamMembers.length);
-    }, 4500);
-    return () => window.clearInterval(timer);
-  }, [teamPaused, teamMembers.length]);
-
-  const visibleTeamCount = Math.min(teamMembers.length, 3);
+  const visibleTeamCount = Math.min(teamMembers.length, teamMembers.length === 5 ? 5 : 4);
   const visibleTeamMembers = Array.from({ length: visibleTeamCount }, (_, offset) => {
     return teamMembers[(teamSlideIndex + offset) % teamMembers.length];
   });
@@ -150,19 +145,6 @@ export function HomePage() {
       .map((w) => w[0])
       .join('')
       .toUpperCase();
-
-  const teamCategoryLabel = (category?: string) => {
-    switch (category) {
-      case 'core':
-        return t('team.category.core');
-      case 'executive':
-        return t('team.category.executive');
-      case 'volunteer':
-        return t('team.category.volunteer');
-      default:
-        return t('team.category.general');
-    }
-  };
 
   const customPortalImages = data?.site_settings?.portal_card_images || {};
   const customExploreCards = data?.site_settings?.explore_cards || {};
@@ -611,117 +593,109 @@ export function HomePage() {
       {/* 6. Team Members Slideshow, Supporting Organizations RTL Circular Slideshow & Direct Contact Desk */}
       <section id="partners" className="lbc-section-defer scroll-mt-28 py-14 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl space-y-14 sm:space-y-16">
         {teamMembers.length > 0 && (
-          <div
-            id="team"
-            className="scroll-mt-28"
-            onMouseEnter={() => setTeamPaused(true)}
-            onMouseLeave={() => setTeamPaused(false)}
-          >
-            <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div className="space-y-2">
-                <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F242D]">
-                  {t('team.title')}
-                </h2>
-                <p className="text-base text-gray-600">{t('team.subtitle')}</p>
-              </div>
-              {teamMembers.length > 1 && (
-                <div className="flex items-center gap-2 shrink-0">
+          <div id="team" className="scroll-mt-28">
+            <div className="relative mb-10 sm:mb-12 flex items-center justify-center">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F242D] text-center">
+                {t('team.title')}
+              </h2>
+              {teamMembers.length > visibleTeamCount && (
+                <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                   <button
                     type="button"
-                    aria-label="Previous team member"
+                    aria-label="Previous team members"
                     onClick={() =>
                       setTeamSlideIndex((prev) => (prev - 1 + teamMembers.length) % teamMembers.length)
                     }
-                    className="btn-liquid btn-liquid-outline flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] cursor-pointer"
+                    className="flex h-9 w-9 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#C63D36] transition-colors cursor-pointer"
                   >
-                    <ChevronLeft className="h-5 w-5" />
+                    <ChevronLeft className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
-                    aria-label="Next team member"
+                    aria-label="Next team members"
                     onClick={() => setTeamSlideIndex((prev) => (prev + 1) % teamMembers.length)}
-                    className="btn-liquid btn-liquid-outline flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] cursor-pointer"
+                    className="flex h-9 w-9 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#C63D36] transition-colors cursor-pointer"
                   >
-                    <ChevronRight className="h-5 w-5" />
+                    <ChevronRight className="h-4 w-4" />
                   </button>
                 </div>
               )}
             </div>
 
             <div
-              className={`grid gap-6 ${
+              className={`grid gap-x-6 gap-y-10 justify-items-center ${
                 visibleTeamMembers.length === 1
-                  ? 'grid-cols-1 max-w-md mx-auto'
+                  ? 'grid-cols-1 max-w-xs mx-auto'
                   : visibleTeamMembers.length === 2
-                    ? 'grid-cols-1 sm:grid-cols-2 max-w-3xl mx-auto'
-                    : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                    ? 'grid-cols-2 max-w-xl mx-auto'
+                    : visibleTeamMembers.length === 3
+                      ? 'grid-cols-2 sm:grid-cols-3 max-w-4xl mx-auto'
+                      : visibleTeamMembers.length === 5
+                        ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+                        : 'grid-cols-2 sm:grid-cols-2 md:grid-cols-4'
               }`}
             >
-              {visibleTeamMembers.map((member, slotIdx) => (
-                <article
-                  key={`${member.id}-${slotIdx}`}
-                  style={{ animationDelay: `${slotIdx * 60}ms` }}
-                  className="animate-lbc-card-in rounded-2xl border border-gray-200/90 bg-white/95 p-7 text-center shadow-xs hover:-translate-y-1 hover:shadow-md hover:border-[#D62828]/30 transition-all duration-300 flex flex-col items-center"
-                >
-                  <div className="h-28 w-28 rounded-full border-4 border-[#D62828]/15 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shadow-xs mb-5 shrink-0">
-                    {member.profile_image && isSafeImageUrl(member.profile_image) ? (
-                      <img
-                        src={member.profile_image}
-                        alt={member.full_name}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full rounded-full object-cover object-top"
-                      />
-                    ) : (
-                      <span className="font-display text-2xl font-extrabold text-[#A4161A]">
-                        {getInitials(member.full_name)}
-                      </span>
-                    )}
-                  </div>
+              {visibleTeamMembers.map((member, slotIdx) => {
+                const linkedinUrl =
+                  member.social_links?.linkedin && isSafeHttpUrl(member.social_links.linkedin)
+                    ? member.social_links.linkedin
+                    : '';
+                const emailAddress = member.social_links?.email?.trim() || '';
+                return (
+                  <article
+                    key={`${member.id}-${slotIdx}`}
+                    className="flex flex-col items-center text-center w-full max-w-[220px]"
+                  >
+                    <div className="h-32 w-32 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-[1.03]">
+                      {member.profile_image && isSafeImageUrl(member.profile_image) ? (
+                        <img
+                          src={member.profile_image}
+                          alt={member.full_name}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover object-top"
+                        />
+                      ) : (
+                        <span className="font-display text-2xl font-extrabold text-[#A4161A]">
+                          {getInitials(member.full_name)}
+                        </span>
+                      )}
+                    </div>
 
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#A4161A] mb-1">
-                    {teamCategoryLabel(member.team_category)}
-                  </p>
-                  <h3 className="font-display text-xl font-bold text-[#1F242D]">
-                    {member.full_name}
-                  </h3>
-                  <p className="text-sm font-semibold text-[#D62828] mt-1">
-                    {member.designation}
-                  </p>
-                  {member.description && (
-                    <p className="text-sm text-gray-600 leading-relaxed mt-3 line-clamp-3">
-                      {member.description}
+                    <h3 className="font-display text-base sm:text-lg font-bold text-[#1F242D] mt-4 leading-snug">
+                      {member.full_name}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-gray-500 mt-0.5 leading-snug">
+                      {member.designation}
                     </p>
-                  )}
-                  {member.social_links?.email && (
-                    <a
-                      href={`mailto:${member.social_links.email}`}
-                      className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 hover:text-[#D62828] transition-colors"
-                    >
-                      <Mail className="h-3.5 w-3.5" />
-                      <span className="break-all">{member.social_links.email}</span>
-                    </a>
-                  )}
-                </article>
-              ))}
-            </div>
 
-            {teamMembers.length > 1 && (
-              <div className="mt-6 flex items-center justify-center gap-2">
-                {teamMembers.map((member, idx) => (
-                  <button
-                    key={member.id}
-                    type="button"
-                    aria-label={`Show team member ${idx + 1}: ${member.full_name}`}
-                    onClick={() => setTeamSlideIndex(idx)}
-                    className={`h-2.5 rounded-full transition-all cursor-pointer ${
-                      idx === teamSlideIndex ? 'w-7 bg-[#D62828]' : 'w-2.5 bg-gray-300 hover:bg-gray-400'
-                    }`}
-                  />
-                ))}
-              </div>
-            )}
+                    <div className="mt-2.5 flex items-center justify-center gap-3 min-h-[20px]">
+                      {linkedinUrl && (
+                        <a
+                          href={linkedinUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`${member.full_name} LinkedIn profile`}
+                          className="font-sans text-[15px] font-extrabold leading-none tracking-tighter text-[#0A66C2] hover:text-[#004182] transition-colors"
+                        >
+                          in
+                        </a>
+                      )}
+                      {emailAddress && (
+                        <a
+                          href={`mailto:${emailAddress}`}
+                          aria-label={`Email ${member.full_name}`}
+                          className="text-gray-500 hover:text-[#C63D36] transition-colors"
+                        >
+                          <Mail className="h-4 w-4" />
+                        </a>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -737,18 +711,25 @@ export function HomePage() {
             <div className="relative overflow-hidden rounded-2xl border border-gray-200/90 bg-white/94 py-10 shadow-xs">
               <div className="animate-lbc-marquee-rtl flex items-center gap-12 px-6">
                 {marqueePartners.map((partner, idx) => {
+                  const isPdfLogo = Boolean(partner.logo_url && /\.pdf(\?|$)/i.test(partner.logo_url));
+                  const hasWebsite = isSafeHttpUrl(partner.website);
                   const cardInner = (
                     <div className="flex flex-col items-center text-center w-48 shrink-0 group">
-                      <div className="h-24 w-24 rounded-full border-2 border-[#D62828]/25 bg-white shadow-sm overflow-hidden flex items-center justify-center p-2 transition-transform group-hover:scale-105">
-                        {partner.logo_url ? (
+                      <div className="h-24 w-24 rounded-full border-2 border-[#D62828]/25 bg-white shadow-sm overflow-hidden flex items-center justify-center p-2.5 transition-transform group-hover:scale-105">
+                        {partner.logo_url && !isPdfLogo ? (
                           <img
                             src={partner.logo_url}
                             alt={partner.name}
                             loading="lazy"
                             decoding="async"
                             referrerPolicy="no-referrer"
-                            className="h-full w-full rounded-full object-cover"
+                            className="max-h-full max-w-full h-auto w-auto object-contain"
                           />
+                        ) : isPdfLogo ? (
+                          <div className="flex flex-col items-center justify-center text-[#A4161A]">
+                            <FileText className="h-7 w-7" />
+                            <span className="text-[9px] font-bold uppercase mt-0.5">PDF</span>
+                          </div>
                         ) : (
                           <span className="font-display text-xl font-extrabold text-[#A4161A]">
                             {partner.name
@@ -769,16 +750,16 @@ export function HomePage() {
                     </div>
                   );
 
-                  return isSafeHttpUrl(partner.website) ? (
-                    <a
+                  return hasWebsite ? (
+                    <button
                       key={`${partner.id}-${idx}`}
-                      href={partner.website}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={partner.description}
+                      type="button"
+                      onClick={() => setPendingPartner(partner)}
+                      title={`Visit ${partner.name}`}
+                      className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D62828] rounded-xl"
                     >
                       {cardInner}
-                    </a>
+                    </button>
                   ) : (
                     <div key={`${partner.id}-${idx}`} title={partner.description}>
                       {cardInner}
@@ -854,6 +835,40 @@ export function HomePage() {
           </div>
         </Reveal>
       </section>
+
+      {/* Partner Website Visit Confirmation Dialog */}
+      <Dialog open={Boolean(pendingPartner)} onOpenChange={(open) => !open && setPendingPartner(null)}>
+        <DialogContent className="max-w-md">
+          {pendingPartner && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Open Partner Website?</DialogTitle>
+                <DialogDescription>
+                  You are about to visit <strong>{pendingPartner.name}</strong>&apos;s official website in a new tab.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 pt-1">
+                {pendingPartner.website && (
+                  <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-700 break-all">
+                    {pendingPartner.website}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setPendingPartner(null)}>
+                    Cancel
+                  </Button>
+                  <Button asChild onClick={() => setPendingPartner(null)}>
+                    <a href={pendingPartner.website} target="_blank" rel="noopener noreferrer">
+                      <span>Visit Website</span>
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

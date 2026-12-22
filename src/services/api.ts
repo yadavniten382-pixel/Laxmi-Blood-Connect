@@ -875,6 +875,8 @@ export const lbcApi = {
           ...b,
           full_name: b.full_name || b.public_display_name || b.display_name || 'Beneficiary',
           public_display_name: b.public_display_name || b.display_name || b.full_name || 'Beneficiary',
+          additional_photos: Array.isArray(b.additional_photos) ? b.additional_photos : [],
+          video_url: b.video_url || '',
         })) as BeneficiaryApplication[],
         verified_donations: (donRes.data || []) as any[],
       };
@@ -909,7 +911,7 @@ export const lbcApi = {
       const { data: userData } = await supabase.auth.getUser();
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const toUuid = (v?: string | null) => (v && uuidRe.test(String(v)) ? String(v) : null);
-      const row = {
+      const baseRow: Record<string, any> = {
         user_id: userData.user?.id || null,
         full_name: String(payload.full_name || '').trim(),
         public_display_name: payload.public_display_name ? String(payload.public_display_name).trim() : String(payload.full_name || '').trim(),
@@ -925,11 +927,24 @@ export const lbcApi = {
         detailed_description: String(payload.detailed_description || '').trim(),
         medical_document_url: String(payload.medical_document_url || '').trim(),
         applicant_photo_url: payload.applicant_photo_url ? String(payload.applicant_photo_url).trim() : null,
+        private_qr_url: payload.private_qr_url ? String(payload.private_qr_url).trim() : null,
         bank_details: String(payload.bank_details || '').trim(),
         status: 'pending',
         is_public: false,
       };
-      const { data, error } = await supabase.from('beneficiary_applications').insert(row).select('*').single();
+      const rowWithExtras = {
+        ...baseRow,
+        additional_photos: Array.isArray(payload.additional_photos) ? payload.additional_photos : [],
+        video_url: payload.video_url ? String(payload.video_url).trim() : null,
+      };
+      let { data, error } = await supabase.from('beneficiary_applications').insert(rowWithExtras).select('*').single();
+      if (error && /additional_photos|video_url|private_qr_url/i.test(error.message)) {
+        const retryRow = { ...baseRow };
+        if (/private_qr_url/i.test(error.message)) delete retryRow.private_qr_url;
+        const retry = await supabase.from('beneficiary_applications').insert(retryRow).select('*').single();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw new Error(error.message);
       return { application: data as BeneficiaryApplication };
     }
@@ -1109,7 +1124,7 @@ export const lbcApi = {
       ] = await Promise.all([
         supabase.from('profiles').select('id', { count: 'exact', head: true }),
         supabase.from('donors').select('blood_group, public_display_consent'),
-        supabase.from('donor_applications').select('status'),
+        supabase.from('donor_applications').select('status, public_display_consent'),
         supabase.from('blood_requests').select('required_blood_group'),
         supabase.from('campaigns').select('status'),
         supabase.from('donations').select('amount, status'),
@@ -1134,7 +1149,9 @@ export const lbcApi = {
         totalUsers: profilesRes.count ?? 0,
         totalDonors: donors.length,
         approvedDonors: donors.filter((d: any) => d.public_display_consent).length,
-        pendingDonorApplications: (donorAppsRes.data || []).filter((a: any) => a.status === 'pending').length,
+        pendingDonorApplications: (donorAppsRes.data || []).filter(
+          (a: any) => a.status === 'pending' && !a.public_display_consent
+        ).length,
         totalBloodRequests: requests.length,
         totalCampaigns: campaigns.length,
         completedCampaigns: campaigns.filter((c: any) => c.status === 'completed').length,
@@ -1265,12 +1282,102 @@ export const lbcApi = {
       ]);
       if (appsRes.error) throw new Error(appsRes.error.message);
       if (donorsRes.error) throw new Error(donorsRes.error.message);
+
+      let apps = (appsRes.data || []) as DonorApplication[];
+      let donors = (donorsRes.data || []) as Donor[];
+
+      // Safety sync: if any donor ticked public display consent before DB trigger
+      // migration 018 was executed, auto-promote them into approved donors now.
+      const existingAppIds = new Set(donors.map((d) => d.application_id).filter(Boolean));
+      const stuckConsented = apps.filter(
+        (a) => a.status === 'pending' && Boolean(a.public_display_consent)
+      );
+      if (stuckConsented.length > 0) {
+        let changed = false;
+        for (const appRow of stuckConsented) {
+          try {
+            if (!existingAppIds.has(appRow.id)) {
+              const { error: upsertErr } = await supabase.from('donors').upsert(
+                {
+                  application_id: appRow.id,
+                  user_id: appRow.user_id || null,
+                  full_name: appRow.full_name,
+                  profile_image: appRow.profile_image || null,
+                  age: appRow.age ?? null,
+                  blood_group: appRow.blood_group,
+                  phone: appRow.phone || null,
+                  email: appRow.email || null,
+                  province_id: appRow.province_id || null,
+                  district_id: appRow.district_id || null,
+                  municipality_id: appRow.municipality_id || null,
+                  ward_id: appRow.ward_id || null,
+                  address: appRow.address || '',
+                  temporary_same_as_permanent: appRow.temporary_same_as_permanent ?? true,
+                  temporary_province_id: appRow.temporary_province_id || null,
+                  temporary_district_id: appRow.temporary_district_id || null,
+                  temporary_municipality_id: appRow.temporary_municipality_id || null,
+                  temporary_ward_id: appRow.temporary_ward_id || null,
+                  temporary_address: appRow.temporary_address || null,
+                  last_donation_date: appRow.last_donation_date || null,
+                  availability: appRow.availability || 'available',
+                  description: appRow.description || null,
+                  public_display_consent: true,
+                  show_phone_publicly: Boolean(appRow.show_phone_publicly),
+                  show_email_publicly: Boolean(appRow.show_email_publicly),
+                  is_verified: false,
+                  is_featured: false,
+                  total_donations: 1,
+                },
+                { onConflict: 'application_id' }
+              );
+              if (upsertErr) continue;
+            }
+            const { error: updateErr } = await supabase
+              .from('donor_applications')
+              .update({
+                status: 'approved',
+                admin_notes: appRow.admin_notes || 'Auto-published via public display consent.',
+                reviewed_at: new Date().toISOString(),
+              })
+              .eq('id', appRow.id);
+            if (!updateErr) changed = true;
+          } catch {
+            // Skip individual row sync failures without blocking the admin page
+          }
+        }
+        if (changed) {
+          invalidatePublicCache();
+          const [refreshedApps, refreshedDonors] = await Promise.all([
+            supabase.from('donor_applications').select('*').order('created_at', { ascending: false }),
+            supabase.from('donors').select('*').order('created_at', { ascending: false }),
+          ]);
+          if (!refreshedApps.error && refreshedApps.data) {
+            apps = refreshedApps.data as DonorApplication[];
+          }
+          if (!refreshedDonors.error && refreshedDonors.data) {
+            donors = refreshedDonors.data as Donor[];
+          }
+        }
+      }
+
       return {
-        applications: (appsRes.data || []) as DonorApplication[],
-        donors: (donorsRes.data || []) as Donor[],
+        applications: apps.filter(
+          (a) => a.status === 'pending' && !Boolean(a.public_display_consent)
+        ),
+        donors,
       };
     }
-    return apiFetch('/api/admin/donors');
+    const res = await apiFetch<{ applications: DonorApplication[]; donors: Donor[] }>('/api/admin/donors');
+    const donorAppIds = new Set((res.donors || []).map((d) => d.application_id).filter(Boolean));
+    return {
+      applications: (res.applications || []).filter(
+        (a) =>
+          a.status === 'pending' &&
+          !Boolean(a.public_display_consent) &&
+          !donorAppIds.has(a.id)
+      ),
+      donors: res.donors || [],
+    };
   },
   async reviewDonorApplication(
     id: string,
@@ -2005,12 +2112,24 @@ export const lbcApi = {
   },
   async updateBeneficiary(id: string, body: Partial<BeneficiaryApplication>) {
     if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase
+      let patch: Record<string, any> = { ...body, updated_at: new Date().toISOString() };
+      let { data, error } = await supabase
         .from('beneficiary_applications')
-        .update({ ...body, updated_at: new Date().toISOString() })
+        .update(patch)
         .eq('id', id)
         .select('*')
         .single();
+      if (error && /additional_photos|video_url/i.test(error.message)) {
+        const { additional_photos: _ap, video_url: _vu, ...fallbackPatch } = patch;
+        const retry = await supabase
+          .from('beneficiary_applications')
+          .update(fallbackPatch)
+          .eq('id', id)
+          .select('*')
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw new Error(error.message);
       invalidatePublicCache();
       return { beneficiary: data as BeneficiaryApplication };

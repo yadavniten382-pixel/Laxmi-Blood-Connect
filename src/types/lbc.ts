@@ -314,6 +314,12 @@ export interface OrganizationDonation {
   created_at: string;
 }
 
+export interface BeneficiaryMediaItem {
+  url: string;
+  caption?: string;
+  name?: string;
+}
+
 export interface BeneficiaryApplication {
   id: string;
   user_id?: string | null;
@@ -334,6 +340,8 @@ export interface BeneficiaryApplication {
   detailed_description: string;
   medical_document_url?: string;
   applicant_photo_url?: string;
+  additional_photos?: BeneficiaryMediaItem[];
+  video_url?: string;
   bank_details?: string;
   private_qr_url?: string;
   status: 'pending' | 'under_review' | 'approved' | 'rejected' | 'completed';

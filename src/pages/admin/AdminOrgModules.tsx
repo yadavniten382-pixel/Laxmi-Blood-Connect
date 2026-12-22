@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Edit2, Eye, EyeOff, Globe, Mail, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, Upload } from 'lucide-react';
+import { Download, Edit2, Eye, EyeOff, FileText, Globe, Mail, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, Upload } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
@@ -179,7 +179,7 @@ export function AdminPartnersPage() {
               onChange={(e) => setForm((f) => ({ ...f, partnership_category: e.target.value }))}
             />
             <Input
-              placeholder="Website URL (optional)"
+              placeholder="Organization Website URL (opens when logo is clicked)"
               value={form.website}
               onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))}
             />
@@ -191,19 +191,21 @@ export function AdminPartnersPage() {
             />
             <Input
               className="sm:col-span-2"
-              placeholder="Logo Image URL (optional — or upload a file below)"
+              placeholder="Logo URL (optional — PNG, JPG, WebP, SVG, PDF, or upload below)"
               value={form.logo_url}
               onChange={(e) => setForm((f) => ({ ...f, logo_url: e.target.value }))}
             />
 
             <div className="sm:col-span-2 flex flex-wrap items-center gap-4 pt-1">
-              <div className="h-14 w-14 rounded-full border border-gray-200 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shrink-0">
-                {form.logo_url ? (
+              <div className="h-14 w-14 rounded-full border-2 border-[#D62828]/25 bg-white p-1.5 overflow-hidden flex items-center justify-center shrink-0">
+                {form.logo_url && /\.pdf(\?|$)/i.test(form.logo_url) ? (
+                  <FileText className="h-6 w-6 text-[#A4161A]" />
+                ) : form.logo_url ? (
                   <img
                     src={form.logo_url}
                     alt="Partner logo preview"
                     referrerPolicy="no-referrer"
-                    className="h-full w-full rounded-full object-cover"
+                    className="max-h-full max-w-full h-auto w-auto object-contain"
                   />
                 ) : (
                   <span className="text-[10px] font-semibold text-gray-400">LOGO</span>
@@ -217,11 +219,11 @@ export function AdminPartnersPage() {
                     ? 'Uploading Logo...'
                     : form.logo_url
                       ? 'Change Partner Circle Logo'
-                      : 'Upload Partner Company Logo (JPG/PNG/WebP)'}
+                      : 'Upload Logo (PNG, JPG, WebP, SVG, PDF — auto-fits circle)'}
                 </span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                  accept="image/*,.svg,.pdf,application/pdf"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
@@ -274,13 +276,15 @@ export function AdminPartnersPage() {
             filteredPartners.map((p) => (
               <div key={p.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="h-12 w-12 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
-                    {p.logo_url ? (
+                  <div className="h-12 w-12 rounded-full border border-gray-200 bg-white p-1.5 overflow-hidden flex items-center justify-center shrink-0">
+                    {p.logo_url && /\.pdf(\?|$)/i.test(p.logo_url) ? (
+                      <FileText className="h-5 w-5 text-[#A4161A]" />
+                    ) : p.logo_url ? (
                       <img
                         src={p.logo_url}
                         alt={p.name}
                         referrerPolicy="no-referrer"
-                        className="h-full w-full rounded-full object-cover"
+                        className="max-h-full max-w-full h-auto w-auto object-contain"
                       />
                     ) : (
                       <span className="font-display text-xs font-bold text-[#A4161A]">
@@ -297,6 +301,12 @@ export function AdminPartnersPage() {
                       )}
                     </p>
                     <p className="text-xs text-gray-600">{p.description}</p>
+                    {p.website && (
+                      <p className="text-[11px] text-[#026AA7] flex items-center gap-1 mt-0.5 truncate">
+                        <Globe className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{p.website}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -330,7 +340,7 @@ export function AdminPartnersPage() {
                     <span>{p.logo_url ? 'Replace Logo' : 'Upload Logo'}</span>
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                      accept="image/*,.svg,.pdf,application/pdf"
                       className="hidden"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
@@ -418,13 +428,15 @@ export function AdminPartnersPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <div className="h-12 w-12 rounded-full border border-gray-200 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shrink-0">
-                {editForm.logo_url ? (
+              <div className="h-12 w-12 rounded-full border-2 border-[#D62828]/25 bg-white p-1.5 overflow-hidden flex items-center justify-center shrink-0">
+                {editForm.logo_url && /\.pdf(\?|$)/i.test(editForm.logo_url) ? (
+                  <FileText className="h-5 w-5 text-[#A4161A]" />
+                ) : editForm.logo_url ? (
                   <img
                     src={editForm.logo_url}
                     alt="Partner logo preview"
                     referrerPolicy="no-referrer"
-                    className="h-full w-full rounded-full object-cover"
+                    className="max-h-full max-w-full h-auto w-auto object-contain"
                   />
                 ) : (
                   <span className="text-[10px] font-semibold text-gray-400">LOGO</span>
@@ -432,10 +444,10 @@ export function AdminPartnersPage() {
               </div>
               <label className="flex h-9 flex-1 min-w-[180px] cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
                 <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
-                <span>{uploadingEditLogo ? 'Uploading Logo...' : 'Upload New Logo'}</span>
+                <span>{uploadingEditLogo ? 'Uploading Logo...' : 'Upload New Logo (Image / SVG / PDF)'}</span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                  accept="image/*,.svg,.pdf,application/pdf"
                   className="hidden"
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
@@ -496,6 +508,8 @@ export function AdminTeamPage() {
     team_category: 'core',
     description: '',
     profile_image: '',
+    linkedin: '',
+    email: '',
   });
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<TeamMember | null>(null);
@@ -507,6 +521,8 @@ export function AdminTeamPage() {
     team_category: 'core',
     description: '',
     profile_image: '',
+    linkedin: '',
+    email: '',
     is_active: true,
   });
 
@@ -514,7 +530,7 @@ export function AdminTeamPage() {
     const q = search.trim().toLowerCase();
     if (!q) return team;
     return team.filter((m) =>
-      [m.full_name, m.designation, m.team_category, m.description]
+      [m.full_name, m.designation, m.team_category, m.description, m.social_links?.linkedin, m.social_links?.email]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q)),
     );
@@ -528,6 +544,8 @@ export function AdminTeamPage() {
       team_category: m.team_category || 'core',
       description: m.description || '',
       profile_image: m.profile_image || '',
+      linkedin: m.social_links?.linkedin || '',
+      email: m.social_links?.email || '',
       is_active: m.is_active !== false,
     });
   };
@@ -547,6 +565,11 @@ export function AdminTeamPage() {
         team_category: editForm.team_category as TeamMember['team_category'],
         description: editForm.description.trim() || undefined,
         profile_image: editForm.profile_image.trim() || undefined,
+        social_links: {
+          ...(editing.social_links || {}),
+          linkedin: editForm.linkedin.trim() || undefined,
+          email: editForm.email.trim() || undefined,
+        },
         is_active: editForm.is_active,
       });
       toast.success('Team member updated');
@@ -589,7 +612,10 @@ export function AdminTeamPage() {
         team_category: form.team_category as TeamMember['team_category'],
         description: form.description.trim() || undefined,
         profile_image: form.profile_image.trim() || undefined,
-        social_links: {},
+        social_links: {
+          ...(form.linkedin.trim() ? { linkedin: form.linkedin.trim() } : {}),
+          ...(form.email.trim() ? { email: form.email.trim() } : {}),
+        },
         display_order: team.length + 1,
         is_active: true,
       });
@@ -600,6 +626,8 @@ export function AdminTeamPage() {
         team_category: 'core',
         description: '',
         profile_image: '',
+        linkedin: '',
+        email: '',
       });
       await load();
     } catch (err: any) {
@@ -647,6 +675,17 @@ export function AdminTeamPage() {
               placeholder="Photo URL (optional — or upload below)"
               value={form.profile_image}
               onChange={(e) => setForm((f) => ({ ...f, profile_image: e.target.value }))}
+            />
+            <Input
+              placeholder="LinkedIn Profile URL (optional — shows 'in' icon)"
+              value={form.linkedin}
+              onChange={(e) => setForm((f) => ({ ...f, linkedin: e.target.value }))}
+            />
+            <Input
+              type="email"
+              placeholder="Email Address (optional)"
+              value={form.email}
+              onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
             />
             <Textarea
               className="sm:col-span-2"
@@ -876,6 +915,23 @@ export function AdminTeamPage() {
                 <Input
                   value={editForm.profile_image}
                   onChange={(e) => setEditForm((f) => ({ ...f, profile_image: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">LinkedIn Profile URL</label>
+                <Input
+                  placeholder="https://linkedin.com/in/..."
+                  value={editForm.linkedin}
+                  onChange={(e) => setEditForm((f) => ({ ...f, linkedin: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Email Address</label>
+                <Input
+                  type="email"
+                  placeholder="member@example.com"
+                  value={editForm.email}
+                  onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
                 />
               </div>
               <div className="sm:col-span-2">

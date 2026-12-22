@@ -56,6 +56,18 @@ const ALLOWED_PDF_MIME = new Map<string, string>([
   ['application/pdf', 'pdf'],
 ]);
 
+const ALLOWED_LOGO_MIME = new Map<string, string>([
+  ['image/jpeg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+  ['image/svg+xml', 'svg'],
+  ['image/gif', 'gif'],
+  ['image/avif', 'avif'],
+  ['image/bmp', 'bmp'],
+  ['image/tiff', 'tiff'],
+  ['application/pdf', 'pdf'],
+]);
+
 type UserRole = 'super_admin' | 'admin' | 'registered_user';
 
 interface StoredUser {
@@ -1033,6 +1045,8 @@ function sanitizePublicBeneficiary(b: Record<string, any>) {
     applicant_photo_url: b.applicant_photo_url || '',
     medical_document_url: b.medical_document_url || '',
     private_qr_url: b.private_qr_url || '',
+    additional_photos: Array.isArray(b.additional_photos) ? b.additional_photos : [],
+    video_url: b.video_url || '',
     bank_details: b.bank_details || '',
     status: b.status,
     is_public: Boolean(b.is_public),
@@ -1215,6 +1229,27 @@ function hasValidMagicBytes(buffer: Buffer, mimeType: string): boolean {
   }
   if (mimeType === 'application/pdf') {
     return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  if (mimeType === 'image/gif') {
+    const hdr = buffer.subarray(0, 6).toString('ascii');
+    return buffer.length >= 6 && (hdr === 'GIF87a' || hdr === 'GIF89a');
+  }
+  if (mimeType === 'image/bmp') {
+    return buffer.length >= 2 && buffer[0] === 0x42 && buffer[1] === 0x4d;
+  }
+  if (mimeType === 'image/tiff') {
+    return (
+      buffer.length >= 4 &&
+      ((buffer[0] === 0x49 && buffer[1] === 0x49 && buffer[2] === 0x2a && buffer[3] === 0x00) ||
+        (buffer[0] === 0x4d && buffer[1] === 0x4d && buffer[2] === 0x00 && buffer[3] === 0x2a))
+    );
+  }
+  if (mimeType === 'image/avif') {
+    return buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  if (mimeType === 'image/svg+xml') {
+    const head = buffer.subarray(0, 512).toString('utf8').toLowerCase();
+    return head.includes('<svg') && !head.includes('<script');
   }
   return false;
 }
@@ -1528,7 +1563,7 @@ function computeOverviewStats() {
     totalUsers: db.users.length,
     totalDonors: db.donors.length,
     approvedDonors: db.donors.filter((d) => d.public_display_consent).length,
-    pendingDonorApplications: db.donor_applications.filter((a) => a.status === 'pending').length,
+    pendingDonorApplications: db.donor_applications.filter((a) => a.status === 'pending' && !a.public_display_consent).length,
     totalBloodRequests: db.blood_requests.length,
     totalCampaigns: db.campaigns.length,
     completedCampaigns: db.campaigns.filter((c) => c.status === 'completed').length,
@@ -1823,19 +1858,28 @@ async function startServer() {
     }
     const isPrivate = PRIVATE_BUCKETS.has(bucket);
     const isPolicyPdf = bucket === 'policy-documents';
+    const isRichMediaBucket = bucket === 'organization-logos' || bucket === 'beneficiary-images';
     if (ADMIN_UPLOAD_BUCKETS.has(bucket)) {
       if (!req.currentUser || (req.currentUser.role !== 'admin' && req.currentUser.role !== 'super_admin')) {
         res.status(403).json({ error: 'Admin access required to upload files to this section.' });
         return;
       }
     }
-    const allowedMap = isPolicyPdf ? ALLOWED_PDF_MIME : isPrivate ? ALLOWED_DOC_MIME : ALLOWED_IMAGE_MIME;
+    const allowedMap = isPolicyPdf
+      ? ALLOWED_PDF_MIME
+      : isRichMediaBucket
+        ? ALLOWED_LOGO_MIME
+        : isPrivate
+          ? ALLOWED_DOC_MIME
+          : ALLOWED_IMAGE_MIME;
     const ext = allowedMap.get(String(mimeType));
     if (!ext) {
       res.status(400).json({
         error: isPolicyPdf
           ? 'Only PDF files (application/pdf) are allowed in policy-documents.'
-          : 'Unsupported file type. Allowed: JPG, PNG, WebP' + (isPrivate ? ', PDF' : ''),
+          : isRichMediaBucket
+            ? 'Unsupported file type. Allowed: PNG, JPG, WebP, SVG, GIF, AVIF, BMP, TIFF, PDF.'
+            : 'Unsupported file type. Allowed: JPG, PNG, WebP' + (isPrivate ? ', PDF' : ''),
       });
       return;
     }
@@ -2557,6 +2601,8 @@ async function startServer() {
       detailed_description: String(body.detailed_description).trim(),
       medical_document_url: String(body.medical_document_url),
       applicant_photo_url: body.applicant_photo_url || '',
+      additional_photos: Array.isArray(body.additional_photos) ? body.additional_photos : [],
+      video_url: body.video_url ? String(body.video_url).trim() : '',
       bank_details: String(body.bank_details).trim(),
       private_qr_url: body.private_qr_url || '',
       status: 'pending',
@@ -3134,6 +3180,12 @@ async function startServer() {
     Object.assign(item, stripUnsafePatchKeys(req.body));
     if (req.body.required_amount !== undefined) item.required_amount = Number(req.body.required_amount);
     if (req.body.collected_amount !== undefined) item.collected_amount = Number(req.body.collected_amount);
+    if (req.body.additional_photos !== undefined) {
+      item.additional_photos = Array.isArray(req.body.additional_photos) ? req.body.additional_photos : [];
+    }
+    if (req.body.video_url !== undefined) {
+      item.video_url = req.body.video_url ? String(req.body.video_url).trim() : '';
+    }
     notifyUser(item.user_id, 'Beneficiary Case Update', `Your assistance case "${item.case_title}" status: ${item.status}.`, '/dashboard');
     logAdminAction(req.currentUser!, `Updated beneficiary (${item.status})`, 'beneficiary', item.id, item.case_title);
     saveDb();

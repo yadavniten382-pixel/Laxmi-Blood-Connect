@@ -126,7 +126,7 @@
 .animate-lbc-marquee-ltr {
   display: flex;
   width: max-content;
-  animation: lbc-marquee-ltr 28s linear infinite;
+  animation: lbc-marquee-ltr 60s linear infinite;
 }
 
 .animate-lbc-marquee-ltr:hover {
@@ -145,7 +145,7 @@
 .animate-lbc-marquee-rtl {
   display: flex;
   width: max-content;
-  animation: lbc-marquee-rtl 28s linear infinite;
+  animation: lbc-marquee-rtl 72s linear infinite;
 }
 
 .animate-lbc-marquee-rtl:hover {
