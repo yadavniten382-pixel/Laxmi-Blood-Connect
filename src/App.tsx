@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Toaster } from 'sonner';
-import { AuthProvider } from '@/src/context/AuthContext';
+import { AuthProvider, useAuth } from '@/src/context/AuthContext';
 import { LanguageProvider } from '@/src/context/LanguageContext';
 import { ProtectedRoute } from '@/src/components/auth/ProtectedRoute';
 import { PublicLayout } from '@/src/components/layout/PublicLayout';
@@ -62,6 +62,9 @@ const RegisterPage = lazy(() =>
 );
 const ForgotPasswordPage = lazy(() =>
   import('@/src/pages/auth/AuthPages').then((m) => ({ default: m.ForgotPasswordPage }))
+);
+const ResetPasswordPage = lazy(() =>
+  import('@/src/pages/auth/AuthPages').then((m) => ({ default: m.ResetPasswordPage }))
 );
 const DeveloperLoginPage = lazy(() =>
   import('@/src/pages/auth/AuthPages').then((m) => ({ default: m.DeveloperLoginPage }))
@@ -144,11 +147,35 @@ function RouteFallback() {
   );
 }
 
+function PasswordRecoveryRedirect() {
+  const { isPasswordRecovery } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (location.pathname === '/reset-password') return;
+    const hashParams = new URLSearchParams(
+      location.hash.startsWith('#') ? location.hash.slice(1) : location.hash
+    );
+    const searchParams = new URLSearchParams(location.search);
+    const hasExpiredOtp =
+      location.pathname === '/' &&
+      (hashParams.get('error_code') === 'otp_expired' ||
+        searchParams.get('error_code') === 'otp_expired');
+    if (isPasswordRecovery || hasExpiredOtp) {
+      navigate(`/reset-password${location.search}${location.hash}`, { replace: true });
+    }
+  }, [isPasswordRecovery, location.hash, location.pathname, location.search, navigate]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <LanguageProvider>
       <AuthProvider>
         <BrowserRouter>
+          <PasswordRecoveryRedirect />
           <Toaster position="top-right" richColors />
           <Suspense fallback={<RouteFallback />}>
             <Routes>
@@ -171,6 +198,7 @@ export default function App() {
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
 
                 {/* Registered User Dashboard */}
                 <Route element={<ProtectedRoute />}>

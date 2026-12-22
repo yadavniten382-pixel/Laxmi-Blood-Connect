@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Droplet, Eye, EyeOff, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Droplet, Eye, EyeOff, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -673,20 +673,30 @@ export function DeveloperLoginPage() {
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/login`,
-      });
-      if (error) {
-        toast.error(error.message);
-        return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return;
+    setSubmitting(true);
+    try {
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+          redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (error) {
+          toast.error(error.message);
+          return;
+        }
       }
+      setSent(true);
+      toast.success('If an account exists for that email, recovery instructions have been issued.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to send password recovery email.');
+    } finally {
+      setSubmitting(false);
     }
-    setSent(true);
-    toast.success('If an account exists for that email, recovery instructions have been issued.');
   };
 
   return (
@@ -699,7 +709,7 @@ export function ForgotPasswordPage() {
           {sent ? (
             <div className="space-y-3 text-sm text-gray-700">
               <p>
-                Recovery instructions have been queued for <strong>{email}</strong>. When running with Supabase Auth, check your inbox for the verification link.
+                Recovery instructions have been sent to <strong>{email.trim()}</strong>. Open the email and click the reset password link (check your spam/junk folder if you do not see it).
               </p>
               <Button asChild variant="outline" className="w-full">
                 <Link to="/login">Return to Sign In</Link>
@@ -717,10 +727,272 @@ export function ForgotPasswordPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
-              <Button type="submit" className="w-full">
-                Send Recovery Link
+              <Button type="submit" className="w-full" disabled={submitting}>
+                {submitting ? 'Sending Recovery Link...' : 'Send Recovery Link'}
               </Button>
             </form>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export function ResetPasswordPage() {
+  const { clearPasswordRecovery, refreshUser } = useAuth();
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [updated, setUpdated] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    const initRecovery = async () => {
+      const hashStr = window.location.hash.startsWith('#')
+        ? window.location.hash.slice(1)
+        : window.location.hash;
+      const hashParams = new URLSearchParams(hashStr);
+      const searchParams = new URLSearchParams(window.location.search);
+
+      const urlError =
+        hashParams.get('error_description') ||
+        searchParams.get('error_description') ||
+        hashParams.get('error') ||
+        searchParams.get('error');
+
+      if (urlError) {
+        clearPasswordRecovery();
+        if (active) {
+          setLinkError(decodeURIComponent(urlError.replace(/\+/g, ' ')));
+          setCheckingSession(false);
+        }
+        return;
+      }
+
+      if (!isSupabaseConfigured || !supabase) {
+        if (active) {
+          setLinkError('Password reset requires Supabase Auth to be configured.');
+          setCheckingSession(false);
+        }
+        return;
+      }
+
+      const tokenHash = searchParams.get('token_hash');
+      const urlType = searchParams.get('type') || hashParams.get('type');
+      const pkceCode = searchParams.get('code');
+
+      try {
+        if (tokenHash && urlType === 'recovery') {
+          const { error } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: 'recovery',
+          });
+          if (error) throw error;
+          if (active) {
+            setSessionReady(true);
+            setCheckingSession(false);
+          }
+          return;
+        }
+
+        const { data: initialData } = await supabase.auth.getSession();
+        if (initialData.session) {
+          if (active) {
+            setSessionReady(true);
+            setCheckingSession(false);
+          }
+          return;
+        }
+
+        // Wait briefly for Supabase detectSessionInUrl to finish processing #access_token or ?code=
+        if (pkceCode || urlType === 'recovery' || hashParams.get('access_token')) {
+          let settled = false;
+          const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+            if (!active || settled) return;
+            if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session) {
+              settled = true;
+              setSessionReady(true);
+              setCheckingSession(false);
+              sub.subscription.unsubscribe();
+            }
+          });
+
+          window.setTimeout(async () => {
+            if (!active || settled || !supabase) return;
+            const { data: retryData } = await supabase.auth.getSession();
+            settled = true;
+            sub.subscription.unsubscribe();
+            if (!active) return;
+            if (retryData.session) {
+              setSessionReady(true);
+            } else {
+              clearPasswordRecovery();
+              setLinkError('This password recovery link is invalid or has expired. Please request a new one.');
+            }
+            setCheckingSession(false);
+          }, 2000);
+          return;
+        }
+
+        clearPasswordRecovery();
+        if (active) {
+          setLinkError('No active password recovery link was found. Please request a new reset email.');
+          setCheckingSession(false);
+        }
+      } catch (err: any) {
+        clearPasswordRecovery();
+        if (active) {
+          setLinkError(err?.message || 'This password recovery link is invalid or has expired.');
+          setCheckingSession(false);
+        }
+      }
+    };
+
+    void initRecovery();
+    return () => {
+      active = false;
+    };
+  }, [clearPasswordRecovery]);
+
+  const handleUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password.length < 8) {
+      toast.error('New password must be at least 8 characters long.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      toast.error('Passwords do not match.');
+      return;
+    }
+    if (!supabase) {
+      toast.error('Supabase Auth is not configured.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      clearPasswordRecovery();
+      await refreshUser();
+      window.history.replaceState({}, document.title, '/reset-password');
+      setUpdated(true);
+      toast.success('Your password has been updated successfully.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update password.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-14">
+      <Card>
+        <CardHeader>
+          <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-[#FDF2F2] text-[#D62828]">
+            <KeyRound className="h-5 w-5" />
+          </div>
+          <CardTitle className="font-display text-2xl">Reset Password</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {checkingSession ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-6 text-sm text-gray-600">
+              <div className="h-7 w-7 rounded-full border-4 border-[#D62828]/25 border-t-[#D62828] animate-spin" />
+              <p>Verifying your recovery link...</p>
+            </div>
+          ) : updated ? (
+            <div className="space-y-4 text-sm text-gray-700">
+              <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-800">
+                <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5" />
+                <p>Your password has been reset successfully. You can now continue using your account.</p>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Button asChild className="w-full">
+                  <Link to="/dashboard">Go to My Dashboard</Link>
+                </Button>
+                <Button asChild variant="outline" className="w-full">
+                  <Link to="/login">Go to Sign In</Link>
+                </Button>
+              </div>
+            </div>
+          ) : sessionReady ? (
+            <form onSubmit={handleUpdatePassword} className="space-y-4">
+              <p className="text-sm text-gray-600">
+                Enter a new password for your Laxmi Blood Connects account (at least 8 characters).
+              </p>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-700">New Password</label>
+                <div className="relative">
+                  <Input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="Minimum 8 characters"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-800"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-700">Confirm New Password</label>
+                <div className="relative">
+                  <Input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="Re-enter your new password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-800"
+                  >
+                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <Button type="submit" className="w-full" disabled={submitting}>
+                {submitting ? 'Updating Password...' : 'Save New Password'}
+              </Button>
+            </form>
+          ) : (
+            <div className="space-y-4 text-sm text-gray-700">
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-[#A4161A]">
+                {linkError || 'This password recovery link is invalid or has expired.'}
+              </div>
+              <Button asChild className="w-full" onClick={clearPasswordRecovery}>
+                <Link to="/forgot-password">Request New Recovery Link</Link>
+              </Button>
+              <Button asChild variant="outline" className="w-full" onClick={clearPasswordRecovery}>
+                <Link to="/login">Return to Sign In</Link>
+              </Button>
+            </div>
           )}
         </CardContent>
       </Card>

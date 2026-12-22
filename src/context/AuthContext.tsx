@@ -39,6 +39,8 @@ interface AuthContextValue {
   adminStatus: AdminStatus;
   isAdmin: boolean;
   isSuperAdmin: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   login: (email: string, password: string) => Promise<void>;
   developerLogin: (email: string, password: string) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
@@ -49,11 +51,21 @@ interface AuthContextValue {
   refreshAdminStatus: () => Promise<void>;
 }
 
+function detectRecoveryInUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const searchParams = new URLSearchParams(search);
+  return hashParams.get('type') === 'recovery' || searchParams.get('type') === 'recovery';
+}
+
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => detectRecoveryInUrl());
   const [adminStatus, setAdminStatus] = useState<AdminStatus>({
     hasSuperAdmin: true,
     envPasscodeConfigured: false,
@@ -191,7 +203,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConfigured && supabase) {
       const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
         setMemoryAuthToken(session?.access_token || null);
-        if (event === 'SIGNED_OUT') {
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsPasswordRecovery(true);
+          if (session?.user) {
+            void loadSupabaseProfile(session.user)
+              .then(({ profile }) => {
+                if (active && profile.is_active !== false) setUser(profile);
+              })
+              .catch(() => {});
+          }
+        } else if (event === 'SIGNED_OUT') {
+          setIsPasswordRecovery(false);
           setUser(null);
         }
       });
@@ -422,6 +444,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(data.user);
   }, [refreshUser, user]);
 
+  const clearPasswordRecovery = useCallback(() => {
+    setIsPasswordRecovery(false);
+  }, []);
+
   const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
   const isSuperAdmin = user?.role === 'super_admin';
 
@@ -433,6 +459,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         adminStatus,
         isAdmin,
         isSuperAdmin,
+        isPasswordRecovery,
+        clearPasswordRecovery,
         login,
         developerLogin,
         register,
