@@ -80,6 +80,29 @@ export function DonorDirectoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters.blood_group, filters.province_id, filters.district_id, filters.municipality_id, filters.availability]);
 
+  const keywordNeedle = filters.q.trim().toLowerCase();
+  const visibleDonors = keywordNeedle
+    ? donors.filter((d) => {
+        const terms = keywordNeedle.split(/\s+/).filter(Boolean);
+        const haystack = [
+          d.full_name,
+          d.blood_group,
+          d.municipality_name,
+          d.district_name,
+          d.province_name,
+          d.address,
+          d.phone,
+          d.email,
+          d.description,
+          d.availability,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      })
+    : donors;
+
   const {
     register,
     handleSubmit,
@@ -233,16 +256,28 @@ export function DonorDirectoryPage() {
         <CardContent className="pt-6 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-gray-700">Search Name or Locality</label>
+              <label className="mb-1 block text-xs font-medium text-gray-700">
+                Keyword Search (Name, Blood Group, Municipality...)
+              </label>
               <div className="relative">
                 <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
                 <Input
-                  className="pl-9"
-                  placeholder="Name, ward, or area..."
+                  className="pl-9 pr-8"
+                  placeholder="Search name, O+, municipality, district..."
                   value={filters.q}
                   onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
                   onKeyDown={(e) => e.key === 'Enter' && loadData()}
                 />
+                {filters.q && (
+                  <button
+                    type="button"
+                    aria-label="Clear search keyword"
+                    onClick={() => setFilters((f) => ({ ...f, q: '' }))}
+                    className="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-700 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -321,7 +356,7 @@ export function DonorDirectoryPage() {
             <div key={i} className="h-52 rounded-xl bg-gray-200 animate-pulse" />
           ))}
         </div>
-      ) : donors.length === 0 ? (
+      ) : visibleDonors.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center space-y-3">
             <p className="text-base font-semibold text-[#252525]">No matching approved donors found</p>
@@ -333,7 +368,7 @@ export function DonorDirectoryPage() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {donors.map((donor) => {
+          {visibleDonors.map((donor) => {
             const eligibility = getDonorEligibilityInfo(donor.last_donation_date, donor.availability);
             return (
               <Card key={donor.id}>

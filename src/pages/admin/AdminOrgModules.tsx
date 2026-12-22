@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/ca
 import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { StatusTag } from '@/src/components/common/StatusTag';
+import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
 import { DEFAULT_TRANSLATIONS, useLanguage, type TextOverridesMap } from '@/src/context/LanguageContext';
 import { useLocations } from '@/src/hooks/useLocations';
 import { lbcApi, uploadFileToStorage, uploadImageWithFallback } from '@/src/services/api';
@@ -1015,6 +1016,7 @@ export function AdminTeamPage() {
 export function AdminFeedbackPage() {
   const [items, setItems] = useState<FeedbackItem[]>([]);
   const [search, setSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<FeedbackItem | null>(null);
 
   const load = async () => {
     try {
@@ -1042,7 +1044,12 @@ export function AdminFeedbackPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-bold text-[#252525]">Feedback Management</h1>
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">Feedback Management</h1>
+          <p className="text-xs text-gray-500 mt-1">
+            Private to administrators only (never displayed on the public portal). Deleting permanently removes the record from Supabase.
+          </p>
+        </div>
         <div className="relative w-full sm:w-72">
           <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <Input
@@ -1064,6 +1071,7 @@ export function AdminFeedbackPage() {
               <div key={f.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <p className="font-semibold text-sm">{f.name} · <span className="text-xs text-gray-500">{f.category} · Rating {f.rating}/5</span></p>
+                  {f.email && <p className="text-xs text-gray-500">{f.email}</p>}
                   <p className="text-sm text-gray-700">{f.message}</p>
                   <p className="text-xs text-gray-400">{formatDate(f.created_at)}</p>
                 </div>
@@ -1088,15 +1096,8 @@ export function AdminFeedbackPage() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={async () => {
-                      try {
-                        await lbcApi.deleteAdminFeedback(f.id);
-                        toast.success('Feedback deleted');
-                        await load();
-                      } catch (err: any) {
-                        toast.error(err?.message || 'Failed to delete feedback');
-                      }
-                    }}
+                    aria-label={`Delete feedback from ${f.name}`}
+                    onClick={() => setDeleteTarget(f)}
                   >
                     <Trash2 className="h-4 w-4 text-[#A4161A]" />
                   </Button>
@@ -1106,6 +1107,25 @@ export function AdminFeedbackPage() {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete Feedback Permanently?"
+        description={`This will permanently delete the feedback from ${deleteTarget?.name || 'this user'} from the database so it cannot be recovered.`}
+        confirmLabel="Delete Permanently"
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          try {
+            await lbcApi.deleteAdminFeedback(deleteTarget.id);
+            toast.success('Feedback permanently deleted from database');
+            setDeleteTarget(null);
+            await load();
+          } catch (err: any) {
+            toast.error(err?.message || 'Failed to delete feedback');
+          }
+        }}
+      />
     </div>
   );
 }
@@ -1155,6 +1175,7 @@ export function AdminContentSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [uploadingRoute, setUploadingRoute] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [liveCounts, setLiveCounts] = useState({ rawCampaigns: 0, rawFulfilled: 0 });
 
   useEffect(() => {
     lbcApi
@@ -1176,10 +1197,18 @@ export function AdminContentSettingsPage() {
           portal_card_images: s.portal_card_images || {},
           explore_cards: s.explore_cards || {},
           text_overrides: s.text_overrides || {},
+          impact_counters: {
+            base_campaigns: Math.max(0, Number(s.impact_counters?.base_campaigns || 0) || 0),
+            base_cases_solved: Math.max(0, Number(s.impact_counters?.base_cases_solved || 0) || 0),
+          },
         };
         setSettings(normalized);
         setExploreCards(normalized.explore_cards || {});
         setTextOverrides(normalized.text_overrides || {});
+        setLiveCounts({
+          rawCampaigns: Number(res.stats?.raw_campaigns ?? (res.campaigns || []).length),
+          rawFulfilled: Number(res.blood_request_summary?.raw_fulfilled ?? 0),
+        });
       })
       .catch((err: any) => {
         setLoadError(err?.message || 'Failed to load website settings');
@@ -1260,6 +1289,10 @@ export function AdminContentSettingsPage() {
         portal_card_images: syncedPortalImages,
         explore_cards: cleanedExplore,
         text_overrides: cleanedOverrides,
+        impact_counters: {
+          base_campaigns: Math.max(0, Math.floor(Number(settings.impact_counters?.base_campaigns || 0) || 0)),
+          base_cases_solved: Math.max(0, Math.floor(Number(settings.impact_counters?.base_cases_solved || 0) || 0)),
+        },
       };
       await lbcApi.updateSiteSettings(payload);
       setTextOverrides(cleanedOverrides);
@@ -1324,6 +1357,73 @@ export function AdminContentSettingsPage() {
 
       {activeTab === 'general' && (
         <form onSubmit={handleSaveAll} className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Initial / Baseline Counters (Historical Totals)</CardTitle>
+              <p className="text-xs text-gray-500">
+                Set the starting numbers for campaigns completed and blood donations / cases solved before launching this portal. New campaigns and fulfilled requests added here will count upward automatically from these totals.
+              </p>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-gray-700">
+                  Initial Campaigns Done Before Portal
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={settings.impact_counters?.base_campaigns ?? 0}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      impact_counters: {
+                        base_campaigns: Math.max(0, Number(e.target.value || 0) || 0),
+                        base_cases_solved: settings.impact_counters?.base_cases_solved ?? 0,
+                      },
+                    })
+                  }
+                />
+                <p className="text-[11px] text-gray-500">
+                  Preview: <strong>{settings.impact_counters?.base_campaigns ?? 0}</strong> base +{' '}
+                  <strong>{liveCounts.rawCampaigns}</strong> published ={' '}
+                  <strong className="text-[#B91C1C]">
+                    {(settings.impact_counters?.base_campaigns ?? 0) + liveCounts.rawCampaigns} total campaigns
+                  </strong>{' '}
+                  shown on Home, About &amp; Campaigns pages.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-gray-700">
+                  Initial Blood Donations / Cases Solved Before Portal
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={settings.impact_counters?.base_cases_solved ?? 0}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      impact_counters: {
+                        base_campaigns: settings.impact_counters?.base_campaigns ?? 0,
+                        base_cases_solved: Math.max(0, Number(e.target.value || 0) || 0),
+                      },
+                    })
+                  }
+                />
+                <p className="text-[11px] text-gray-500">
+                  Preview: <strong>{settings.impact_counters?.base_cases_solved ?? 0}</strong> base +{' '}
+                  <strong>{liveCounts.rawFulfilled}</strong> fulfilled ={' '}
+                  <strong className="text-emerald-700">
+                    {(settings.impact_counters?.base_cases_solved ?? 0) + liveCounts.rawFulfilled} total cases solved
+                  </strong>{' '}
+                  shown in the Live Request Tracker.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader><CardTitle className="text-base">Emergency Announcement Bar</CardTitle></CardHeader>
             <CardContent className="space-y-3">

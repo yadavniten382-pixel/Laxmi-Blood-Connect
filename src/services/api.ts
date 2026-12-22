@@ -209,6 +209,76 @@ export async function uploadImageWithFallback(
   throw lastError || new Error('Image upload failed. Please try pasting a direct https:// image URL.');
 }
 
+const KNOWN_STORAGE_BUCKETS = new Set([
+  'profile-images',
+  'donor-images',
+  'team-images',
+  'organization-logos',
+  'organization-qr',
+  'campaign-images',
+  'gallery-images',
+  'blog-images',
+  'beneficiary-images',
+  'beneficiary-documents',
+  'donation-receipts',
+  'policy-documents',
+  'public-media',
+]);
+
+function extractSupabaseStorageObject(raw?: string | null): { bucket: string; path: string } | null {
+  const cleaned = String(raw || '').trim();
+  if (!cleaned) return null;
+  if (cleaned.startsWith('data:')) return null;
+
+  // Match public or signed Supabase Storage URLs
+  const urlMatch = cleaned.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/?#]+)\/([^?#]+)/i);
+  if (urlMatch) {
+    const bucket = decodeURIComponent(urlMatch[1]);
+    const path = decodeURIComponent(urlMatch[2]);
+    if (bucket && path && KNOWN_STORAGE_BUCKETS.has(bucket)) {
+      return { bucket, path };
+    }
+    return null;
+  }
+
+  // Match relative private storage paths like "beneficiary-documents/123-abc.png"
+  if (!/^https?:\/\//i.test(cleaned) && !cleaned.startsWith('/')) {
+    const slashIdx = cleaned.indexOf('/');
+    if (slashIdx > 0) {
+      const bucket = cleaned.slice(0, slashIdx);
+      const path = cleaned.slice(slashIdx + 1).split('?')[0];
+      if (bucket && path && KNOWN_STORAGE_BUCKETS.has(bucket)) {
+        return { bucket, path };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Best-effort permanent removal of uploaded files from Supabase Storage
+ * whenever an admin deletes a database record so orphaned media never consumes quota.
+ */
+export async function deleteSupabaseStorageFiles(rawUrls: Array<string | null | undefined>): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  const byBucket = new Map<string, Set<string>>();
+  for (const raw of rawUrls) {
+    const obj = extractSupabaseStorageObject(raw);
+    if (!obj) continue;
+    if (!byBucket.has(obj.bucket)) byBucket.set(obj.bucket, new Set());
+    byBucket.get(obj.bucket)!.add(obj.path);
+  }
+  for (const [bucket, paths] of byBucket.entries()) {
+    const list = Array.from(paths);
+    if (list.length === 0) continue;
+    try {
+      await supabase.storage.from(bucket).remove(list);
+    } catch {
+      // Non-fatal: still delete the DB row even if the storage file was already missing
+    }
+  }
+}
+
 const privateSignedUrlCache = new Map<string, { url: string; expiresAt: number }>();
 
 /**
@@ -289,6 +359,10 @@ export const lbcApi = {
       blood_units_collected: number;
       active_campaigns: number;
       completed_campaigns: number;
+      total_campaigns: number;
+      raw_campaigns?: number;
+      base_campaigns?: number;
+      base_cases_solved?: number;
       verified_donations_npr: number;
     };
     featured_donors: Donor[];
@@ -307,7 +381,7 @@ export const lbcApi = {
       return cachedQuery(
         'homepage:v1',
         async () => {
-          const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, slidesRes, galleryRes, countsRes, visitorsRes] = await Promise.all([
+          const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, slidesRes, galleryRes, countsRes, visitorsRes, campCountRes] = await Promise.all([
             client.from('site_settings').select('*'),
             client.from('public_donors_view').select('*').eq('is_featured', true).limit(6),
             client.from('partner_organizations').select('*').eq('is_published', true).order('display_order'),
@@ -321,40 +395,64 @@ export const lbcApi = {
             client.from('gallery_photos').select('*').eq('is_published', true).order('display_order', { ascending: true }).limit(6),
             client.rpc('get_public_portal_counts'),
             client.rpc('get_site_visitors'),
+            client.from('campaigns').select('id', { count: 'exact', head: true }).eq('is_published', true),
           ]);
           const settingsObj: Record<string, any> = {};
           for (const row of settingsRes.data || []) settingsObj[row.key] = row.value;
+          const impactCfg = (settingsObj.impact_counters || {}) as { base_campaigns?: number; base_cases_solved?: number };
+          const baseCampaignsCfg = Math.max(0, Number(impactCfg.base_campaigns || 0) || 0);
+          const baseCasesSolvedCfg = Math.max(0, Number(impactCfg.base_cases_solved || 0) || 0);
+
           const camps = (campsRes.data || []).map((c: any) => ({
             ...c,
             blood_units_collected: 0,
             units_verified: false,
             collaborating_partners: Array.isArray(c.collaborating_partners) ? c.collaborating_partners : [],
           })) as Campaign[];
+          const rawCampaignsCount = typeof campCountRes?.count === 'number' ? campCountRes.count : camps.length;
 
           let requestSummary: BloodRequestSummary = {
             pending: 0,
             verified: 0,
             open_pending: 0,
-            fulfilled: 0,
+            fulfilled: baseCasesSolvedCfg,
             cancelled: 0,
-            total_handled: 0,
+            total_handled: baseCasesSolvedCfg,
+            total_campaigns: baseCampaignsCfg + rawCampaignsCount,
+            raw_campaigns: rawCampaignsCount,
+            base_campaigns: baseCampaignsCfg,
+            base_cases_solved: baseCasesSolvedCfg,
           };
           let totalVerifiedDonors = (donorsRes.data || []).length;
 
           if (!countsRes.error && countsRes.data && typeof countsRes.data === 'object') {
             const c = countsRes.data as Record<string, any>;
+            const rpcIncludesBaselines = c.base_cases_solved !== undefined || c.raw_fulfilled !== undefined;
             const pending = Number(c.pending || 0);
             const verified = Number(c.verified || 0);
             const openPending = Number(c.open_pending ?? pending + verified);
-            const fulfilled = Number(c.fulfilled || 0);
+            const rawFulfilled = Number(c.raw_fulfilled ?? c.fulfilled ?? 0);
+            const effectiveBaseCases = rpcIncludesBaselines ? Number(c.base_cases_solved || 0) : baseCasesSolvedCfg;
+            const fulfilled = rpcIncludesBaselines ? Number(c.fulfilled ?? effectiveBaseCases + rawFulfilled) : effectiveBaseCases + rawFulfilled;
             const cancelled = Number(c.cancelled || 0);
+            const rpcHasCampaigns = c.total_campaigns !== undefined;
+            const effectiveBaseCampaigns = rpcHasCampaigns ? Number(c.base_campaigns || 0) : baseCampaignsCfg;
+            const effectiveRawCampaigns = rpcHasCampaigns ? Number(c.raw_campaigns ?? rawCampaignsCount) : rawCampaignsCount;
+            const totalCampaigns = rpcHasCampaigns
+              ? Number(c.total_campaigns)
+              : effectiveBaseCampaigns + effectiveRawCampaigns;
             requestSummary = {
               pending,
               verified,
               open_pending: openPending,
               fulfilled,
+              raw_fulfilled: rawFulfilled,
               cancelled,
-              total_handled: Number(c.total_handled ?? openPending + fulfilled),
+              total_handled: openPending + fulfilled,
+              total_campaigns: totalCampaigns,
+              raw_campaigns: effectiveRawCampaigns,
+              base_campaigns: effectiveBaseCampaigns,
+              base_cases_solved: effectiveBaseCases,
             };
             totalVerifiedDonors = Number(c.verified_donors ?? totalVerifiedDonors);
           } else {
@@ -377,6 +475,10 @@ export const lbcApi = {
               blood_units_collected: 0,
               active_campaigns: camps.filter((c) => c.status !== 'completed').length,
               completed_campaigns: camps.filter((c) => c.status === 'completed').length,
+              total_campaigns: requestSummary.total_campaigns ?? baseCampaignsCfg + rawCampaignsCount,
+              raw_campaigns: requestSummary.raw_campaigns ?? rawCampaignsCount,
+              base_campaigns: requestSummary.base_campaigns ?? baseCampaignsCfg,
+              base_cases_solved: requestSummary.base_cases_solved ?? baseCasesSolvedCfg,
               verified_donations_npr: (donRes.data || []).reduce((s, d: any) => s + Number(d.amount || 0), 0),
             },
             featured_donors: (donorsRes.data || []) as Donor[],
@@ -421,6 +523,7 @@ export const lbcApi = {
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v))).toString() : '';
     if (isSupabaseConfigured && supabase) {
       const client = supabase;
+      const needle = String(params?.q || '').trim().toLowerCase();
       return cachedQuery(
         `donors:${qs}`,
         async () => {
@@ -430,14 +533,51 @@ export const lbcApi = {
           if (params?.district_id) query = query.eq('district_id', params.district_id);
           if (params?.municipality_id) query = query.eq('municipality_id', params.municipality_id);
           if (params?.availability) query = query.eq('availability', params.availability);
-          const { data, error } = await query;
+          const [{ data, error }, locs] = await Promise.all([
+            query,
+            lbcApi.getLocations().catch(() => null),
+          ]);
           if (error) throw new Error(error.message);
-          return { donors: (data || []) as Donor[] };
+
+          const provMap = new Map<string, string>((locs?.provinces || []).map((p: any) => [p.id, p.name]));
+          const distMap = new Map<string, string>((locs?.districts || []).map((d: any) => [d.id, d.name]));
+          const munMap = new Map<string, string>((locs?.municipalities || []).map((m: any) => [m.id, m.name]));
+
+          let enriched = ((data || []) as Donor[]).map((d) => ({
+            ...d,
+            province_name: d.province_name || (d.province_id ? provMap.get(d.province_id) : undefined),
+            district_name: d.district_name || (d.district_id ? distMap.get(d.district_id) : undefined),
+            municipality_name: d.municipality_name || (d.municipality_id ? munMap.get(d.municipality_id) : undefined),
+          }));
+
+          if (needle) {
+            const terms = needle.split(/\s+/).filter(Boolean);
+            enriched = enriched.filter((d) => {
+              const haystack = [
+                d.full_name,
+                d.blood_group,
+                d.address,
+                d.province_name,
+                d.district_name,
+                d.municipality_name,
+                d.phone,
+                d.email,
+                d.description,
+                d.availability,
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              return terms.every((term) => haystack.includes(term));
+            });
+          }
+
+          return { donors: enriched };
         },
-        30 * 1000
+        20 * 1000
       );
     }
-    return cachedApiFetch(`/api/donors${qs}`, 30 * 1000);
+    return cachedApiFetch(`/api/donors${qs}`, 20 * 1000);
   },
 
   async submitDonorApplication(payload: Partial<DonorApplication>): Promise<{ application: DonorApplication }> {
@@ -487,29 +627,46 @@ export const lbcApi = {
       return cachedQuery(
         'blood_requests:public',
         async () => {
-          const countsRes = await client.rpc('get_public_portal_counts');
+          const [countsRes, counterSettingRes] = await Promise.all([
+            client.rpc('get_public_portal_counts'),
+            client.from('site_settings').select('value').eq('key', 'impact_counters').maybeSingle(),
+          ]);
+          const cfg = (counterSettingRes.data?.value || {}) as { base_campaigns?: number; base_cases_solved?: number };
+          const baseCasesCfg = Math.max(0, Number(cfg.base_cases_solved || 0) || 0);
+          const baseCampaignsCfg = Math.max(0, Number(cfg.base_campaigns || 0) || 0);
+
           let summary: BloodRequestSummary = {
             pending: 0,
             verified: 0,
             open_pending: 0,
-            fulfilled: 0,
+            fulfilled: baseCasesCfg,
             cancelled: 0,
-            total_handled: 0,
+            total_handled: baseCasesCfg,
+            base_campaigns: baseCampaignsCfg,
+            base_cases_solved: baseCasesCfg,
           };
 
           if (!countsRes.error && countsRes.data && typeof countsRes.data === 'object') {
             const c = countsRes.data as Record<string, any>;
+            const rpcHasBaseline = c.base_cases_solved !== undefined || c.raw_fulfilled !== undefined;
             const pending = Number(c.pending || 0);
             const verified = Number(c.verified || 0);
             const openPending = Number(c.open_pending ?? pending + verified);
-            const fulfilled = Number(c.fulfilled || 0);
+            const rawFulfilled = Number(c.raw_fulfilled ?? c.fulfilled ?? 0);
+            const effectiveBaseCases = rpcHasBaseline ? Number(c.base_cases_solved || 0) : baseCasesCfg;
+            const fulfilled = rpcHasBaseline ? Number(c.fulfilled ?? effectiveBaseCases + rawFulfilled) : effectiveBaseCases + rawFulfilled;
             summary = {
               pending,
               verified,
               open_pending: openPending,
               fulfilled,
+              raw_fulfilled: rawFulfilled,
               cancelled: Number(c.cancelled || 0),
-              total_handled: Number(c.total_handled ?? openPending + fulfilled),
+              total_handled: openPending + fulfilled,
+              total_campaigns: c.total_campaigns !== undefined ? Number(c.total_campaigns) : undefined,
+              raw_campaigns: c.raw_campaigns !== undefined ? Number(c.raw_campaigns) : undefined,
+              base_campaigns: c.base_campaigns !== undefined ? Number(c.base_campaigns) : baseCampaignsCfg,
+              base_cases_solved: effectiveBaseCases,
             };
           }
 
@@ -1444,6 +1601,14 @@ export const lbcApi = {
   },
   async deleteAdminDonorApplication(id: string) {
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('donor_applications')
+        .select('profile_image')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.profile_image) {
+        await deleteSupabaseStorageFiles([row.profile_image]);
+      }
       const { error } = await supabase.from('donor_applications').delete().eq('id', id);
       if (error) throw new Error(error.message);
       invalidatePublicCache();
@@ -1504,6 +1669,14 @@ export const lbcApi = {
   },
   async deleteAdminDonor(id: string) {
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('donors')
+        .select('profile_image')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.profile_image) {
+        await deleteSupabaseStorageFiles([row.profile_image]);
+      }
       const { error } = await supabase.from('donors').delete().eq('id', id);
       if (error) throw new Error(error.message);
       invalidatePublicCache();
@@ -1559,6 +1732,14 @@ export const lbcApi = {
   },
   async deleteAdminBloodRequest(id: string) {
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('blood_requests')
+        .select('requisition_photo_url')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.requisition_photo_url) {
+        await deleteSupabaseStorageFiles([row.requisition_photo_url]);
+      }
       const { error } = await supabase.from('blood_requests').delete().eq('id', id);
       if (error) throw new Error(error.message);
       invalidatePublicCache();
@@ -1921,6 +2102,18 @@ export const lbcApi = {
   },
   async deleteAdminCampaign(id: string) {
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('campaigns')
+        .select('cover_image, collaborating_partners')
+        .eq('id', id)
+        .maybeSingle();
+      const urls: Array<string | null | undefined> = [row?.cover_image];
+      if (Array.isArray(row?.collaborating_partners)) {
+        for (const p of row.collaborating_partners) {
+          urls.push((p as any)?.logo_url);
+        }
+      }
+      await deleteSupabaseStorageFiles(urls);
       const { error } = await supabase.from('campaigns').delete().eq('id', id);
       if (error) throw new Error(error.message);
       invalidatePublicCache();
@@ -1977,6 +2170,14 @@ export const lbcApi = {
   },
   async deleteAdminBlog(id: string) {
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('blogs')
+        .select('cover_image')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.cover_image) {
+        await deleteSupabaseStorageFiles([row.cover_image]);
+      }
       const { error } = await supabase.from('blogs').delete().eq('id', id);
       if (error) throw new Error(error.message);
       invalidatePublicCache();
@@ -2247,6 +2448,14 @@ export const lbcApi = {
   },
   async deleteAdminPartner(id: string) {
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('partner_organizations')
+        .select('logo_url')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.logo_url) {
+        await deleteSupabaseStorageFiles([row.logo_url]);
+      }
       const { error } = await supabase.from('partner_organizations').delete().eq('id', id);
       if (error) throw new Error(error.message);
       invalidatePublicCache('homepage');
@@ -2327,6 +2536,14 @@ export const lbcApi = {
   },
   async deleteAdminTeamMember(id: string) {
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('team_members')
+        .select('profile_image')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.profile_image) {
+        await deleteSupabaseStorageFiles([row.profile_image]);
+      }
       const { error } = await supabase.from('team_members').delete().eq('id', id);
       if (error) throw new Error(error.message);
       invalidatePublicCache('homepage');
@@ -2378,6 +2595,7 @@ export const lbcApi = {
         'portal_card_images',
         'explore_cards',
         'text_overrides',
+        'impact_counters',
       ];
       const rows = allowedKeys
         .filter((k) => body[k] !== undefined)
@@ -2540,6 +2758,14 @@ export const lbcApi = {
   async deleteAdminHeroSlide(id: string): Promise<void> {
     invalidatePublicCache();
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('hero_slides')
+        .select('image_url')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.image_url) {
+        await deleteSupabaseStorageFiles([row.image_url]);
+      }
       const { error } = await supabase.from('hero_slides').delete().eq('id', id);
       if (error) throw new Error(error.message);
       return;
@@ -2625,6 +2851,14 @@ export const lbcApi = {
   async deleteAdminGalleryPhoto(id: string): Promise<void> {
     invalidatePublicCache();
     if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('gallery_photos')
+        .select('image_url')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.image_url) {
+        await deleteSupabaseStorageFiles([row.image_url]);
+      }
       const { error } = await supabase.from('gallery_photos').delete().eq('id', id);
       if (error) throw new Error(error.message);
       return;

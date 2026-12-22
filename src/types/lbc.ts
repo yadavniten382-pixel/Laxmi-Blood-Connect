@@ -173,6 +173,11 @@ export interface BloodRequestSummary {
   fulfilled: number;
   cancelled: number;
   total_handled: number;
+  total_campaigns?: number;
+  raw_fulfilled?: number;
+  raw_campaigns?: number;
+  base_campaigns?: number;
+  base_cases_solved?: number;
 }
 
 export interface MedicalFacility {
@@ -467,6 +472,10 @@ export interface SiteSettings {
   portal_card_images?: Record<string, string>;
   explore_cards?: Record<string, ExploreCardConfig>;
   text_overrides?: Record<string, { en?: string; ne?: string }>;
+  impact_counters?: {
+    base_campaigns: number;
+    base_cases_solved: number;
+  };
 }
 
 export interface AdminActivityLog {

@@ -11,24 +11,40 @@ import type { Campaign } from '@/src/types/lbc';
 export function CampaignsPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [totalCampaigns, setTotalCampaigns] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    lbcApi
-      .getCampaigns(statusFilter)
-      .then((res) => setCampaigns(res.campaigns))
+    Promise.all([
+      lbcApi.getCampaigns(statusFilter),
+      lbcApi.getHomepageData().catch(() => null),
+    ])
+      .then(([res, homeRes]) => {
+        setCampaigns(res.campaigns);
+        if (homeRes?.stats?.total_campaigns !== undefined) {
+          setTotalCampaigns(homeRes.stats.total_campaigns);
+        } else if (!statusFilter) {
+          setTotalCampaigns(res.campaigns.length);
+        }
+      })
       .finally(() => setLoading(false));
   }, [statusFilter]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-10 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
+        <div className="space-y-2">
+          {totalCampaigns !== null && (
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#D62828]/25 bg-[#FEF2F2] px-3 py-1 text-xs font-bold text-[#B91C1C]">
+              <Calendar className="h-3.5 w-3.5" />
+              <span className="font-mono-num">{totalCampaigns} Total Campaigns Done Till Now</span>
+            </div>
+          )}
           <h1 className="font-display text-3xl font-bold text-[#252525]">
             Blood Donation Campaigns
           </h1>
-          <p className="text-sm text-gray-600 mt-1">
+          <p className="text-sm text-gray-600">
             Community blood mobilization camps categorized by ongoing, upcoming, and completed status.
           </p>
         </div>

@@ -94,7 +94,7 @@ export function PublicLayout() {
 
   const primaryNav = [
     { to: '/', label: t('nav.home') },
-    { to: '/#about', label: t('nav.about') },
+    { to: '/about', label: t('nav.about') },
     { to: '/donors', label: t('nav.findBlood') },
     { to: '/campaigns', label: t('nav.campaigns') },
     { to: '/fundraising', label: t('nav.fundraiser') },
@@ -317,12 +317,12 @@ export function PublicLayout() {
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               <Link
                 to="/sos"
-                aria-label="SOS Help - Verified Emergency Blood Requests"
-                className="animate-sos-blink inline-flex items-center gap-1 rounded-lg border border-red-300/70 bg-gradient-to-b from-[#EF4444] to-[#B91C1C] px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wide text-white whitespace-nowrap shrink-0 hover:brightness-110 transition-[filter]"
+                aria-label="SOS - Verified Emergency Blood Requests"
+                className="animate-sos-blink inline-flex items-center gap-1.5 rounded-lg border-2 border-[#D62828] bg-gradient-to-b from-[#1D6FE2] to-[#0B4EA2] px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider text-white whitespace-nowrap shrink-0 hover:brightness-110 transition-[filter]"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse shrink-0" aria-hidden="true" />
-                <AlertTriangle className="h-3 w-3 shrink-0" />
-                <span>SOS Help</span>
+                <AlertTriangle className="h-3.5 w-3.5 text-white shrink-0" />
+                <span>SOS</span>
               </Link>
 
               {user ? (
@@ -464,6 +464,7 @@ export function PublicLayout() {
           <div>
             <h4 className="text-base font-bold text-white mb-3.5">{t('footer.communityRelief')}</h4>
             <ul className="space-y-2.5 text-sm text-red-100">
+              <li><Link to="/about" className="hover:text-white">{t('nav.about')}</Link></li>
               <li><Link to="/gallery" className="hover:text-white">{t('footer.gallery')}</Link></li>
               <li><Link to="/campaigns" className="hover:text-white">{t('footer.campaigns')}</Link></li>
               <li><Link to="/blogs" className="hover:text-white">{t('footer.blogs')}</Link></li>

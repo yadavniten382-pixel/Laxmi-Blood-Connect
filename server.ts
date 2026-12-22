@@ -928,22 +928,32 @@ function sendCachedPayload(req: Request, res: Response, payload: CachedPayload, 
 function computeBloodRequestSummary() {
   let pending = 0;
   let verified = 0;
-  let fulfilled = 0;
+  let raw_fulfilled = 0;
   let cancelled = 0;
   for (const r of db.blood_requests) {
-    if (r.status === 'fulfilled') fulfilled += 1;
+    if (r.status === 'fulfilled') raw_fulfilled += 1;
     else if (r.status === 'verified') verified += 1;
     else if (r.status === 'cancelled') cancelled += 1;
     else pending += 1;
   }
   const open_pending = pending + verified;
+  const cfg = (db.site_settings as any)?.impact_counters || {};
+  const base_cases_solved = Math.max(0, Number(cfg.base_cases_solved || 0) || 0);
+  const base_campaigns = Math.max(0, Number(cfg.base_campaigns || 0) || 0);
+  const raw_campaigns = db.campaigns.filter((c) => c.is_published).length;
+  const fulfilled = base_cases_solved + raw_fulfilled;
   return {
     pending,
     verified,
     open_pending,
     fulfilled,
+    raw_fulfilled,
     cancelled,
     total_handled: open_pending + fulfilled,
+    raw_campaigns,
+    total_campaigns: base_campaigns + raw_campaigns,
+    base_campaigns,
+    base_cases_solved,
   };
 }
 
@@ -2011,6 +2021,10 @@ async function startServer() {
           blood_units_collected: 0,
           active_campaigns: stats.ongoingCampaigns + stats.upcomingCampaigns,
           completed_campaigns: stats.completedCampaigns,
+          total_campaigns: requestSummary.total_campaigns,
+          raw_campaigns: requestSummary.raw_campaigns,
+          base_campaigns: requestSummary.base_campaigns,
+          base_cases_solved: requestSummary.base_cases_solved,
           verified_donations_npr: stats.totalVerifiedDonationsAmount,
         },
         featured_donors: db.donors.filter((d) => d.public_display_consent && d.is_featured).slice(0, 6).map(sanitizePublicDonor),
@@ -2065,12 +2079,25 @@ async function startServer() {
     if (municipality_id) list = list.filter((d) => d.municipality_id === municipality_id);
     if (availability) list = list.filter((d) => d.availability === availability);
     if (q) {
-      const needle = String(q).toLowerCase();
-      list = list.filter((d) =>
-        d.full_name.toLowerCase().includes(needle) ||
-        d.address.toLowerCase().includes(needle) ||
-        (d.district_name || '').toLowerCase().includes(needle)
-      );
+      const terms = String(q).toLowerCase().trim().split(/\s+/).filter(Boolean);
+      list = list.filter((d) => {
+        const haystack = [
+          d.full_name,
+          d.blood_group,
+          d.address,
+          d.province_name,
+          d.district_name,
+          d.municipality_name,
+          d.phone,
+          d.email,
+          d.description,
+          d.availability,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      });
     }
     res.json({ donors: list });
   });

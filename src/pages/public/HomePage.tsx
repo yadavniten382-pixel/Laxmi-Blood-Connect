@@ -42,6 +42,7 @@ interface HomepagePayload {
     blood_requests_pending: number;
     blood_requests_fulfilled: number;
     blood_requests_total: number;
+    total_campaigns?: number;
   };
   partners: PartnerOrganization[];
   team_members?: TeamMember[];
@@ -118,10 +119,12 @@ export function HomePage() {
   const fulfilledRequests = requestSummary?.fulfilled ?? stats?.blood_requests_fulfilled ?? 0;
   const totalRequestsHandled = requestSummary?.total_handled ?? stats?.blood_requests_total ?? 0;
   const verifiedDonors = stats?.verified_donors ?? 0;
+  const totalCampaigns = requestSummary?.total_campaigns ?? stats?.total_campaigns ?? 0;
   const pendingCount = useCountUp(pendingRequests, !loading, 750);
   const fulfilledCount = useCountUp(fulfilledRequests, !loading, 850);
   const totalCount = useCountUp(totalRequestsHandled, !loading, 900);
   const donorsCount = useCountUp(verifiedDonors, !loading, 950);
+  const campaignsCount = useCountUp(totalCampaigns, !loading, 1000);
   const partners = data?.partners || [];
   const basePartners = partners.length > 0 && partners.length < 6 ? [...partners, ...partners, ...partners] : partners;
   const marqueePartners = [...basePartners, ...basePartners];
@@ -417,6 +420,22 @@ export function HomePage() {
                       </div>
                     </div>
 
+                    {/* Cumulative Campaigns Done Strip */}
+                    <Link
+                      to="/campaigns"
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[#D62828]/20 bg-[#FEF2F2]/70 px-4 py-2.5 hover:bg-[#FEE2E2]/70 transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Calendar className="h-4 w-4 text-[#B91C1C] shrink-0" aria-hidden="true" />
+                        <span className="text-xs sm:text-sm font-bold text-[#7F1D1D] truncate">
+                          Total Campaigns Done Till Now
+                        </span>
+                      </div>
+                      <span className="font-mono-num text-xl sm:text-2xl font-extrabold text-[#B91C1C] shrink-0">
+                        {loading ? '—' : campaignsCount}
+                      </span>
+                    </Link>
+
                     {/* Simple Blood Fulfillment Track Bar */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs font-semibold text-gray-600">
@@ -561,6 +580,12 @@ export function HomePage() {
             <p className="text-base sm:text-lg text-gray-600 leading-relaxed">
               {lang === 'ne' ? t('about.defaultSummary') : about?.summary || t('about.defaultSummary')}
             </p>
+            <Button asChild variant="outline" size="lg">
+              <Link to="/about">
+                <span>Read Full About Page</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </Button>
           </Reveal>
 
           <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-8 lg:pl-10 lg:border-l lg:border-gray-200/80">
