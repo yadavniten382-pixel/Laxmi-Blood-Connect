@@ -1594,12 +1594,48 @@ function computeOverviewStats() {
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    const isProd = process.env.NODE_ENV === 'production';
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const isLocalHost = /^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(rawHost);
+    const isSafeHost = /^[A-Za-z0-9.-]+(:\d+)?$/.test(rawHost);
+
+    if (isProd && forwardedProto === 'http' && isSafeHost && !isLocalHost) {
+      const safePath = req.originalUrl.startsWith('/') && !req.originalUrl.startsWith('//') ? req.originalUrl : '/';
+      res.redirect(301, `https://${rawHost}${safePath}`);
+      return;
+    }
+
+    const isHttps = forwardedProto === 'https' || req.secure;
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=(), usb=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
+
+    if (isHttps || isProd) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+      res.setHeader(
+        'Content-Security-Policy',
+        [
+          'upgrade-insecure-requests',
+          "default-src 'self'",
+          "base-uri 'self'",
+          "object-src 'none'",
+          isProd ? "script-src 'self' 'unsafe-inline'" : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' https://fonts.gstatic.com data:",
+          "img-src 'self' https: data: blob:",
+          "media-src 'self' https: data: blob:",
+          isProd ? "connect-src 'self' https: wss:" : "connect-src 'self' https: wss: ws:",
+          "frame-src 'self' https://www.youtube.com https://player.vimeo.com https://www.google.com https://maps.google.com",
+          "form-action 'self'",
+        ].join('; ')
+      );
+    }
     next();
   });
   app.use(['/api/admin', '/api/auth', '/api/me'], (_req, res, next) => {

@@ -98,6 +98,8 @@ function detectChatNavigation(text: string, lang: 'en' | 'ne') {
 }
 
 export default async function handler(req: any, res: any) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });

@@ -6,7 +6,23 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+let domPurifyHookRegistered = false;
+
 export function sanitizeHtml(dirtyHtml: string): string {
+  if (!domPurifyHookRegistered) {
+    domPurifyHookRegistered = true;
+    DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+      if (node.tagName === 'A') {
+        const href = node.getAttribute('href') || '';
+        if (href && !/^(https?:|mailto:|tel:|\/|#)/i.test(href.trim())) {
+          node.removeAttribute('href');
+        }
+        if (node.getAttribute('target') === '_blank') {
+          node.setAttribute('rel', 'noopener noreferrer');
+        }
+      }
+    });
+  }
   return DOMPurify.sanitize(dirtyHtml, {
     ALLOWED_TAGS: [
       'p', 'br', 'strong', 'b', 'em', 'i', 'u',
