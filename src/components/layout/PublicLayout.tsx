@@ -318,7 +318,7 @@ export function PublicLayout() {
               <Link
                 to="/sos"
                 aria-label="SOS - Verified Emergency Blood Requests"
-                className="animate-sos-blink inline-flex items-center gap-1.5 rounded-lg border-2 border-[#1D6FE2] bg-gradient-to-b from-[#EF4444] to-[#B91C1C] px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider text-white whitespace-nowrap shrink-0 hover:brightness-110 transition-[filter]"
+                className="animate-sos-blink inline-flex items-center gap-1.5 rounded-lg border-2 border-[#1D6FE2] bg-gradient-to-b from-[#B91C1C] to-[#7F1D1D] px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider text-white whitespace-nowrap shrink-0 hover:brightness-110 transition-[filter]"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse shrink-0" aria-hidden="true" />
                 <AlertTriangle className="h-3.5 w-3.5 text-white shrink-0" />

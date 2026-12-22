@@ -609,36 +609,10 @@ export function HomePage() {
       <section id="partners" className="lbc-section-defer scroll-mt-28 py-14 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl space-y-14 sm:space-y-16">
         {teamMembers.length > 0 && (
           <div id="team" className="scroll-mt-28">
-            <div className="relative mb-8 sm:mb-10 flex items-center justify-center">
+            <div className="mb-8 sm:mb-10 flex items-center justify-center">
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F242D] text-center">
                 {t('team.title')}
               </h2>
-              {teamMembers.length > 1 && (
-                <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label="Previous team members"
-                    onClick={() => {
-                      const el = document.getElementById('home-team-slider');
-                      if (el) el.scrollBy({ left: -260, behavior: 'smooth' });
-                    }}
-                    className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#C63D36] transition-colors cursor-pointer"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next team members"
-                    onClick={() => {
-                      const el = document.getElementById('home-team-slider');
-                      if (el) el.scrollBy({ left: 260, behavior: 'smooth' });
-                    }}
-                    className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#C63D36] transition-colors cursor-pointer"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
             </div>
 
             <div
