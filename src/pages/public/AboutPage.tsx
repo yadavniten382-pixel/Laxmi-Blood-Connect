@@ -5,7 +5,6 @@ import {
   Calendar,
   Droplet,
   ExternalLink,
-  FileText,
   Images,
   Mail,
   MapPin,
@@ -19,6 +18,7 @@ import { Card, CardContent } from '@/src/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { Reveal, useCountUp } from '@/src/components/common/Reveal';
+import { PartnerMarquee } from '@/src/components/common/PartnerMarquee';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { getCachedHomepageSnapshot, lbcApi } from '@/src/services/api';
 import {
@@ -131,9 +131,6 @@ export function AboutPage() {
       .join('')
       .toUpperCase();
 
-  const basePartners =
-    partners.length > 0 && partners.length < 6 ? [...partners, ...partners, ...partners] : partners;
-  const marqueePartners = [...basePartners, ...basePartners];
   const activePhoto = lightboxIndex !== null ? filteredGallery[lightboxIndex] : null;
   const campaignsToShow = (allCampaigns.length > 0 ? allCampaigns : data?.campaigns || []).slice(0, 6);
 
@@ -335,7 +332,7 @@ export function AboutPage() {
       )}
 
       {/* 3. Partner & Supporting Organizations */}
-      {marqueePartners.length > 0 && (
+      {partners.length > 0 && (
         <section id="partners" className="scroll-mt-28 bg-white/85 border-y border-gray-200/80 py-14 sm:py-18 px-4 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl space-y-8">
             <div className="space-y-2">
@@ -345,61 +342,11 @@ export function AboutPage() {
               <p className="text-base text-gray-600">{t('partners.subtitle')}</p>
             </div>
 
-            <div className="relative overflow-hidden rounded-2xl border border-gray-200/90 bg-white py-10 shadow-xs">
-              <div className="animate-lbc-marquee-rtl flex items-center gap-12 px-6">
-                {marqueePartners.map((partner, idx) => {
-                  const isPdfLogo = Boolean(partner.logo_url && /\.pdf(\?|$)/i.test(partner.logo_url));
-                  const hasWebsite = isSafeHttpUrl(partner.website);
-                  const cardInner = (
-                    <div className="flex flex-col items-center text-center w-48 shrink-0 group">
-                      <div className="h-24 w-24 rounded-full border-2 border-[#D62828]/25 bg-white shadow-sm overflow-hidden flex items-center justify-center p-2.5 transition-transform group-hover:scale-105">
-                        {partner.logo_url && !isPdfLogo ? (
-                          <img
-                            src={partner.logo_url}
-                            alt={partner.name}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="max-h-full max-w-full h-auto w-auto object-contain"
-                          />
-                        ) : isPdfLogo ? (
-                          <div className="flex flex-col items-center justify-center text-[#A4161A]">
-                            <FileText className="h-7 w-7" />
-                            <span className="text-[9px] font-bold uppercase mt-0.5">PDF</span>
-                          </div>
-                        ) : (
-                          <span className="font-display text-xl font-extrabold text-[#A4161A]">
-                            {getInitials(partner.name)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-3 font-display text-base font-bold text-[#1F242D] line-clamp-2">
-                        {partner.name}
-                      </p>
-                      <p className="text-xs font-medium text-gray-500 mt-1 line-clamp-1">
-                        {partner.partnership_category}
-                      </p>
-                    </div>
-                  );
-
-                  return hasWebsite ? (
-                    <button
-                      key={`${partner.id}-${idx}`}
-                      type="button"
-                      onClick={() => setPendingPartner(partner)}
-                      title={`Visit ${partner.name}`}
-                      className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D62828] rounded-xl"
-                    >
-                      {cardInner}
-                    </button>
-                  ) : (
-                    <div key={`${partner.id}-${idx}`} title={partner.description}>
-                      {cardInner}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <PartnerMarquee
+              partners={partners}
+              onSelectPartner={setPendingPartner}
+              containerClassName="bg-white"
+            />
           </div>
         </section>
       )}
