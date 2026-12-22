@@ -290,7 +290,7 @@ export function HomePage() {
               decoding="async"
               fetchPriority={idx === 0 ? 'high' : 'low'}
               referrerPolicy="no-referrer"
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
                 isActive ? 'opacity-100 animate-lbc-ken-burns' : 'opacity-0 pointer-events-none'
               }`}
             />
@@ -336,7 +336,7 @@ export function HomePage() {
       </section>
 
       {/* 2. Live Blood Request Status Strip (Placed ABOVE headline on both mobile & desktop) */}
-      <section className="relative border-b border-gray-200/80 bg-white/75 backdrop-blur-[3px]">
+      <section className="relative border-b border-gray-200/80 bg-white/82">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-9 sm:py-11 space-y-5 sm:space-y-6">
           <Reveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
             <div>
@@ -399,7 +399,7 @@ export function HomePage() {
       </section>
 
       {/* 3. Main Headline & Primary Actions (Below Live Blood Request Status) */}
-      <section className="relative border-b border-gray-200/75 bg-white/45 backdrop-blur-[1px]">
+      <section className="relative border-b border-gray-200/75 bg-white/55">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20 flex flex-col lg:flex-row lg:items-center justify-between gap-8 lg:gap-10">
           <div className="space-y-4 sm:space-y-5 max-w-2xl animate-lbc-fade-up">
             <h1 className="font-display text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-[-0.015em] text-[#1F242D] leading-[1.15] text-balance">
@@ -450,10 +450,10 @@ export function HomePage() {
           {portalSections.map((sec, idx) => {
             const Icon = sec.icon;
             return (
-              <Reveal key={sec.to} delay={Math.min(idx * 45, 280)} className="h-full">
+              <Reveal key={sec.to} delay={Math.min(idx * 25, 140)} className="h-full">
                 <Link
                   to={sec.to}
-                  className="group h-full overflow-hidden rounded-xl border border-gray-200/90 bg-white/95 shadow-xs hover:border-[#D62828]/40 hover:shadow-md hover:-translate-y-1 transition-all duration-300 flex flex-col"
+                  className="group h-full overflow-hidden rounded-xl border border-gray-200/90 bg-white shadow-xs hover:border-[#D62828]/40 hover:shadow-md hover:-translate-y-0.5 transition-[transform,box-shadow,border-color] duration-200 flex flex-col"
                 >
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#F3F4F6] border-b border-gray-100 shrink-0">
                     <div className="absolute inset-0 flex items-center justify-center text-[#B91C1C]/25">
@@ -500,7 +500,7 @@ export function HomePage() {
       </section>
 
       {/* 5. Streamlined About LBC + Mission & Vision */}
-      <section id="about" className="scroll-mt-28 bg-white/80 backdrop-blur-[2px] border-y border-gray-200/80 py-16 sm:py-24 px-4 sm:px-6 lg:px-8">
+      <section id="about" className="lbc-section-defer scroll-mt-28 bg-white/88 border-y border-gray-200/80 py-14 sm:py-22 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
           <Reveal className="lg:col-span-5 space-y-5">
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
@@ -538,8 +538,8 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 5. Team Members Slideshow, Supporting Organizations RTL Circular Slideshow & Direct Contact Desk */}
-      <section id="partners" className="scroll-mt-28 py-16 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl space-y-16">
+      {/* 6. Team Members Slideshow, Supporting Organizations RTL Circular Slideshow & Direct Contact Desk */}
+      <section id="partners" className="lbc-section-defer scroll-mt-28 py-14 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl space-y-14 sm:space-y-16">
         {teamMembers.length > 0 && (
           <div
             id="team"
@@ -664,7 +664,7 @@ export function HomePage() {
               <p className="text-base text-gray-600">{t('partners.subtitle')}</p>
             </div>
 
-            <div className="relative overflow-hidden rounded-2xl border border-gray-200/90 bg-white/90 backdrop-blur-[2px] py-10 shadow-xs">
+            <div className="relative overflow-hidden rounded-2xl border border-gray-200/90 bg-white/94 py-10 shadow-xs">
               <div className="animate-lbc-marquee-rtl flex items-center gap-12 px-6">
                 {marqueePartners.map((partner, idx) => {
                   const cardInner = (
@@ -724,7 +724,7 @@ export function HomePage() {
         <Reveal>
           <div
             id="contact"
-            className="scroll-mt-28 rounded-2xl border border-gray-200/90 bg-white/92 backdrop-blur-[2px] shadow-xs p-8 sm:p-10 grid grid-cols-1 md:grid-cols-3 gap-8"
+            className="scroll-mt-28 rounded-2xl border border-gray-200/90 bg-white/95 shadow-xs p-6 sm:p-10 grid grid-cols-1 md:grid-cols-3 gap-7 sm:gap-8"
           >
             <div className="flex items-start gap-4">
               <Phone className="h-6 w-6 text-[#D62828] mt-1 shrink-0" />

@@ -86,32 +86,6 @@ export function PublicLayout() {
     }
   }, []);
 
-  // Lightweight pointer-origin liquid ripple on click/tap for all .btn-liquid controls
-  useEffect(() => {
-    const handlePointerDown = (e: PointerEvent) => {
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-      const target = e.target as HTMLElement | null;
-      const btn = target?.closest('.btn-liquid') as HTMLElement | null;
-      if (!btn || btn.hasAttribute('disabled')) return;
-
-      const rect = btn.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-
-      const size = Math.max(rect.width, rect.height);
-      const ripple = document.createElement('span');
-      ripple.className = 'lbc-liquid-ripple';
-      ripple.style.width = `${size}px`;
-      ripple.style.height = `${size}px`;
-      ripple.style.left = `${e.clientX - rect.left}px`;
-      ripple.style.top = `${e.clientY - rect.top}px`;
-      btn.appendChild(ripple);
-      window.setTimeout(() => ripple.remove(), 680);
-    };
-
-    document.addEventListener('pointerdown', handlePointerDown, { passive: true });
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, []);
-
   const contact = siteSettings?.contact;
   const displayAddress = contact?.address || 'Malangwa, Sarlahi, Nepal, 45800';
   const primaryPhone = PRIMARY_PHONE;
@@ -268,7 +242,7 @@ export function PublicLayout() {
         </div>
 
         {/* Main White Navigation Bar */}
-        <div className="border-b border-gray-200/90 bg-white/95 backdrop-blur-md">
+        <div className="border-b border-gray-200/90 bg-white/97">
           <div className="mx-auto max-w-[1440px] flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 py-2.5 sm:py-3">
             {/* Logo + Stacked Action Buttons */}
             <div className="flex items-center gap-3 sm:gap-4 shrink-0">

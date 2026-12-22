@@ -10,9 +10,9 @@ interface RevealProps {
 
 /**
  * Lightweight scroll-reveal wrapper using compositor-only transform + opacity.
- * Falls back cleanly to visible on older browsers or when reduced motion is enabled.
+ * Releases GPU layer memory automatically once revealed and stays fast on mobile.
  */
-export function Reveal({ children, className, delay = 0, y = 16 }: RevealProps) {
+export function Reveal({ children, className, delay = 0, y = 12 }: RevealProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -33,7 +33,7 @@ export function Reveal({ children, className, delay = 0, y = 16 }: RevealProps) 
           observer.disconnect();
         }
       },
-      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' }
+      { threshold: 0.04, rootMargin: '0px 0px -12px 0px' }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -43,11 +43,11 @@ export function Reveal({ children, className, delay = 0, y = 16 }: RevealProps) 
     <div
       ref={ref}
       style={{
-        transitionDelay: visible && delay > 0 ? `${delay}ms` : '0ms',
-        transform: visible ? 'translate3d(0, 0, 0)' : `translate3d(0, ${y}px, 0)`,
+        transitionDelay: visible && delay > 0 ? `${Math.min(delay, 160)}ms` : '0ms',
+        transform: visible ? 'none' : `translate3d(0, ${y}px, 0)`,
       }}
       className={cn(
-        'transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform',
+        'transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
         visible ? 'opacity-100' : 'opacity-0',
         className
       )}
@@ -60,7 +60,7 @@ export function Reveal({ children, className, delay = 0, y = 16 }: RevealProps) 
 /**
  * Smoothly animates a numeric stat from 0 to its real value once loaded.
  */
-export function useCountUp(target: number, enabled: boolean, durationMs = 750): number {
+export function useCountUp(target: number, enabled: boolean, durationMs = 550): number {
   const [display, setDisplay] = useState(() => (enabled ? target : 0));
   const lastTargetRef = useRef<number | null>(null);
 

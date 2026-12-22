@@ -1,45 +1,39 @@
 /**
- * Subtle, alive, professional background canvas for Laxmi Blood Connects.
- * Uses GPU-composited radial blooms, a fine dot texture, and gentle low-opacity flow arcs.
+ * Lightweight, zero-blur ambient background canvas for Laxmi Blood Connects.
+ * Uses pure radial gradients (no CSS filter: blur) and CSS containment so
+ * mobile and desktop scrolling stays locked at 60-120fps.
  */
 export function AmbientBackground() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#FAF8F8]"
+      className="lbc-ambient-root pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#FAF8F8]"
     >
       {/* Fine tactile editorial dot pattern */}
       <div className="lbc-ambient-dots absolute inset-0" />
 
-      {/* Slow-drifting warm crimson & neutral atmospheric blooms */}
-      <div className="lbc-ambient-blob lbc-ambient-blob-1" />
-      <div className="lbc-ambient-blob lbc-ambient-blob-2" />
-      <div className="lbc-ambient-blob lbc-ambient-blob-3" />
+      {/* Soft pure-gradient crimson blooms (zero GPU blur cost) */}
+      <div className="lbc-ambient-wash" />
 
-      {/* Ultra-subtle floating translucent droplets / bokeh orbs */}
-      <div className="lbc-ambient-orb lbc-ambient-orb-1" />
-      <div className="lbc-ambient-orb lbc-ambient-orb-2" />
-      <div className="lbc-ambient-orb lbc-ambient-orb-3" />
-
-      {/* Delicate, understated lifeline flow curves */}
+      {/* Subtle static lifeline curves (zero per-frame SVG repaint) */}
       <svg
         viewBox="0 0 1440 900"
         preserveAspectRatio="none"
-        className="absolute inset-0 h-full w-full opacity-[0.075]"
+        className="absolute inset-0 h-full w-full opacity-[0.06]"
       >
         <path
           d="M-120,210 C220,120 420,310 760,220 C1080,135 1270,290 1560,180"
           fill="none"
           stroke="#B91C1C"
-          strokeWidth="1.5"
-          className="lbc-flow-path lbc-flow-path-1"
+          strokeWidth="1.25"
+          strokeDasharray="16 14"
         />
         <path
           d="M-100,660 C260,570 510,740 860,645 C1150,565 1300,695 1560,610"
           fill="none"
           stroke="#991B1B"
-          strokeWidth="1.25"
-          className="lbc-flow-path lbc-flow-path-2"
+          strokeWidth="1.1"
+          strokeDasharray="14 14"
         />
       </svg>
     </div>

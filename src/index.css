@@ -174,120 +174,66 @@
 }
 
 /* ============================================================================
-   1. Alive, Professional Ambient Background (GPU-composited only)
+   1. Low-Latency Touch & Overflow Safety
    ============================================================================ */
-.lbc-ambient-dots {
-  background-image: radial-gradient(rgba(153, 27, 27, 0.085) 1px, transparent 1px);
-  background-size: 26px 26px;
-  mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, #000 35%, transparent 100%);
-  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 35%, #000 35%, transparent 100%);
-  opacity: 0.55;
+html,
+body {
+  overflow-x: clip;
+  -webkit-overflow-scrolling: touch;
 }
 
-.lbc-ambient-blob {
-  position: absolute;
-  border-radius: 9999px;
-  filter: blur(78px);
-  will-change: transform;
+button,
+a,
+[role="button"],
+input[type="submit"],
+input[type="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.lbc-ambient-blob-1 {
-  top: -120px;
-  left: -80px;
-  width: 520px;
-  height: 520px;
-  background: radial-gradient(circle, rgba(185, 28, 28, 0.095) 0%, rgba(185, 28, 28, 0) 70%);
-  animation: lbc-drift-1 22s ease-in-out infinite alternate;
-}
-
-.lbc-ambient-blob-2 {
-  top: 28%;
-  right: -120px;
-  width: 560px;
-  height: 560px;
-  background: radial-gradient(circle, rgba(159, 18, 57, 0.08) 0%, rgba(159, 18, 57, 0) 72%);
-  animation: lbc-drift-2 27s ease-in-out infinite alternate;
-}
-
-.lbc-ambient-blob-3 {
-  bottom: -140px;
-  left: 26%;
-  width: 600px;
-  height: 460px;
-  background: radial-gradient(circle, rgba(220, 38, 38, 0.065) 0%, rgba(220, 38, 38, 0) 72%);
-  animation: lbc-drift-3 31s ease-in-out infinite alternate;
-}
-
-.lbc-ambient-orb {
-  position: absolute;
-  border-radius: 9999px;
-  background: radial-gradient(circle at 35% 35%, rgba(185, 28, 28, 0.16), rgba(185, 28, 28, 0.02));
-  will-change: transform, opacity;
-}
-
-.lbc-ambient-orb-1 {
-  width: 14px;
-  height: 14px;
-  top: 22%;
-  left: 12%;
-  animation: lbc-float-soft 14s ease-in-out infinite;
-}
-
-.lbc-ambient-orb-2 {
-  width: 10px;
-  height: 10px;
-  top: 56%;
-  right: 16%;
-  animation: lbc-float-soft 18s ease-in-out 3s infinite;
-}
-
-.lbc-ambient-orb-3 {
-  width: 18px;
-  height: 18px;
-  top: 78%;
-  left: 18%;
-  animation: lbc-float-soft 21s ease-in-out 1.5s infinite;
-}
-
-.lbc-flow-path {
-  stroke-dasharray: 18 14;
-}
-
-.lbc-flow-path-1 {
-  animation: lbc-flow-dash 34s linear infinite;
-}
-
-.lbc-flow-path-2 {
-  animation: lbc-flow-dash 42s linear infinite reverse;
-}
-
-@keyframes lbc-drift-1 {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(55px, 42px, 0) scale(1.08); }
-}
-
-@keyframes lbc-drift-2 {
-  0% { transform: translate3d(0, 0, 0) scale(1.02); }
-  100% { transform: translate3d(-48px, -36px, 0) scale(1.1); }
-}
-
-@keyframes lbc-drift-3 {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(-35px, -45px, 0) scale(1.06); }
-}
-
-@keyframes lbc-float-soft {
-  0%, 100% { transform: translate3d(0, 0, 0); opacity: 0.35; }
-  50% { transform: translate3d(8px, -22px, 0); opacity: 0.72; }
-}
-
-@keyframes lbc-flow-dash {
-  from { stroke-dashoffset: 0; }
-  to { stroke-dashoffset: -320; }
+/* Defer offscreen section layout/paint for instant initial render */
+.lbc-section-defer {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 420px;
 }
 
 /* ============================================================================
-   2. Smooth Blood-Themed Liquid Fill Effect (Hover, Focus & Click)
+   2. Alive, Zero-Blur Ambient Background (60-120fps Mobile & Desktop)
+   ============================================================================ */
+.lbc-ambient-root {
+  contain: strict;
+}
+
+.lbc-ambient-dots {
+  background-image: radial-gradient(rgba(153, 27, 27, 0.08) 1px, transparent 1px);
+  background-size: 28px 28px;
+  opacity: 0.45;
+}
+
+/* Pure layered radial gradients — looks velvety with zero filter: blur cost */
+.lbc-ambient-wash {
+  position: absolute;
+  inset: -12%;
+  background:
+    radial-gradient(ellipse 46% 42% at 14% 12%, rgba(185, 28, 28, 0.085) 0%, rgba(185, 28, 28, 0.025) 45%, transparent 72%),
+    radial-gradient(ellipse 48% 44% at 88% 36%, rgba(159, 18, 57, 0.07) 0%, rgba(159, 18, 57, 0.02) 48%, transparent 74%),
+    radial-gradient(ellipse 52% 40% at 32% 86%, rgba(220, 38, 38, 0.055) 0%, transparent 70%);
+}
+
+/* Gentle compositor-only drift on desktop screens only so phones stay silky cool */
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .lbc-ambient-wash {
+    animation: lbc-wash-drift 26s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes lbc-wash-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-2%, 2.5%, 0) scale(1.035); }
+}
+
+/* ============================================================================
+   3. Zero-Lag Blood-Themed Liquid Fill Effect (100% Transform + Opacity)
    ============================================================================ */
 .btn-liquid {
   position: relative;
@@ -295,29 +241,37 @@
   isolation: isolate;
   z-index: 0;
   transition:
-    color 0.28s ease,
-    border-color 0.28s ease,
-    box-shadow 0.24s ease,
-    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.28s ease;
+    color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .btn-liquid::before {
   content: '';
   position: absolute;
-  left: -30%;
-  top: 108%;
-  width: 160%;
-  height: 290%;
-  border-radius: 44% 56% 48% 52% / 22% 28% 20% 22%;
+  left: -25%;
+  top: 105%;
+  width: 150%;
+  height: 270%;
+  border-radius: 44% 56% 48% 52% / 22% 26% 18% 20%;
   z-index: -1;
   pointer-events: none;
-  transform: translate3d(0, 0, 0) rotate(0deg);
-  transition:
-    transform 0.46s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.46s ease,
-    opacity 0.26s ease;
-  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Pure CSS tap/click liquid flash (zero JS DOM nodes or reflows) */
+.btn-liquid::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.24) 0%, rgba(164, 22, 26, 0.28) 60%, transparent 100%);
+  opacity: 0;
+  transform: scale(0.45);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
 }
 
 .btn-liquid:hover::before,
@@ -326,8 +280,14 @@
 .group:hover .portal-liquid-btn::before,
 .group:focus-visible .portal-liquid-btn::before,
 .group:active .portal-liquid-btn::before {
-  transform: translate3d(0, -56%, 0) rotate(-3.5deg);
-  border-radius: 40% 60% 50% 50% / 14% 18% 14% 14%;
+  transform: translate3d(0, -56%, 0) rotate(-3deg);
+}
+
+.btn-liquid:active::after,
+.group:active .portal-liquid-btn::after {
+  opacity: 1;
+  transform: scale(1.25);
+  transition-duration: 0.08s;
 }
 
 .btn-liquid:active {
@@ -348,18 +308,11 @@
 .group:active .portal-liquid-btn {
   color: #FFFFFF !important;
   border-color: #991B1B !important;
-  box-shadow: 0 6px 18px -6px rgba(164, 22, 26, 0.42);
 }
 
 /* Variant: Primary Red Button -> deeper garnet liquid fill */
 .btn-liquid-primary::before {
   background: linear-gradient(180deg, #9F1B20 0%, #7F1519 60%, #641013 100%);
-}
-
-.btn-liquid-primary:hover,
-.btn-liquid-primary:focus-visible,
-.btn-liquid-primary:active {
-  box-shadow: 0 8px 22px -6px rgba(127, 21, 25, 0.48);
 }
 
 /* Variant: Dark / Secondary Button -> muted crimson fill */
@@ -371,7 +324,6 @@
 .btn-liquid-dark:focus-visible,
 .btn-liquid-dark:active {
   color: #FFFFFF !important;
-  box-shadow: 0 8px 20px -6px rgba(153, 27, 27, 0.42);
 }
 
 /* Variant: White button on dark-red footer -> deep ruby liquid fill */
@@ -383,7 +335,6 @@
 .btn-liquid-white:focus-visible,
 .btn-liquid-white:active {
   color: #FFFFFF !important;
-  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.35);
 }
 
 /* Variant: Header secondary action button (blue base -> calm crimson liquid fill) */
@@ -397,45 +348,24 @@
   color: #FFFFFF !important;
 }
 
-/* Pointer-origin click ripple injected lightly on pointerdown */
-.lbc-liquid-ripple {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  z-index: -1;
-  transform: translate(-50%, -50%) scale(0);
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.28) 0%, rgba(164, 22, 26, 0.42) 48%, rgba(127, 29, 29, 0) 75%);
-  animation: lbc-ripple-expand 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes lbc-ripple-expand {
-  0% {
-    transform: translate(-50%, -50%) scale(0);
-    opacity: 0.9;
-  }
-  100% {
-    transform: translate(-50%, -50%) scale(2.8);
-    opacity: 0;
-  }
-}
-
 /* ============================================================================
-   3. Subtle, Lively Page & Component Motion
+   4. Subtle, Low-Cost Component Motion
    ============================================================================ */
 @keyframes lbc-ken-burns {
   0% { transform: scale(1) translate3d(0, 0, 0); }
-  100% { transform: scale(1.045) translate3d(-0.6%, -0.4%, 0); }
+  100% { transform: scale(1.038) translate3d(-0.4%, -0.3%, 0); }
 }
 
-.animate-lbc-ken-burns {
-  animation: lbc-ken-burns 6.5s ease-out forwards;
-  will-change: transform;
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .animate-lbc-ken-burns {
+    animation: lbc-ken-burns 6s ease-out forwards;
+  }
 }
 
 @keyframes lbc-fade-up {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
@@ -444,28 +374,26 @@
 }
 
 .animate-lbc-fade-up {
-  animation: lbc-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: lbc-fade-up 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes lbc-card-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.985);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .animate-lbc-card-in {
-  animation: lbc-card-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: lbc-card-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lbc-ambient-blob,
-  .lbc-ambient-orb,
-  .lbc-flow-path,
+  .lbc-ambient-wash,
   .animate-lbc-ken-burns,
   .animate-lbc-fade-up,
   .animate-lbc-card-in,
@@ -475,8 +403,10 @@
     animation: none !important;
   }
   .btn-liquid,
-  .btn-liquid::before {
+  .btn-liquid::before,
+  .btn-liquid::after {
     transition-duration: 0.01ms !important;
   }
 }
+
 
