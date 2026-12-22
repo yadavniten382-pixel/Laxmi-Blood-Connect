@@ -272,128 +272,198 @@ export function HomePage() {
 
   return (
     <div className="relative">
-      {/* 1. Full-Width Admin-Managed Hero Photo Slideshow */}
+      {/* 1. Split 50/50 Top Section: Photo Slideshow (Left) & Live Blood Request Status (Right) */}
       <section
-        aria-label="Laxmi Blood Connect photo slideshow"
-        className="group relative w-full h-[220px] sm:h-[310px] md:h-[380px] lg:h-[430px] overflow-hidden bg-neutral-900"
+        aria-label="Photo slideshow and live blood request status"
+        className="relative border-b border-gray-200/80 bg-white/75"
       >
-        {activeSlides.map((slide, idx) => {
-          const shouldLoad = idx === 0 || idx === slideIndex || preloadAllSlides;
-          if (!shouldLoad) return null;
-          const isActive = idx === slideIndex;
-          return (
-            <img
-              key={slide.id}
-              src={slide.image_url}
-              alt={slide.alt_text || 'Laxmi Blood Connect slideshow photo'}
-              loading={idx === 0 ? 'eager' : 'lazy'}
-              decoding="async"
-              fetchPriority={idx === 0 ? 'high' : 'low'}
-              referrerPolicy="no-referrer"
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
-                isActive ? 'opacity-100 animate-lbc-ken-burns' : 'opacity-0 pointer-events-none'
-              }`}
-            />
-          );
-        })}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"
-        />
-        {activeSlides.length > 1 && (
-          <>
-            <button
-              type="button"
-              aria-label="Previous slide"
-              onClick={() => setSlideIndex((prev) => (prev - 1 + activeSlides.length) % activeSlides.length)}
-              className="btn-liquid btn-liquid-dark absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-5 sm:py-7 lg:py-8">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 lg:gap-6 items-stretch">
+            {/* Left Half: Admin-Managed Hero Photo Slideshow */}
+            <div
+              aria-label="Laxmi Blood Connect photo slideshow"
+              className="group relative w-full h-[230px] sm:h-[310px] lg:h-full lg:min-h-[390px] overflow-hidden rounded-2xl border border-gray-200/80 bg-neutral-900 shadow-sm"
             >
-              <ChevronLeft className="h-6 w-6" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next slide"
-              onClick={() => setSlideIndex((prev) => (prev + 1) % activeSlides.length)}
-              className="btn-liquid btn-liquid-dark absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
-            >
-              <ChevronRight className="h-6 w-6" />
-            </button>
-            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-2 z-10">
-              {activeSlides.map((slide, idx) => (
-                <button
-                  key={slide.id}
-                  type="button"
-                  aria-label={`Show slide ${idx + 1}`}
-                  onClick={() => setSlideIndex(idx)}
-                  className={`h-2.5 rounded-full transition-all cursor-pointer ${
-                    idx === slideIndex ? 'w-8 bg-white shadow-sm' : 'w-2.5 bg-white/55 hover:bg-white/80'
-                  }`}
-                />
-              ))}
+              {activeSlides.map((slide, idx) => {
+                const shouldLoad = idx === 0 || idx === slideIndex || preloadAllSlides;
+                if (!shouldLoad) return null;
+                const isActive = idx === slideIndex;
+                return (
+                  <img
+                    key={slide.id}
+                    src={slide.image_url}
+                    alt={slide.alt_text || 'Laxmi Blood Connect slideshow photo'}
+                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    fetchPriority={idx === 0 ? 'high' : 'low'}
+                    referrerPolicy="no-referrer"
+                    className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
+                      isActive ? 'opacity-100 animate-lbc-ken-burns' : 'opacity-0 pointer-events-none'
+                    }`}
+                  />
+                );
+              })}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/40 to-transparent"
+              />
+              {activeSlides.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Previous slide"
+                    onClick={() => setSlideIndex((prev) => (prev - 1 + activeSlides.length) % activeSlides.length)}
+                    className="btn-liquid btn-liquid-dark absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next slide"
+                    onClick={() => setSlideIndex((prev) => (prev + 1) % activeSlides.length)}
+                    className="btn-liquid btn-liquid-dark absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                  <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10">
+                    {activeSlides.map((slide, idx) => (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        aria-label={`Show slide ${idx + 1}`}
+                        onClick={() => setSlideIndex(idx)}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          idx === slideIndex ? 'w-7 bg-white shadow-sm' : 'w-2 bg-white/55 hover:bg-white/80'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
-          </>
-        )}
-      </section>
 
-      {/* 2. Live Blood Request Status Strip (Placed ABOVE headline on both mobile & desktop) */}
-      <section className="relative border-b border-gray-200/80 bg-white/82">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-9 sm:py-11 space-y-5 sm:space-y-6">
-          <Reveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
-            <div>
-              <h2 className="font-display text-xl sm:text-2xl lg:text-[26px] font-bold text-[#1F242D] leading-tight">
-                {t('status.title')}
-              </h2>
-              <p className="text-sm sm:text-[15px] text-gray-600 mt-1">{t('status.subtitle')}</p>
-            </div>
-            <Link
-              to="/donors#request-blood"
-              className="btn-liquid btn-liquid-outline inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#D62828]/30 bg-white/90 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#B91C1C] whitespace-nowrap"
-            >
-              <span>{t('status.submitOrTrack')}</span>
-              <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-            </Link>
-          </Reveal>
+            {/* Right Half: Simple, Energetic Blood-Themed Live Request Tracker */}
+            {(() => {
+              const resolvedBase = pendingRequests + fulfilledRequests;
+              const fulfillmentPct = resolvedBase > 0 ? Math.round((fulfilledRequests / resolvedBase) * 100) : 0;
+              return (
+                <div className="flex flex-col overflow-hidden rounded-2xl border border-[#D62828]/25 bg-white shadow-sm">
+                  {/* Bold Blood-Red Header with subtle heartbeat & drop motif */}
+                  <div className="relative overflow-hidden bg-gradient-to-r from-[#8F1116] via-[#B91C1C] to-[#D62828] px-5 py-4 text-white">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 360 64"
+                      fill="none"
+                      preserveAspectRatio="none"
+                      className="pointer-events-none absolute inset-0 h-full w-full opacity-20"
+                    >
+                      <path
+                        d="M0 38 H90 L108 38 L120 14 L134 52 L146 28 L156 38 H220 L236 38 L246 18 L258 48 L268 32 L276 38 H360"
+                        stroke="white"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <div className="relative flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 border border-white/25">
+                          <Droplet className="h-5 w-5 text-white fill-white/85" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0">
+                          <h2 className="font-display text-lg sm:text-xl font-bold leading-tight text-white">
+                            {t('status.title')}
+                          </h2>
+                          <p className="text-xs text-white/85 leading-snug mt-0.5 line-clamp-1">
+                            {t('status.subtitle')}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono-num text-xs font-bold tracking-wide text-white/95 border-b border-white/40 pb-0.5 whitespace-nowrap">
+                        24/7 Live
+                      </span>
+                    </div>
+                  </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-            <Reveal delay={40}>
-              <div className="group h-full rounded-xl border border-gray-200/90 bg-white/95 p-4 sm:p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/35 hover:shadow-md">
-                <p className="text-xs sm:text-sm font-semibold text-gray-600">{t('status.pending')}</p>
-                <p className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#D62828] mt-1.5 leading-none">
-                  {loading ? '—' : pendingCount}
-                </p>
-                <p className="text-[11px] sm:text-xs text-gray-500 mt-2 leading-snug">{t('status.pendingNote')}</p>
-              </div>
-            </Reveal>
+                  {/* Clean 2x2 Blood Track Counters */}
+                  <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-xl border border-[#D62828]/20 bg-[#FEF2F2]/80 p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-xs font-semibold text-[#7F1D1D]">{t('status.pending')}</p>
+                          <Droplet className="h-3.5 w-3.5 text-[#D62828] fill-[#D62828]/20 shrink-0" aria-hidden="true" />
+                        </div>
+                        <p className="font-mono-num text-3xl sm:text-4xl font-extrabold tracking-tight text-[#D62828] mt-1 leading-none">
+                          {loading ? '—' : pendingCount}
+                        </p>
+                        <p className="text-[11px] text-[#7F1D1D]/75 mt-1.5 leading-snug line-clamp-1">
+                          {t('status.pendingNote')}
+                        </p>
+                      </div>
 
-            <Reveal delay={100}>
-              <div className="group h-full rounded-xl border border-gray-200/90 bg-white/95 p-4 sm:p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-emerald-600/35 hover:shadow-md">
-                <p className="text-xs sm:text-sm font-semibold text-gray-600">{t('status.fulfilled')}</p>
-                <p className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-emerald-700 mt-1.5 leading-none">
-                  {loading ? '—' : fulfilledCount}
-                </p>
-                <p className="text-[11px] sm:text-xs text-gray-500 mt-2 leading-snug">{t('status.fulfilledNote')}</p>
-              </div>
-            </Reveal>
+                      <div className="rounded-xl border border-emerald-600/20 bg-emerald-50/75 p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-xs font-semibold text-emerald-900">{t('status.fulfilled')}</p>
+                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                        </div>
+                        <p className="font-mono-num text-3xl sm:text-4xl font-extrabold tracking-tight text-emerald-700 mt-1 leading-none">
+                          {loading ? '—' : fulfilledCount}
+                        </p>
+                        <p className="text-[11px] text-emerald-900/70 mt-1.5 leading-snug line-clamp-1">
+                          {t('status.fulfilledNote')}
+                        </p>
+                      </div>
 
-            <Reveal delay={160}>
-              <div className="group h-full rounded-xl border border-gray-200/90 bg-white/95 p-4 sm:p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-gray-300 hover:shadow-md">
-                <p className="text-xs sm:text-sm font-semibold text-gray-600">{t('status.total')}</p>
-                <p className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#1F242D] mt-1.5 leading-none">
-                  {loading ? '—' : totalCount}
-                </p>
-                <p className="text-[11px] sm:text-xs text-gray-500 mt-2 leading-snug">{t('status.totalNote')}</p>
-              </div>
-            </Reveal>
+                      <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5">
+                        <p className="text-xs font-semibold text-gray-700">{t('status.total')}</p>
+                        <p className="font-mono-num text-3xl sm:text-4xl font-extrabold tracking-tight text-[#1F242D] mt-1 leading-none">
+                          {loading ? '—' : totalCount}
+                        </p>
+                        <p className="text-[11px] text-gray-500 mt-1.5 leading-snug line-clamp-1">
+                          {t('status.totalNote')}
+                        </p>
+                      </div>
 
-            <Reveal delay={220}>
-              <div className="group h-full rounded-xl border border-gray-200/90 bg-white/95 p-4 sm:p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/35 hover:shadow-md">
-                <p className="text-xs sm:text-sm font-semibold text-gray-600">{t('status.donors')}</p>
-                <p className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#1F242D] mt-1.5 leading-none">
-                  {loading ? '—' : donorsCount}
-                </p>
-                <p className="text-[11px] sm:text-xs text-gray-500 mt-2 leading-snug">{t('status.donorsNote')}</p>
-              </div>
-            </Reveal>
+                      <div className="rounded-xl border border-[#A4161A]/20 bg-[#FFF5F5] p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5">
+                        <p className="text-xs font-semibold text-[#7F1D1D]">{t('status.donors')}</p>
+                        <p className="font-mono-num text-3xl sm:text-4xl font-extrabold tracking-tight text-[#A4161A] mt-1 leading-none">
+                          {loading ? '—' : donorsCount}
+                        </p>
+                        <p className="text-[11px] text-gray-600 mt-1.5 leading-snug line-clamp-1">
+                          {t('status.donorsNote')}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Simple Blood Fulfillment Track Bar */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-semibold text-gray-600">
+                        <span>Request Response Progress</span>
+                        <span className="font-mono-num text-[#A4161A]">
+                          {loading ? '—' : `${fulfillmentPct}% fulfilled`}
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#FEE2E2]">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#D62828] via-[#B91C1C] to-emerald-600 transition-all duration-700"
+                          style={{ width: `${loading ? 0 : Math.min(Math.max(fulfillmentPct, resolvedBase > 0 ? 6 : 0), 100)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Single Primary Action */}
+                    <Link
+                      to="/donors#request-blood"
+                      className="btn-liquid btn-liquid-primary inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#D62828] px-4 py-2.5 text-sm font-bold text-white shadow-xs"
+                    >
+                      <Droplet className="h-4 w-4 fill-white/80 shrink-0" aria-hidden="true" />
+                      <span>{t('status.submitOrTrack')}</span>
+                      <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </section>
