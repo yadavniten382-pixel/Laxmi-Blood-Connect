@@ -21,6 +21,7 @@ import { Button } from '@/src/components/ui/button';
 import { useAuth } from '@/src/context/AuthContext';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { LbcChatbot } from '@/src/components/common/LbcChatbot';
+import { AmbientBackground } from '@/src/components/common/AmbientBackground';
 import { lbcApi } from '@/src/services/api';
 import { getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type { SiteSettings } from '@/src/types/lbc';
@@ -85,6 +86,32 @@ export function PublicLayout() {
     }
   }, []);
 
+  // Lightweight pointer-origin liquid ripple on click/tap for all .btn-liquid controls
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest('.btn-liquid') as HTMLElement | null;
+      if (!btn || btn.hasAttribute('disabled')) return;
+
+      const rect = btn.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      const size = Math.max(rect.width, rect.height);
+      const ripple = document.createElement('span');
+      ripple.className = 'lbc-liquid-ripple';
+      ripple.style.width = `${size}px`;
+      ripple.style.height = `${size}px`;
+      ripple.style.left = `${e.clientX - rect.left}px`;
+      ripple.style.top = `${e.clientY - rect.top}px`;
+      btn.appendChild(ripple);
+      window.setTimeout(() => ripple.remove(), 680);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, []);
+
   const contact = siteSettings?.contact;
   const displayAddress = contact?.address || 'Malangwa, Sarlahi, Nepal, 45800';
   const primaryPhone = PRIMARY_PHONE;
@@ -112,7 +139,8 @@ export function PublicLayout() {
   const allMobileNav = [...primaryNav, ...moreNav];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-[#1F242D]">
+    <div className="relative min-h-screen flex flex-col text-[#1F242D]">
+      <AmbientBackground />
       {/* Two-Tier Header Matching Approved LBC Brand */}
       <header className="sticky top-0 z-40 shadow-sm">
         {/* Top Deep-Red Contact, Visitor & EN/नेपाली Switcher Bar */}
@@ -240,7 +268,7 @@ export function PublicLayout() {
         </div>
 
         {/* Main White Navigation Bar */}
-        <div className="border-b border-gray-200 bg-white">
+        <div className="border-b border-gray-200/90 bg-white/95 backdrop-blur-md">
           <div className="mx-auto max-w-[1440px] flex items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6 py-2.5 sm:py-3">
             {/* Logo + Stacked Action Buttons */}
             <div className="flex items-center gap-3 sm:gap-4 shrink-0">
@@ -255,13 +283,13 @@ export function PublicLayout() {
               <div className="hidden sm:flex flex-col gap-1 shrink-0">
                 <Link
                   to="/donor-register"
-                  className="rounded-[5px] bg-[#B71C1C] hover:bg-[#991515] px-4 py-1 text-center text-xs font-bold uppercase tracking-wide text-white leading-tight transition-colors whitespace-nowrap"
+                  className="btn-liquid btn-liquid-primary rounded-[5px] bg-[#B71C1C] px-4 py-1 text-center text-xs font-bold uppercase tracking-wide text-white leading-tight whitespace-nowrap"
                 >
                   {t('nav.donateBlood')}
                 </Link>
                 <Link
                   to="/donors#request-blood"
-                  className="rounded-[5px] bg-[#026AA7] hover:bg-[#005587] px-4 py-1 text-center text-xs font-bold uppercase tracking-wide text-white leading-tight transition-colors whitespace-nowrap"
+                  className="btn-liquid btn-liquid-blue rounded-[5px] bg-[#026AA7] px-4 py-1 text-center text-xs font-bold uppercase tracking-wide text-white leading-tight whitespace-nowrap"
                 >
                   {t('nav.requestBlood')}
                 </Link>
@@ -338,7 +366,7 @@ export function PublicLayout() {
                 <div className="hidden sm:flex items-center gap-2">
                   <Link
                     to="/login"
-                    className="rounded-lg border-2 border-[#B71C1C] px-4 py-1.5 text-xs font-bold uppercase tracking-wide text-[#B71C1C] hover:bg-[#B71C1C] hover:text-white transition-colors whitespace-nowrap"
+                    className="btn-liquid btn-liquid-outline rounded-lg border-2 border-[#B71C1C] px-4 py-1.5 text-xs font-bold uppercase tracking-wide text-[#B71C1C] whitespace-nowrap"
                   >
                     {t('nav.signIn')}
                   </Link>
@@ -362,13 +390,13 @@ export function PublicLayout() {
               <div className="sm:hidden grid grid-cols-2 gap-2">
                 <Link
                   to="/donor-register"
-                  className="rounded-lg bg-[#B71C1C] px-3 py-2.5 text-center text-sm font-bold text-white"
+                  className="btn-liquid btn-liquid-primary rounded-lg bg-[#B71C1C] px-3 py-2.5 text-center text-sm font-bold text-white"
                 >
                   {t('nav.donateBlood')}
                 </Link>
                 <Link
                   to="/donors#request-blood"
-                  className="rounded-lg bg-[#026AA7] px-3 py-2.5 text-center text-sm font-bold text-white"
+                  className="btn-liquid btn-liquid-blue rounded-lg bg-[#026AA7] px-3 py-2.5 text-center text-sm font-bold text-white"
                 >
                   {t('nav.requestBlood')}
                 </Link>
@@ -412,12 +440,12 @@ export function PublicLayout() {
         </div>
       </header>
 
-      <main className="flex-1">
+      <main className="relative z-10 flex-1">
         <Outlet />
       </main>
 
       {/* Organization Footer (Open feedback form removed; Feedback & Terms buttons inside red box) */}
-      <footer className="border-t border-red-900/30 bg-[#A4161A] text-white">
+      <footer className="relative z-10 border-t border-red-900/30 bg-[#A4161A] text-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="space-y-4">
             <div className="flex items-center gap-2.5 text-lg font-bold">
@@ -434,14 +462,14 @@ export function PublicLayout() {
             <div className="flex flex-wrap gap-2 pt-1">
               <Link
                 to="/feedback"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-[#A4161A] hover:bg-red-50 transition-colors shadow-xs"
+                className="btn-liquid btn-liquid-white inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-[#A4161A] shadow-xs"
               >
                 <MessageSquareHeart className="h-4 w-4" />
                 {t('footer.feedbackBtn')}
               </Link>
               <Link
                 to="/terms"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/45 bg-white/10 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/20 transition-colors"
+                className="btn-liquid btn-liquid-primary inline-flex items-center gap-1.5 rounded-lg border border-white/45 bg-white/10 px-3.5 py-2 text-xs font-bold text-white"
               >
                 <FileText className="h-4 w-4" />
                 {t('footer.termsBtn')}
@@ -482,7 +510,7 @@ export function PublicLayout() {
             <div className="flex flex-wrap gap-2 pt-1">
               <a
                 href={getTelHref(primaryPhone)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-[#A4161A] hover:bg-red-50 transition-colors"
+                className="btn-liquid btn-liquid-white inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-[#A4161A]"
               >
                 <Phone className="h-3.5 w-3.5" />
                 {t('common.call')}

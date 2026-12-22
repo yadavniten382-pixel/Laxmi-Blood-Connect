@@ -52,7 +52,7 @@ export function GalleryPage() {
   const activePhoto = lightboxIndex !== null ? filtered[lightboxIndex] : null;
 
   return (
-    <div className="bg-[#F8F9FA] min-h-[70vh]">
+    <div className="min-h-[70vh]">
       {/* Page Header */}
       <section className="bg-white border-b border-gray-200">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 sm:py-14 space-y-3">

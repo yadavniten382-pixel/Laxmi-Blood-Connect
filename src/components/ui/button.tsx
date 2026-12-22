@@ -4,15 +4,15 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/src/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D62828] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
+  'btn-liquid inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 rounded-lg text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D62828] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 cursor-pointer',
   {
     variants: {
       variant: {
-        default: 'bg-[#D62828] text-white hover:bg-[#A4161A]',
-        secondary: 'bg-[#252525] text-white hover:bg-[#111111]',
-        outline: 'border border-gray-300 bg-white text-[#252525] hover:bg-gray-50',
-        ghost: 'text-[#252525] hover:bg-gray-100',
-        destructive: 'bg-[#A4161A] text-white hover:bg-red-900',
+        default: 'btn-liquid-primary bg-[#D62828] text-white',
+        secondary: 'btn-liquid-dark bg-[#252525] text-white',
+        outline: 'btn-liquid-outline border border-gray-300 bg-white text-[#252525]',
+        ghost: 'btn-liquid-outline text-[#252525]',
+        destructive: 'btn-liquid-primary bg-[#A4161A] text-white',
       },
       size: {
         default: 'h-10 px-4 py-2',

@@ -176,7 +176,7 @@ export function TermsPage() {
   const contactEmail = siteSettings?.contact?.email || 'contact@laxmibloodconnect.org';
 
   return (
-    <div className="bg-[#F8F9FA] min-h-[75vh]">
+    <div className="min-h-[75vh]">
       {/* Page Header */}
       <section className="bg-white border-b border-gray-200">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-4">

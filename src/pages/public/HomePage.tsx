@@ -19,6 +19,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
+import { Reveal, useCountUp } from '@/src/components/common/Reveal';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { getCachedHomepageSnapshot, lbcApi } from '@/src/services/api';
 import { getTelHref, getWhatsAppUrl, isSafeHttpUrl, isSafeImageUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
@@ -113,6 +114,11 @@ export function HomePage() {
   const pendingRequests = requestSummary?.open_pending ?? stats?.blood_requests_pending ?? 0;
   const fulfilledRequests = requestSummary?.fulfilled ?? stats?.blood_requests_fulfilled ?? 0;
   const totalRequestsHandled = requestSummary?.total_handled ?? stats?.blood_requests_total ?? 0;
+  const verifiedDonors = stats?.verified_donors ?? 0;
+  const pendingCount = useCountUp(pendingRequests, !loading, 750);
+  const fulfilledCount = useCountUp(fulfilledRequests, !loading, 850);
+  const totalCount = useCountUp(totalRequestsHandled, !loading, 900);
+  const donorsCount = useCountUp(verifiedDonors, !loading, 950);
   const partners = data?.partners || [];
   const basePartners = partners.length > 0 && partners.length < 6 ? [...partners, ...partners, ...partners] : partners;
   const marqueePartners = [...basePartners, ...basePartners];
@@ -265,7 +271,7 @@ export function HomePage() {
     lang === 'ne' ? t('hero.becomeDonorCta') : hero?.secondary_cta || t('hero.becomeDonorCta');
 
   return (
-    <div className="bg-[#F8F9FA]">
+    <div className="relative">
       {/* 1. Full-Width Admin-Managed Hero Photo Slideshow */}
       <section
         aria-label="Laxmi Blood Connect photo slideshow"
@@ -274,6 +280,7 @@ export function HomePage() {
         {activeSlides.map((slide, idx) => {
           const shouldLoad = idx === 0 || idx === slideIndex || preloadAllSlides;
           if (!shouldLoad) return null;
+          const isActive = idx === slideIndex;
           return (
             <img
               key={slide.id}
@@ -284,18 +291,22 @@ export function HomePage() {
               fetchPriority={idx === 0 ? 'high' : 'low'}
               referrerPolicy="no-referrer"
               className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${
-                idx === slideIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                isActive ? 'opacity-100 animate-lbc-ken-burns' : 'opacity-0 pointer-events-none'
               }`}
             />
           );
         })}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"
+        />
         {activeSlides.length > 1 && (
           <>
             <button
               type="button"
               aria-label="Previous slide"
               onClick={() => setSlideIndex((prev) => (prev - 1 + activeSlides.length) % activeSlides.length)}
-              className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+              className="btn-liquid btn-liquid-dark absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
             >
               <ChevronLeft className="h-6 w-6" />
             </button>
@@ -303,11 +314,11 @@ export function HomePage() {
               type="button"
               aria-label="Next slide"
               onClick={() => setSlideIndex((prev) => (prev + 1) % activeSlides.length)}
-              className="absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+              className="btn-liquid btn-liquid-dark absolute right-4 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2.5 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
             >
               <ChevronRight className="h-6 w-6" />
             </button>
-            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-2">
+            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-2 z-10">
               {activeSlides.map((slide, idx) => (
                 <button
                   key={slide.id}
@@ -315,7 +326,7 @@ export function HomePage() {
                   aria-label={`Show slide ${idx + 1}`}
                   onClick={() => setSlideIndex(idx)}
                   className={`h-2.5 rounded-full transition-all cursor-pointer ${
-                    idx === slideIndex ? 'w-8 bg-white' : 'w-2.5 bg-white/55 hover:bg-white/80'
+                    idx === slideIndex ? 'w-8 bg-white shadow-sm' : 'w-2.5 bg-white/55 hover:bg-white/80'
                   }`}
                 />
               ))}
@@ -324,90 +335,106 @@ export function HomePage() {
         )}
       </section>
 
-      {/* 2. Clean Headline, Primary Actions & Live Status Strip */}
-      <section className="bg-white border-b border-gray-200">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-20 flex flex-col lg:flex-row lg:items-center justify-between gap-10">
-          <div className="space-y-5 max-w-2xl">
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-[-0.015em] text-[#1F242D] leading-[1.15] text-balance">
+      {/* 2. Live Blood Request Status Strip (Placed ABOVE headline on both mobile & desktop) */}
+      <section className="relative border-b border-gray-200/80 bg-white/75 backdrop-blur-[3px]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-9 sm:py-11 space-y-5 sm:space-y-6">
+          <Reveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+            <div>
+              <h2 className="font-display text-xl sm:text-2xl lg:text-[26px] font-bold text-[#1F242D] leading-tight">
+                {t('status.title')}
+              </h2>
+              <p className="text-sm sm:text-[15px] text-gray-600 mt-1">{t('status.subtitle')}</p>
+            </div>
+            <Link
+              to="/donors#request-blood"
+              className="btn-liquid btn-liquid-outline inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#D62828]/30 bg-white/90 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#B91C1C] whitespace-nowrap"
+            >
+              <span>{t('status.submitOrTrack')}</span>
+              <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+            </Link>
+          </Reveal>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+            <Reveal delay={40}>
+              <div className="group h-full rounded-xl border border-gray-200/90 bg-white/95 p-4 sm:p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/35 hover:shadow-md">
+                <p className="text-xs sm:text-sm font-semibold text-gray-600">{t('status.pending')}</p>
+                <p className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#D62828] mt-1.5 leading-none">
+                  {loading ? '—' : pendingCount}
+                </p>
+                <p className="text-[11px] sm:text-xs text-gray-500 mt-2 leading-snug">{t('status.pendingNote')}</p>
+              </div>
+            </Reveal>
+
+            <Reveal delay={100}>
+              <div className="group h-full rounded-xl border border-gray-200/90 bg-white/95 p-4 sm:p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-emerald-600/35 hover:shadow-md">
+                <p className="text-xs sm:text-sm font-semibold text-gray-600">{t('status.fulfilled')}</p>
+                <p className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-emerald-700 mt-1.5 leading-none">
+                  {loading ? '—' : fulfilledCount}
+                </p>
+                <p className="text-[11px] sm:text-xs text-gray-500 mt-2 leading-snug">{t('status.fulfilledNote')}</p>
+              </div>
+            </Reveal>
+
+            <Reveal delay={160}>
+              <div className="group h-full rounded-xl border border-gray-200/90 bg-white/95 p-4 sm:p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-gray-300 hover:shadow-md">
+                <p className="text-xs sm:text-sm font-semibold text-gray-600">{t('status.total')}</p>
+                <p className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#1F242D] mt-1.5 leading-none">
+                  {loading ? '—' : totalCount}
+                </p>
+                <p className="text-[11px] sm:text-xs text-gray-500 mt-2 leading-snug">{t('status.totalNote')}</p>
+              </div>
+            </Reveal>
+
+            <Reveal delay={220}>
+              <div className="group h-full rounded-xl border border-gray-200/90 bg-white/95 p-4 sm:p-6 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/35 hover:shadow-md">
+                <p className="text-xs sm:text-sm font-semibold text-gray-600">{t('status.donors')}</p>
+                <p className="font-mono-num text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#1F242D] mt-1.5 leading-none">
+                  {loading ? '—' : donorsCount}
+                </p>
+                <p className="text-[11px] sm:text-xs text-gray-500 mt-2 leading-snug">{t('status.donorsNote')}</p>
+              </div>
+            </Reveal>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Main Headline & Primary Actions (Below Live Blood Request Status) */}
+      <section className="relative border-b border-gray-200/75 bg-white/45 backdrop-blur-[1px]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20 flex flex-col lg:flex-row lg:items-center justify-between gap-8 lg:gap-10">
+          <div className="space-y-4 sm:space-y-5 max-w-2xl animate-lbc-fade-up">
+            <h1 className="font-display text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-[-0.015em] text-[#1F242D] leading-[1.15] text-balance">
               {headlineText}
             </h1>
-            <p className="text-lg sm:text-[18px] text-gray-600 leading-relaxed max-w-[62ch]">
+            <p className="text-base sm:text-[18px] text-gray-600 leading-relaxed max-w-[62ch]">
               {subheadlineText}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-4 shrink-0">
-            <Button asChild size="lg" className="h-14 px-8 text-base sm:text-lg font-bold shadow-sm">
+          <div
+            style={{ animationDelay: '120ms' }}
+            className="flex flex-wrap items-center gap-3 sm:gap-4 shrink-0 animate-lbc-fade-up"
+          >
+            <Button asChild size="lg" className="h-12 sm:h-14 px-6 sm:px-8 text-sm sm:text-lg font-bold shadow-sm">
               <Link to="/donors">
                 <Droplet className="h-5 w-5" />
                 {primaryCtaText}
                 <ArrowRight className="h-5 w-5" />
               </Link>
             </Button>
-            <Button asChild size="lg" variant="outline" className="h-14 px-8 text-base sm:text-lg font-bold border-2">
+            <Button
+              asChild
+              size="lg"
+              variant="outline"
+              className="h-12 sm:h-14 px-6 sm:px-8 text-sm sm:text-lg font-bold border-2 border-[#B91C1C]/30 bg-white/90 text-[#1F242D]"
+            >
               <Link to="/donor-register">{secondaryCtaText}</Link>
             </Button>
           </div>
         </div>
-
-        {/* Spacious Live Blood Request Status Strip */}
-        <div className="border-t border-gray-200 bg-[#F8F9FA]">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 sm:py-14 space-y-7">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div>
-                <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F242D]">
-                  {t('status.title')}
-                </h2>
-                <p className="text-base text-gray-600 mt-1">{t('status.subtitle')}</p>
-              </div>
-              <Link
-                to="/donors#request-blood"
-                className="inline-flex items-center gap-1.5 text-base font-bold text-[#D62828] hover:underline whitespace-nowrap"
-              >
-                {t('status.submitOrTrack')}
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
-              <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7 shadow-xs">
-                <p className="text-sm sm:text-base font-semibold text-gray-600">{t('status.pending')}</p>
-                <p className="font-mono-num text-4xl sm:text-5xl font-bold tracking-tight text-[#D62828] mt-2">
-                  {loading ? '—' : pendingRequests}
-                </p>
-                <p className="text-xs sm:text-sm text-gray-500 mt-2">{t('status.pendingNote')}</p>
-              </div>
-
-              <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7 shadow-xs">
-                <p className="text-sm sm:text-base font-semibold text-gray-600">{t('status.fulfilled')}</p>
-                <p className="font-mono-num text-4xl sm:text-5xl font-bold tracking-tight text-emerald-700 mt-2">
-                  {loading ? '—' : fulfilledRequests}
-                </p>
-                <p className="text-xs sm:text-sm text-gray-500 mt-2">{t('status.fulfilledNote')}</p>
-              </div>
-
-              <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7 shadow-xs">
-                <p className="text-sm sm:text-base font-semibold text-gray-600">{t('status.total')}</p>
-                <p className="font-mono-num text-4xl sm:text-5xl font-bold tracking-tight text-[#1F242D] mt-2">
-                  {loading ? '—' : totalRequestsHandled}
-                </p>
-                <p className="text-xs sm:text-sm text-gray-500 mt-2">{t('status.totalNote')}</p>
-              </div>
-
-              <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-7 shadow-xs">
-                <p className="text-sm sm:text-base font-semibold text-gray-600">{t('status.donors')}</p>
-                <p className="font-mono-num text-4xl sm:text-5xl font-bold tracking-tight text-[#1F242D] mt-2">
-                  {loading ? '—' : (stats?.verified_donors ?? 0)}
-                </p>
-                <p className="text-xs sm:text-sm text-gray-500 mt-2">{t('status.donorsNote')}</p>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
-      {/* 3. Compact, Professional Light-Themed Explore Portal Hub (2-Column Mobile Grid) */}
-      <section className="py-12 sm:py-16 px-3 sm:px-6 lg:px-8 mx-auto max-w-7xl">
-        <div className="mb-8 sm:mb-10 max-w-3xl space-y-2">
+      {/* 4. Compact, Professional Light-Themed Explore Portal Hub (2-Column Mobile Grid + Liquid Fill Buttons) */}
+      <section className="relative py-12 sm:py-16 px-3 sm:px-6 lg:px-8 mx-auto max-w-7xl">
+        <Reveal className="mb-8 sm:mb-10 max-w-3xl space-y-2">
           <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-[#B91C1C]">
             {t('hub.eyebrow')}
           </p>
@@ -417,91 +444,96 @@ export function HomePage() {
           <p className="text-sm sm:text-base text-gray-600 leading-relaxed">
             {t('hub.subtitle')}
           </p>
-        </div>
+        </Reveal>
 
         <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-5">
-          {portalSections.map((sec) => {
+          {portalSections.map((sec, idx) => {
             const Icon = sec.icon;
             return (
-              <Link
-                key={sec.to}
-                to={sec.to}
-                className="group overflow-hidden rounded-xl border border-gray-200/90 bg-white shadow-xs hover:border-[#D62828]/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col"
-              >
-                <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#F3F4F6] border-b border-gray-100 shrink-0">
-                  <div className="absolute inset-0 flex items-center justify-center text-[#B91C1C]/25">
-                    <Icon className="h-8 w-8 sm:h-10 sm:w-10" aria-hidden="true" />
-                  </div>
-                  <img
-                    src={sec.imageUrl}
-                    alt={sec.imageAlt}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.style.display = 'none';
-                    }}
-                    className={`relative z-10 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${sec.imageClass}`}
-                  />
-                </div>
-
-                <div className="flex flex-1 flex-col justify-between gap-2.5 p-3 sm:p-4">
-                  <div className="space-y-1.5">
-                    <div className="flex items-start gap-2">
-                      <span className="mt-0.5 flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg bg-[#FDF2F2] border border-[#FECACA]/70 text-[#B91C1C]">
-                        <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-                      </span>
-                      <h3 className="font-display text-[13px] sm:text-[15px] font-bold tracking-tight text-[#1F242D] leading-snug line-clamp-2 group-hover:text-[#B91C1C] transition-colors">
-                        {sec.title}
-                      </h3>
+              <Reveal key={sec.to} delay={Math.min(idx * 45, 280)} className="h-full">
+                <Link
+                  to={sec.to}
+                  className="group h-full overflow-hidden rounded-xl border border-gray-200/90 bg-white/95 shadow-xs hover:border-[#D62828]/40 hover:shadow-md hover:-translate-y-1 transition-all duration-300 flex flex-col"
+                >
+                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#F3F4F6] border-b border-gray-100 shrink-0">
+                    <div className="absolute inset-0 flex items-center justify-center text-[#B91C1C]/25">
+                      <Icon className="h-8 w-8 sm:h-10 sm:w-10" aria-hidden="true" />
                     </div>
-                    <p className="text-[11px] sm:text-xs text-[#525B68] leading-relaxed line-clamp-2">
-                      {sec.description}
-                    </p>
+                    <img
+                      src={sec.imageUrl}
+                      alt={sec.imageAlt}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className={`relative z-10 h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105 ${sec.imageClass}`}
+                    />
                   </div>
 
-                  <span className="inline-flex items-center gap-1 pt-1 text-[11px] sm:text-xs font-bold text-[#B91C1C] group-hover:text-[#8F1111] transition-colors">
-                    <span>{sec.buttonLabel}</span>
-                    <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5 transition-transform group-hover:translate-x-0.5" />
-                  </span>
-                </div>
-              </Link>
+                  <div className="flex flex-1 flex-col justify-between gap-3 p-3 sm:p-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-start gap-2">
+                        <span className="mt-0.5 flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg bg-[#FDF2F2] border border-[#FECACA]/70 text-[#B91C1C] transition-colors duration-200 group-hover:bg-[#B91C1C] group-hover:text-white group-hover:border-[#B91C1C]">
+                          <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                        </span>
+                        <h3 className="font-display text-[13px] sm:text-[15px] font-bold tracking-tight text-[#1F242D] leading-snug line-clamp-2 group-hover:text-[#B91C1C] transition-colors">
+                          {sec.title}
+                        </h3>
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-[#525B68] leading-relaxed line-clamp-2">
+                        {sec.description}
+                      </p>
+                    </div>
+
+                    <span className="btn-liquid portal-liquid-btn inline-flex items-center justify-between gap-1.5 rounded-lg border border-[#FECACA] bg-[#FDF7F7] px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-[#B91C1C]">
+                      <span className="truncate">{sec.buttonLabel}</span>
+                      <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 transition-transform duration-300 group-hover:translate-x-1" />
+                    </span>
+                  </div>
+                </Link>
+              </Reveal>
             );
           })}
         </div>
       </section>
 
-      {/* 4. Streamlined About LBC + Mission & Vision */}
-      <section id="about" className="scroll-mt-28 bg-white border-y border-gray-200 py-16 sm:py-24 px-4 sm:px-6 lg:px-8">
+      {/* 5. Streamlined About LBC + Mission & Vision */}
+      <section id="about" className="scroll-mt-28 bg-white/80 backdrop-blur-[2px] border-y border-gray-200/80 py-16 sm:py-24 px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-          <div className="lg:col-span-5 space-y-5">
+          <Reveal className="lg:col-span-5 space-y-5">
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
               {lang === 'ne' ? t('about.defaultTitle') : about?.title || t('about.defaultTitle')}
             </h2>
             <p className="text-base sm:text-lg text-gray-600 leading-relaxed">
               {lang === 'ne' ? t('about.defaultSummary') : about?.summary || t('about.defaultSummary')}
             </p>
-          </div>
+          </Reveal>
 
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-8 lg:pl-10 lg:border-l lg:border-gray-200">
-            <div className="rounded-2xl border border-gray-100 bg-[#F8F9FA] p-7 space-y-3">
-              <p className="text-sm font-bold text-[#D62828]">{t('about.missionLabel')}</p>
-              <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1F242D]">
-                {t('about.missionTitle')}
-              </h3>
-              <p className="text-base text-gray-600 leading-relaxed">
-                {lang === 'ne' ? t('about.missionText') : about?.mission || t('about.missionText')}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-gray-100 bg-[#F8F9FA] p-7 space-y-3">
-              <p className="text-sm font-bold text-[#D62828]">{t('about.visionLabel')}</p>
-              <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1F242D]">
-                {t('about.visionTitle')}
-              </h3>
-              <p className="text-base text-gray-600 leading-relaxed">
-                {lang === 'ne' ? t('about.visionText') : about?.vision || t('about.visionText')}
-              </p>
-            </div>
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-8 lg:pl-10 lg:border-l lg:border-gray-200/80">
+            <Reveal delay={80}>
+              <div className="h-full rounded-2xl border border-gray-200/80 bg-[#FAF8F8]/95 p-7 space-y-3 transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/30 hover:shadow-md">
+                <p className="text-sm font-bold text-[#D62828]">{t('about.missionLabel')}</p>
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1F242D]">
+                  {t('about.missionTitle')}
+                </h3>
+                <p className="text-base text-gray-600 leading-relaxed">
+                  {lang === 'ne' ? t('about.missionText') : about?.mission || t('about.missionText')}
+                </p>
+              </div>
+            </Reveal>
+            <Reveal delay={160}>
+              <div className="h-full rounded-2xl border border-gray-200/80 bg-[#FAF8F8]/95 p-7 space-y-3 transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/30 hover:shadow-md">
+                <p className="text-sm font-bold text-[#D62828]">{t('about.visionLabel')}</p>
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1F242D]">
+                  {t('about.visionTitle')}
+                </h3>
+                <p className="text-base text-gray-600 leading-relaxed">
+                  {lang === 'ne' ? t('about.visionText') : about?.vision || t('about.visionText')}
+                </p>
+              </div>
+            </Reveal>
           </div>
         </div>
       </section>
@@ -530,7 +562,7 @@ export function HomePage() {
                     onClick={() =>
                       setTeamSlideIndex((prev) => (prev - 1 + teamMembers.length) % teamMembers.length)
                     }
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] hover:border-[#D62828] hover:text-[#D62828] transition-colors cursor-pointer"
+                    className="btn-liquid btn-liquid-outline flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] cursor-pointer"
                   >
                     <ChevronLeft className="h-5 w-5" />
                   </button>
@@ -538,7 +570,7 @@ export function HomePage() {
                     type="button"
                     aria-label="Next team member"
                     onClick={() => setTeamSlideIndex((prev) => (prev + 1) % teamMembers.length)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] hover:border-[#D62828] hover:text-[#D62828] transition-colors cursor-pointer"
+                    className="btn-liquid btn-liquid-outline flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] cursor-pointer"
                   >
                     <ChevronRight className="h-5 w-5" />
                   </button>
@@ -558,7 +590,8 @@ export function HomePage() {
               {visibleTeamMembers.map((member, slotIdx) => (
                 <article
                   key={`${member.id}-${slotIdx}`}
-                  className="rounded-2xl border border-gray-200 bg-white p-7 text-center shadow-xs hover:shadow-md transition-all duration-300 flex flex-col items-center"
+                  style={{ animationDelay: `${slotIdx * 60}ms` }}
+                  className="animate-lbc-card-in rounded-2xl border border-gray-200/90 bg-white/95 p-7 text-center shadow-xs hover:-translate-y-1 hover:shadow-md hover:border-[#D62828]/30 transition-all duration-300 flex flex-col items-center"
                 >
                   <div className="h-28 w-28 rounded-full border-4 border-[#D62828]/15 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shadow-xs mb-5 shrink-0">
                     {member.profile_image && isSafeImageUrl(member.profile_image) ? (
@@ -631,7 +664,7 @@ export function HomePage() {
               <p className="text-base text-gray-600">{t('partners.subtitle')}</p>
             </div>
 
-            <div className="relative overflow-hidden rounded-2xl border border-gray-200 bg-white py-10">
+            <div className="relative overflow-hidden rounded-2xl border border-gray-200/90 bg-white/90 backdrop-blur-[2px] py-10 shadow-xs">
               <div className="animate-lbc-marquee-rtl flex items-center gap-12 px-6">
                 {marqueePartners.map((partner, idx) => {
                   const cardInner = (
@@ -688,30 +721,31 @@ export function HomePage() {
         )}
 
         {/* Direct Contact Desk Card */}
-        <div
-          id="contact"
-          className="scroll-mt-28 rounded-2xl border border-gray-200 bg-white shadow-xs p-8 sm:p-10 grid grid-cols-1 md:grid-cols-3 gap-8"
-        >
-          <div className="flex items-start gap-4">
-            <Phone className="h-6 w-6 text-[#D62828] mt-1 shrink-0" />
-            <div className="space-y-3">
-              <div>
-                <p className="text-sm font-semibold text-gray-500">{t('contact.emergencySupport')}</p>
-                <p className="font-mono-num text-xl font-bold text-[#1F242D] mt-0.5">
-                  {PRIMARY_PHONE}
-                </p>
-                <p className="font-mono-num text-xs text-gray-600 mt-0.5">
-                  Secondary: {SECONDARY_PHONE}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <a
-                  href={getTelHref(PRIMARY_PHONE)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#D62828] px-4 py-2 text-sm font-bold text-white hover:bg-[#A4161A] transition-colors"
-                >
-                  <Phone className="h-4 w-4" />
-                  {t('common.callNow')}
-                </a>
+        <Reveal>
+          <div
+            id="contact"
+            className="scroll-mt-28 rounded-2xl border border-gray-200/90 bg-white/92 backdrop-blur-[2px] shadow-xs p-8 sm:p-10 grid grid-cols-1 md:grid-cols-3 gap-8"
+          >
+            <div className="flex items-start gap-4">
+              <Phone className="h-6 w-6 text-[#D62828] mt-1 shrink-0" />
+              <div className="space-y-3">
+                <div>
+                  <p className="text-sm font-semibold text-gray-500">{t('contact.emergencySupport')}</p>
+                  <p className="font-mono-num text-xl font-bold text-[#1F242D] mt-0.5">
+                    {PRIMARY_PHONE}
+                  </p>
+                  <p className="font-mono-num text-xs text-gray-600 mt-0.5">
+                    Secondary: {SECONDARY_PHONE}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={getTelHref(PRIMARY_PHONE)}
+                    className="btn-liquid btn-liquid-primary inline-flex items-center gap-1.5 rounded-lg bg-[#D62828] px-4 py-2 text-sm font-bold text-white"
+                  >
+                    <Phone className="h-4 w-4" />
+                    {t('common.callNow')}
+                  </a>
                 <a
                   href={getWhatsAppUrl(
                     PRIMARY_PHONE,
@@ -747,7 +781,8 @@ export function HomePage() {
               </p>
             </div>
           </div>
-        </div>
+          </div>
+        </Reveal>
       </section>
     </div>
   );
