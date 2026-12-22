@@ -3244,6 +3244,43 @@ async function startServer() {
     res.json({ donation: item, beneficiary: target });
   });
 
+  app.delete('/api/admin/donations/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const exists = db.donations.some((d) => d.id === req.params.id);
+    if (!exists) {
+      res.status(404).json({ error: 'Donation not found' });
+      return;
+    }
+    db.donations = db.donations.filter((d) => d.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted donation', 'donation', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/beneficiaries/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const exists = db.beneficiary_applications.some((b) => b.id === req.params.id);
+    if (!exists) {
+      res.status(404).json({ error: 'Beneficiary application not found' });
+      return;
+    }
+    db.beneficiary_applications = db.beneficiary_applications.filter((b) => b.id !== req.params.id);
+    db.beneficiary_donations = db.beneficiary_donations.filter((d) => d.beneficiary_id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted beneficiary application', 'beneficiary', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/beneficiary-donations/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const exists = db.beneficiary_donations.some((d) => d.id === req.params.id);
+    if (!exists) {
+      res.status(404).json({ error: 'Beneficiary donation not found' });
+      return;
+    }
+    db.beneficiary_donations = db.beneficiary_donations.filter((d) => d.id !== req.params.id);
+    logAdminAction(req.currentUser!, 'Deleted beneficiary donation', 'beneficiary_donation', req.params.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
   // 11. Partners
   app.get('/api/admin/partners', requireAdmin, (_req, res) => {
     res.json({ partners: db.partner_organizations });

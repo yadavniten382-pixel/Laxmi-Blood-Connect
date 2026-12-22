@@ -2381,6 +2381,80 @@ export const lbcApi = {
     invalidatePublicCache();
     return res;
   },
+  async deleteAdminDonation(id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('donations')
+        .select('receipt_url')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.receipt_url) {
+        await deleteSupabaseStorageFiles([row.receipt_url]);
+      }
+      const { error } = await supabase.from('donations').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/donations/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
+  },
+  async deleteAdminBeneficiary(id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const [{ data: row }, { data: pledgeRows }] = await Promise.all([
+        supabase
+          .from('beneficiary_applications')
+          .select('applicant_photo_url, medical_document_url, private_qr_url, additional_photos')
+          .eq('id', id)
+          .maybeSingle(),
+        supabase
+          .from('beneficiary_donations')
+          .select('receipt_url')
+          .eq('beneficiary_id', id),
+      ]);
+      const urls: Array<string | null | undefined> = [
+        row?.applicant_photo_url,
+        row?.medical_document_url,
+        row?.private_qr_url,
+      ];
+      if (Array.isArray(row?.additional_photos)) {
+        for (const item of row.additional_photos) {
+          urls.push((item as any)?.url);
+        }
+      }
+      for (const p of pledgeRows || []) {
+        urls.push((p as any)?.receipt_url);
+      }
+      await deleteSupabaseStorageFiles(urls);
+      const { error } = await supabase.from('beneficiary_applications').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/beneficiaries/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
+  },
+  async deleteAdminBeneficiaryDonation(id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const { data: row } = await supabase
+        .from('beneficiary_donations')
+        .select('receipt_url')
+        .eq('id', id)
+        .maybeSingle();
+      if (row?.receipt_url) {
+        await deleteSupabaseStorageFiles([row.receipt_url]);
+      }
+      const { error } = await supabase.from('beneficiary_donations').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/beneficiary-donations/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
+  },
 
   async getAdminPartners(): Promise<{ partners: PartnerOrganization[] }> {
     if (isSupabaseConfigured && supabase) {

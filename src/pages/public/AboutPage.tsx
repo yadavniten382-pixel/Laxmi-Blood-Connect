@@ -60,7 +60,6 @@ export function AboutPage() {
   const [gallery, setGallery] = useState<GalleryPhoto[]>([]);
   const [allCampaigns, setAllCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(() => !getCachedHomepageSnapshot());
-  const [teamSlideIndex, setTeamSlideIndex] = useState(0);
   const [pendingPartner, setPendingPartner] = useState<PartnerOrganization | null>(null);
   const [activeGalleryCategory, setActiveGalleryCategory] = useState('All');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -91,15 +90,6 @@ export function AboutPage() {
   const campaignsCount = useCountUp(totalCampaignsValue, !loading, 850);
   const donationsCount = useCountUp(fulfilledValue, !loading, 900);
   const donorsCount = useCountUp(verifiedDonorsValue, !loading, 950);
-
-  useEffect(() => {
-    if (teamSlideIndex >= teamMembers.length) setTeamSlideIndex(0);
-  }, [teamMembers.length, teamSlideIndex]);
-
-  const visibleTeamCount = Math.min(teamMembers.length, teamMembers.length === 5 ? 5 : 4);
-  const visibleTeamMembers = Array.from({ length: visibleTeamCount }, (_, offset) => {
-    return teamMembers[(teamSlideIndex + offset) % teamMembers.length];
-  });
 
   const galleryCategories = useMemo(() => {
     const set = new Set<string>();
@@ -263,30 +253,34 @@ export function AboutPage() {
         </div>
       </section>
 
-      {/* 2. Team Members (Matches Screenshot Design, Manual Prev/Next Only) */}
+      {/* 2. Team Members (Single-Line Horizontal Slider; Swipeable on Mobile) */}
       {teamMembers.length > 0 && (
         <section id="team" className="scroll-mt-28 py-14 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl">
-          <div className="relative mb-10 sm:mb-12 flex items-center justify-center">
+          <div className="relative mb-8 sm:mb-10 flex items-center justify-center">
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F242D] text-center">
               {t('team.title')}
             </h2>
-            {teamMembers.length > visibleTeamCount && (
+            {teamMembers.length > 1 && (
               <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                 <button
                   type="button"
                   aria-label="Previous team members"
-                  onClick={() =>
-                    setTeamSlideIndex((prev) => (prev - 1 + teamMembers.length) % teamMembers.length)
-                  }
-                  className="flex h-9 w-9 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#C63D36] transition-colors cursor-pointer"
+                  onClick={() => {
+                    const el = document.getElementById('about-team-slider');
+                    if (el) el.scrollBy({ left: -260, behavior: 'smooth' });
+                  }}
+                  className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#C63D36] transition-colors cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   aria-label="Next team members"
-                  onClick={() => setTeamSlideIndex((prev) => (prev + 1) % teamMembers.length)}
-                  className="flex h-9 w-9 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#C63D36] transition-colors cursor-pointer"
+                  onClick={() => {
+                    const el = document.getElementById('about-team-slider');
+                    if (el) el.scrollBy({ left: 260, behavior: 'smooth' });
+                  }}
+                  className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#C63D36] transition-colors cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -295,19 +289,13 @@ export function AboutPage() {
           </div>
 
           <div
-            className={`grid gap-x-6 gap-y-10 justify-items-center ${
-              visibleTeamMembers.length === 1
-                ? 'grid-cols-1 max-w-xs mx-auto'
-                : visibleTeamMembers.length === 2
-                  ? 'grid-cols-2 max-w-xl mx-auto'
-                  : visibleTeamMembers.length === 3
-                    ? 'grid-cols-2 sm:grid-cols-3 max-w-4xl mx-auto'
-                    : visibleTeamMembers.length === 5
-                      ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
-                      : 'grid-cols-2 sm:grid-cols-2 md:grid-cols-4'
+            id="about-team-slider"
+            className={`flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-6 sm:gap-8 lg:gap-10 pb-3 px-2 scroll-smooth ${
+              teamMembers.length <= 4 ? 'md:justify-center' : ''
             }`}
+            style={{ scrollbarWidth: 'thin' }}
           >
-            {visibleTeamMembers.map((member, slotIdx) => {
+            {teamMembers.map((member) => {
               const linkedinUrl =
                 member.social_links?.linkedin && isSafeHttpUrl(member.social_links.linkedin)
                   ? member.social_links.linkedin
@@ -315,10 +303,10 @@ export function AboutPage() {
               const emailAddress = member.social_links?.email?.trim() || '';
               return (
                 <article
-                  key={`${member.id}-${slotIdx}`}
-                  className="flex flex-col items-center text-center w-full max-w-[220px]"
+                  key={member.id}
+                  className="snap-start flex flex-col items-center text-center shrink-0 w-[160px] sm:w-[190px] lg:w-[210px]"
                 >
-                  <div className="h-32 w-32 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-[1.03]">
+                  <div className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-[1.03]">
                     {member.profile_image && isSafeImageUrl(member.profile_image) ? (
                       <img
                         src={member.profile_image}
@@ -334,13 +322,13 @@ export function AboutPage() {
                       </span>
                     )}
                   </div>
-                  <h3 className="font-display text-base sm:text-lg font-bold text-[#1F242D] mt-4 leading-snug">
+                  <h3 className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#1F242D] mt-3.5 leading-snug line-clamp-2">
                     {member.full_name}
                   </h3>
-                  <p className="text-xs sm:text-sm text-gray-500 mt-0.5 leading-snug">
+                  <p className="text-xs sm:text-sm text-gray-500 mt-0.5 leading-snug line-clamp-2">
                     {member.designation}
                   </p>
-                  <div className="mt-2.5 flex items-center justify-center gap-3 min-h-[20px]">
+                  <div className="mt-2 flex items-center justify-center gap-3 min-h-[20px]">
                     {linkedinUrl && (
                       <a
                         href={linkedinUrl}
@@ -366,6 +354,11 @@ export function AboutPage() {
               );
             })}
           </div>
+          {teamMembers.length > 2 && (
+            <p className="sm:hidden text-center text-[11px] text-gray-400 mt-1">
+              Swipe horizontally to see more team members
+            </p>
+          )}
         </section>
       )}
 

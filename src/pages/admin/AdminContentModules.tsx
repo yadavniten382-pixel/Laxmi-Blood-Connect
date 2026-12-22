@@ -934,6 +934,7 @@ async function openPrivateDocument(url: string) {
 export function AdminDonationsPage() {
   const [donations, setDonations] = useState<OrganizationDonation[]>([]);
   const [q, setQ] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<OrganizationDonation | null>(null);
 
   const load = async () => {
     try {
@@ -1044,6 +1045,14 @@ export function AdminDonationsPage() {
                     >
                       Reject
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete donation from ${d.donor_name}`}
+                      onClick={() => setDeleteTarget(d)}
+                    >
+                      <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -1051,6 +1060,25 @@ export function AdminDonationsPage() {
           </table>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete Donation Record?"
+        description={`Permanently delete the ${deleteTarget ? formatCurrencyNPR(deleteTarget.amount) : ''} donation record from ${deleteTarget?.donor_name || 'this donor'} and its uploaded receipt file?`}
+        confirmLabel="Delete Donation"
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          try {
+            await lbcApi.deleteAdminDonation(deleteTarget.id);
+            toast.success('Donation permanently deleted');
+            setDeleteTarget(null);
+            await load();
+          } catch (err: any) {
+            toast.error(err?.message || 'Failed to delete donation');
+          }
+        }}
+      />
     </div>
   );
 }
@@ -1068,6 +1096,8 @@ export function AdminBeneficiariesPage() {
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleteBenTarget, setDeleteBenTarget] = useState<BeneficiaryApplication | null>(null);
+  const [deletePledgeTarget, setDeletePledgeTarget] = useState<BeneficiaryDonation | null>(null);
 
   const [editForm, setEditForm] = useState({
     full_name: '',
@@ -1304,6 +1334,14 @@ export function AdminBeneficiariesPage() {
                       <option value="completed">Completed</option>
                       <option value="rejected">Rejected</option>
                     </SelectField>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete beneficiary case ${b.case_title}`}
+                      onClick={() => setDeleteBenTarget(b)}
+                    >
+                      <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                    </Button>
                   </div>
                 </div>
               </div>
@@ -1358,6 +1396,14 @@ export function AdminBeneficiariesPage() {
                     }}
                   >
                     Verify & Credit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Delete pledge from ${p.donor_name}`}
+                    onClick={() => setDeletePledgeTarget(p)}
+                  >
+                    <Trash2 className="h-4 w-4 text-[#A4161A]" />
                   </Button>
                 </div>
               </div>
@@ -1747,6 +1793,45 @@ export function AdminBeneficiariesPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteBenTarget)}
+        onOpenChange={(open) => !open && setDeleteBenTarget(null)}
+        title="Delete Beneficiary Case?"
+        description={`Permanently delete "${deleteBenTarget?.case_title || 'this case'}" (${deleteBenTarget?.full_name || ''}), along with its uploaded photos, documents, QR code, and linked support receipts?`}
+        confirmLabel="Delete Case"
+        onConfirm={async () => {
+          if (!deleteBenTarget) return;
+          try {
+            await lbcApi.deleteAdminBeneficiary(deleteBenTarget.id);
+            toast.success('Beneficiary case permanently deleted');
+            setDeleteBenTarget(null);
+            if (profileTarget?.id === deleteBenTarget.id) setProfileTarget(null);
+            await load();
+          } catch (err: any) {
+            toast.error(err?.message || 'Failed to delete beneficiary case');
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deletePledgeTarget)}
+        onOpenChange={(open) => !open && setDeletePledgeTarget(null)}
+        title="Delete Support Receipt?"
+        description={`Permanently delete the ${deletePledgeTarget ? formatCurrencyNPR(deletePledgeTarget.amount) : ''} support receipt from ${deletePledgeTarget?.donor_name || 'this donor'}?`}
+        confirmLabel="Delete Receipt"
+        onConfirm={async () => {
+          if (!deletePledgeTarget) return;
+          try {
+            await lbcApi.deleteAdminBeneficiaryDonation(deletePledgeTarget.id);
+            toast.success('Support receipt permanently deleted');
+            setDeletePledgeTarget(null);
+            await load();
+          } catch (err: any) {
+            toast.error(err?.message || 'Failed to delete support receipt');
+          }
+        }}
+      />
     </div>
   );
 }
