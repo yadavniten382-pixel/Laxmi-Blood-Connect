@@ -422,23 +422,22 @@ export function PublicLayout() {
       <footer className="relative z-10 border-t border-red-900/30 bg-[#A4161A] text-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
           <div className="space-y-4">
-            <a
-              href="https://www.facebook.com/LBC.nepal"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Open Laxmi Blood Connects on Facebook"
-              className="group inline-flex items-center gap-2.5 text-lg font-bold text-white hover:text-red-100 transition-colors"
-            >
+            <div className="flex items-center gap-2.5 text-lg font-bold text-white">
               <img
                 src="/assets/lbc-logo-mark.png"
                 alt="Laxmi Blood Connects logo"
-                className="h-9 w-9 rounded-md bg-white p-1 object-contain transition-transform group-hover:scale-105"
+                className="h-9 w-9 rounded-md bg-white p-1 object-contain"
               />
-              <span className="font-display underline-offset-4 group-hover:underline">
+              <a
+                href="https://www.facebook.com/LBC.nepal"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open Laxmi Blood Connects on Facebook"
+                className="font-display underline-offset-4 hover:underline hover:text-red-100 transition-colors"
+              >
                 {t('brand.name')}
-              </span>
-              <Facebook className="h-4 w-4 text-red-100 group-hover:text-white shrink-0" aria-hidden="true" />
-            </a>
+              </a>
+            </div>
             <p className="text-sm text-red-100 leading-relaxed">
               {t('footer.tagline')}
             </p>
