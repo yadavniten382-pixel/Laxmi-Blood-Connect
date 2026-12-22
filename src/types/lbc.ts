@@ -211,7 +211,7 @@ export interface AmbulanceService {
   province_name?: string;
   district_name?: string;
   municipality_name?: string;
-  address: string;
+  address?: string;
   service_details?: string;
   availability_status: 'available' | 'on_call' | 'unavailable';
   vehicle_photo?: string;
@@ -226,6 +226,11 @@ export interface CampaignGalleryItem {
   id: string;
   image_url: string;
   caption?: string;
+}
+
+export interface CampaignPartner {
+  name: string;
+  logo_url?: string;
 }
 
 export interface Campaign {
@@ -245,6 +250,7 @@ export interface Campaign {
   municipality_name?: string;
   organizer: string;
   supporting_partners?: string;
+  collaborating_partners?: CampaignPartner[];
   campaign_results?: string;
   total_participants: number;
   blood_units_collected: number;
@@ -266,6 +272,7 @@ export interface BlogPost {
   author_name: string;
   category_id: string;
   category_name?: string;
+  custom_category?: string;
   title: string;
   slug: string;
   cover_image?: string;

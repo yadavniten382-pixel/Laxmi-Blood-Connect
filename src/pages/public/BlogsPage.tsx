@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -14,6 +14,21 @@ import { formatDate, sanitizeHtml } from '@/src/lib/utils';
 import { blogSubmissionSchema } from '@/src/lib/validation';
 import type { BlogCategory, BlogPost } from '@/src/types/lbc';
 
+const BASIC_CATEGORY_SLUGS = new Set([
+  'blood-donation',
+  'health-wellness',
+  'emergency-safety',
+  'community-stories',
+  'awareness-education',
+  'campaign-updates',
+  'other',
+]);
+
+function isOtherCategory(cat?: BlogCategory) {
+  if (!cat) return false;
+  return cat.slug?.toLowerCase() === 'other' || cat.name?.trim().toLowerCase() === 'other';
+}
+
 export function BlogsPage() {
   const { user } = useAuth();
   const [blogs, setBlogs] = useState<BlogPost[]>([]);
@@ -27,7 +42,7 @@ export function BlogsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const res = await lbcApi.getBlogs({ category_id: selectedCat, q });
+      const res = await lbcApi.getBlogs({});
       setBlogs(res.blogs);
       setCategories(res.categories);
     } finally {
@@ -38,7 +53,49 @@ export function BlogsPage() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCat]);
+  }, []);
+
+  const dropdownCategories = useMemo(() => {
+    const basic = categories.filter(
+      (c) => BASIC_CATEGORY_SLUGS.has((c.slug || '').toLowerCase()) || isOtherCategory(c)
+    );
+    const list = basic.length > 0 ? basic : categories;
+    const withoutOther = list.filter((c) => !isOtherCategory(c));
+    const other = list.find((c) => isOtherCategory(c));
+    if (other) return [...withoutOther, other];
+    return [...withoutOther, { id: '__other__', name: 'Other', slug: 'other' }];
+  }, [categories]);
+
+  const filteredBlogs = useMemo(() => {
+    let list = blogs;
+    if (selectedCat) {
+      if (selectedCat === '__other__') {
+        list = list.filter((b) => Boolean(b.custom_category) || b.category_name?.toLowerCase() === 'other');
+      } else {
+        const picked = dropdownCategories.find((c) => c.id === selectedCat);
+        list = list.filter(
+          (b) =>
+            b.category_id === selectedCat ||
+            (isOtherCategory(picked) && Boolean(b.custom_category))
+        );
+      }
+    }
+    const needle = q.trim().toLowerCase();
+    if (needle) {
+      list = list.filter((b) => {
+        const plain = String(b.content_html || '').replace(/<[^>]+>/g, ' ').toLowerCase();
+        return (
+          String(b.title || '').toLowerCase().includes(needle) ||
+          String(b.excerpt || '').toLowerCase().includes(needle) ||
+          String(b.author_name || '').toLowerCase().includes(needle) ||
+          String(b.category_name || '').toLowerCase().includes(needle) ||
+          String(b.custom_category || '').toLowerCase().includes(needle) ||
+          plain.includes(needle)
+        );
+      });
+    }
+    return list;
+  }, [blogs, selectedCat, q, dropdownCategories]);
 
   const {
     register,
@@ -52,12 +109,16 @@ export function BlogsPage() {
     defaultValues: {
       title: '',
       category_id: '',
+      custom_category: '',
       excerpt: '',
       content_html: '<p>Write your health guide or community story here...</p>',
     },
   });
 
   const currentHtml = watch('content_html') || '';
+  const watchedCatId = watch('category_id') || '';
+  const pickedFormCat = dropdownCategories.find((c) => c.id === watchedCatId);
+  const showCustomCategory = isOtherCategory(pickedFormCat) || watchedCatId === '__other__';
 
   const insertTag = (snippet: string) => {
     setValue('content_html', `${currentHtml}\n${snippet}`, { shouldValidate: true });
@@ -76,9 +137,20 @@ export function BlogsPage() {
   };
 
   const onSubmitBlog = async (values: any) => {
+    const customCat = showCustomCategory ? String(values.custom_category || '').trim() : '';
+    if (showCustomCategory && !customCat) {
+      toast.error('Please enter your custom category / topic name.');
+      return;
+    }
     try {
+      const resolvedCatId =
+        values.category_id === '__other__'
+          ? categories.find((c) => isOtherCategory(c))?.id || categories[0]?.id || ''
+          : values.category_id;
       await lbcApi.submitBlog({
         ...values,
+        category_id: resolvedCatId,
+        custom_category: customCat || undefined,
         cover_image: coverUrl,
         status: 'pending',
       });
@@ -115,44 +187,35 @@ export function BlogsPage() {
         )}
       </div>
 
-      {/* Search & Category Filter */}
+      {/* Category Dropdown & Keyword Search */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedCat('')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
-              selectedCat === '' ? 'bg-[#252525] text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-            }`}
+        <div className="flex items-center gap-2 sm:w-64">
+          <SelectField
+            aria-label="Filter blogs by category"
+            value={selectedCat}
+            onChange={(e) => setSelectedCat(e.target.value)}
           >
-            All Categories
-          </button>
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCat(cat.id)}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
-                selectedCat === cat.id ? 'bg-[#252525] text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              {cat.name}
-            </button>
-          ))}
+            <option value="">All Categories</option>
+            {dropdownCategories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name}
+              </option>
+            ))}
+          </SelectField>
         </div>
 
-        <div className="flex gap-2">
-          <div className="relative">
+        <div className="flex gap-2 flex-1 sm:max-w-md justify-end">
+          <div className="relative flex-1">
             <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
             <Input
-              className="pl-9 w-full sm:w-64"
-              placeholder="Search articles..."
+              className="pl-9 w-full"
+              placeholder="Search by keyword, topic, author..."
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && load()}
             />
           </div>
-          <Button variant="outline" onClick={load}>
+          <Button variant="outline" type="button" onClick={load}>
             Search
           </Button>
         </div>
@@ -164,15 +227,15 @@ export function BlogsPage() {
             <div key={i} className="h-64 rounded-xl bg-gray-200 animate-pulse" />
           ))}
         </div>
-      ) : blogs.length === 0 ? (
+      ) : filteredBlogs.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-gray-600">
-            No published articles match your search.
+            No published articles match your search or category.
           </CardContent>
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {blogs.map((blog) => (
+          {filteredBlogs.map((blog) => (
             <Card key={blog.id} className="overflow-hidden flex flex-col">
               {blog.cover_image && (
                 <div className="h-44 bg-gray-100 border-b border-gray-200">
@@ -187,7 +250,7 @@ export function BlogsPage() {
               <CardContent className="pt-5 flex-1 flex flex-col justify-between space-y-4">
                 <div className="space-y-2">
                   <p className="text-xs text-gray-500">
-                    {blog.category_name} · {formatDate(blog.published_at || blog.created_at)}
+                    {blog.custom_category || blog.category_name} · {formatDate(blog.published_at || blog.created_at)}
                   </p>
                   <h2 className="font-display text-lg font-bold text-[#252525] leading-snug">{blog.title}</h2>
                   <p className="text-sm text-gray-600 line-clamp-3">{blog.excerpt}</p>
@@ -206,7 +269,7 @@ export function BlogsPage() {
 
       {/* Submit Blog Modal */}
       <Dialog open={submitOpen} onOpenChange={setSubmitOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Submit a Community or Medical Article</DialogTitle>
             <DialogDescription>
@@ -226,7 +289,7 @@ export function BlogsPage() {
                 <label className="mb-1 block text-xs font-medium text-gray-700">Category *</label>
                 <SelectField {...register('category_id')}>
                   <option value="">Select category</option>
-                  {categories.map((c) => (
+                  {dropdownCategories.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </SelectField>
@@ -242,6 +305,17 @@ export function BlogsPage() {
                 </label>
               </div>
             </div>
+
+            {showCustomCategory && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-700">Custom Category / Topic *</label>
+                <Input
+                  placeholder="Write your own category or topic (e.g., Nutrition, Mental Health)"
+                  {...register('custom_category')}
+                />
+                {errors.custom_category && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.custom_category.message)}</p>}
+              </div>
+            )}
 
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-700">Short Excerpt *</label>

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Eye, EyeOff, Globe, Mail, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, Upload } from 'lucide-react';
+import { Download, Edit2, Eye, EyeOff, Globe, Mail, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, Upload } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Input, SelectField, Textarea } from '@/src/components/ui/input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { DEFAULT_TRANSLATIONS, useLanguage, type TextOverridesMap } from '@/src/context/LanguageContext';
 import { useLocations } from '@/src/hooks/useLocations';
@@ -37,6 +38,67 @@ export function AdminPartnersPage() {
     logo_url: '',
   });
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<PartnerOrganization | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [uploadingEditLogo, setUploadingEditLogo] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    partnership_category: 'Medical & Diagnostic',
+    description: '',
+    website: '',
+    logo_url: '',
+    is_published: true,
+  });
+
+  const filteredPartners = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return partners;
+    return partners.filter((p) =>
+      [p.name, p.partnership_category, p.description, p.website]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [partners, search]);
+
+  const openEditPartner = (p: PartnerOrganization) => {
+    setEditing(p);
+    setEditForm({
+      name: p.name || '',
+      partnership_category: p.partnership_category || 'Partner Organization',
+      description: p.description || '',
+      website: p.website || '',
+      logo_url: p.logo_url || '',
+      is_published: p.is_published !== false,
+    });
+  };
+
+  const handleSaveEditPartner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    if (!editForm.name.trim()) {
+      toast.error('Please enter the organization name');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      await lbcApi.updateAdminPartner(editing.id, {
+        name: editForm.name.trim(),
+        partnership_category: editForm.partnership_category.trim() || 'Partner Organization',
+        description: editForm.description.trim(),
+        website: editForm.website.trim() || undefined,
+        logo_url: editForm.logo_url.trim() || undefined,
+        is_published: editForm.is_published,
+      });
+      toast.success('Supporting organization updated');
+      setEditing(null);
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update organization');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -189,14 +251,27 @@ export function AdminPartnersPage() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">All Supporting Organizations ({partners.length})</CardTitle></CardHeader>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <CardTitle className="text-base">All Supporting Organizations ({filteredPartners.length})</CardTitle>
+          <div className="relative w-full sm:w-72">
+            <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
+              className="pl-9 h-9 text-xs"
+              placeholder="Search organizations..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </CardHeader>
         <CardContent className="space-y-3">
           {loading ? (
             <div className="h-24 bg-gray-100 rounded-lg animate-pulse" />
-          ) : partners.length === 0 ? (
-            <p className="text-sm text-gray-500">No supporting organizations added yet.</p>
+          ) : filteredPartners.length === 0 ? (
+            <p className="text-sm text-gray-500">
+              {search.trim() ? 'No organizations match your search.' : 'No supporting organizations added yet.'}
+            </p>
           ) : (
-            partners.map((p) => (
+            filteredPartners.map((p) => (
               <div key={p.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="h-12 w-12 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
@@ -225,6 +300,15 @@ export function AdminPartnersPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    onClick={() => openEditPartner(p)}
+                  >
+                    <Edit2 className="h-3.5 w-3.5" />
+                    Edit
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -285,6 +369,115 @@ export function AdminPartnersPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={Boolean(editing)} onOpenChange={(open) => !open && setEditing(null)}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Edit Supporting Organization</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveEditPartner} className="space-y-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Organization Name *</label>
+                <Input
+                  required
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Category *</label>
+                <Input
+                  required
+                  value={editForm.partnership_category}
+                  onChange={(e) => setEditForm((f) => ({ ...f, partnership_category: e.target.value }))}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-gray-600">Website URL</label>
+                <Input
+                  value={editForm.website}
+                  onChange={(e) => setEditForm((f) => ({ ...f, website: e.target.value }))}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-gray-600">Short Description</label>
+                <Textarea
+                  rows={2}
+                  value={editForm.description}
+                  onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-gray-600">Logo Image URL</label>
+                <Input
+                  value={editForm.logo_url}
+                  onChange={(e) => setEditForm((f) => ({ ...f, logo_url: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="h-12 w-12 rounded-full border border-gray-200 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shrink-0">
+                {editForm.logo_url ? (
+                  <img
+                    src={editForm.logo_url}
+                    alt="Partner logo preview"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="text-[10px] font-semibold text-gray-400">LOGO</span>
+                )}
+              </div>
+              <label className="flex h-9 flex-1 min-w-[180px] cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
+                <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
+                <span>{uploadingEditLogo ? 'Uploading Logo...' : 'Upload New Logo'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    setUploadingEditLogo(true);
+                    try {
+                      const url = await uploadFileToStorage('organization-logos', file);
+                      setEditForm((f) => ({ ...f, logo_url: url }));
+                      toast.success('Partner logo uploaded');
+                    } catch (err: any) {
+                      toast.error(err?.message || 'Logo upload failed');
+                    } finally {
+                      setUploadingEditLogo(false);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                className="accent-[#D62828]"
+                checked={editForm.is_published}
+                onChange={(e) => setEditForm((f) => ({ ...f, is_published: e.target.checked }))}
+              />
+              Published on public homepage
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingEdit || uploadingEditLogo}>
+                <Save className="h-4 w-4" />
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -304,6 +497,67 @@ export function AdminTeamPage() {
     description: '',
     profile_image: '',
   });
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<TeamMember | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [uploadingEditPhoto, setUploadingEditPhoto] = useState(false);
+  const [editForm, setEditForm] = useState({
+    full_name: '',
+    designation: '',
+    team_category: 'core',
+    description: '',
+    profile_image: '',
+    is_active: true,
+  });
+
+  const filteredTeam = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return team;
+    return team.filter((m) =>
+      [m.full_name, m.designation, m.team_category, m.description]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [team, search]);
+
+  const openEditMember = (m: TeamMember) => {
+    setEditing(m);
+    setEditForm({
+      full_name: m.full_name || '',
+      designation: m.designation || '',
+      team_category: m.team_category || 'core',
+      description: m.description || '',
+      profile_image: m.profile_image || '',
+      is_active: m.is_active !== false,
+    });
+  };
+
+  const handleSaveEditMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    if (!editForm.full_name.trim() || !editForm.designation.trim()) {
+      toast.error('Please enter both full name and designation');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      await lbcApi.updateAdminTeamMember(editing.id, {
+        full_name: editForm.full_name.trim(),
+        designation: editForm.designation.trim(),
+        team_category: editForm.team_category as TeamMember['team_category'],
+        description: editForm.description.trim() || undefined,
+        profile_image: editForm.profile_image.trim() || undefined,
+        is_active: editForm.is_active,
+      });
+      toast.success('Team member updated');
+      setEditing(null);
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update team member');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -456,14 +710,27 @@ export function AdminTeamPage() {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">All Team Members ({team.length})</CardTitle></CardHeader>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <CardTitle className="text-base">All Team Members ({filteredTeam.length})</CardTitle>
+          <div className="relative w-full sm:w-72">
+            <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
+              className="pl-9 h-9 text-xs"
+              placeholder="Search team members..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+        </CardHeader>
         <CardContent className="space-y-3">
           {loading ? (
             <div className="h-24 bg-gray-100 rounded-lg animate-pulse" />
-          ) : team.length === 0 ? (
-            <p className="text-sm text-gray-500">No team members added yet.</p>
+          ) : filteredTeam.length === 0 ? (
+            <p className="text-sm text-gray-500">
+              {search.trim() ? 'No team members match your search.' : 'No team members added yet.'}
+            </p>
           ) : (
-            team.map((m) => (
+            filteredTeam.map((m) => (
               <div key={m.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="h-12 w-12 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
@@ -499,6 +766,15 @@ export function AdminTeamPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    onClick={() => openEditMember(m)}
+                  >
+                    <Edit2 className="h-3.5 w-3.5" />
+                    Edit
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -559,6 +835,120 @@ export function AdminTeamPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={Boolean(editing)} onOpenChange={(open) => !open && setEditing(null)}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Edit Team Member</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveEditMember} className="space-y-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Full Name *</label>
+                <Input
+                  required
+                  value={editForm.full_name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, full_name: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Designation *</label>
+                <Input
+                  required
+                  value={editForm.designation}
+                  onChange={(e) => setEditForm((f) => ({ ...f, designation: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Category</label>
+                <SelectField
+                  value={editForm.team_category}
+                  onChange={(e) => setEditForm((f) => ({ ...f, team_category: e.target.value }))}
+                >
+                  <option value="core">Core Team</option>
+                  <option value="executive">Executive Member</option>
+                  <option value="general">General Team</option>
+                  <option value="volunteer">Volunteer</option>
+                </SelectField>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Photo URL</label>
+                <Input
+                  value={editForm.profile_image}
+                  onChange={(e) => setEditForm((f) => ({ ...f, profile_image: e.target.value }))}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-medium text-gray-600">Role Description</label>
+                <Textarea
+                  rows={2}
+                  value={editForm.description}
+                  onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="h-12 w-12 rounded-full border border-gray-200 bg-[#F8F9FA] overflow-hidden flex items-center justify-center shrink-0">
+                {editForm.profile_image ? (
+                  <img
+                    src={editForm.profile_image}
+                    alt="Member preview"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full rounded-full object-cover object-top"
+                  />
+                ) : (
+                  <span className="text-[10px] font-semibold text-gray-400">PHOTO</span>
+                )}
+              </div>
+              <label className="flex h-9 flex-1 min-w-[180px] cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
+                <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
+                <span>{uploadingEditPhoto ? 'Uploading Photo...' : 'Upload New Photo'}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    setUploadingEditPhoto(true);
+                    try {
+                      const url = await uploadFileToStorage('team-images', file);
+                      setEditForm((f) => ({ ...f, profile_image: url }));
+                      toast.success('Photo uploaded');
+                    } catch (err: any) {
+                      toast.error(err?.message || 'Photo upload failed');
+                    } finally {
+                      setUploadingEditPhoto(false);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                className="accent-[#D62828]"
+                checked={editForm.is_active}
+                onChange={(e) => setEditForm((f) => ({ ...f, is_active: e.target.checked }))}
+              />
+              Visible on public homepage
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingEdit || uploadingEditPhoto}>
+                <Save className="h-4 w-4" />
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -568,6 +958,7 @@ export function AdminTeamPage() {
 // ============================================================================
 export function AdminFeedbackPage() {
   const [items, setItems] = useState<FeedbackItem[]>([]);
+  const [search, setSearch] = useState('');
 
   const load = async () => {
     try {
@@ -582,15 +973,38 @@ export function AdminFeedbackPage() {
     load();
   }, []);
 
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((f) =>
+      [f.name, f.email, f.category, f.message, f.status]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [items, search]);
+
   return (
     <div className="space-y-6">
-      <h1 className="font-display text-2xl font-bold text-[#252525]">Feedback Management</h1>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-bold text-[#252525]">Feedback Management</h1>
+        <div className="relative w-full sm:w-72">
+          <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            className="pl-9 h-9 text-xs"
+            placeholder="Search feedback..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
       <Card>
         <CardContent className="pt-6 space-y-3">
-          {items.length === 0 ? (
-            <p className="text-sm text-gray-500">No feedback submissions yet.</p>
+          {filteredItems.length === 0 ? (
+            <p className="text-sm text-gray-500">
+              {search.trim() ? 'No feedback matches your search.' : 'No feedback submissions yet.'}
+            </p>
           ) : (
-            items.map((f) => (
+            filteredItems.map((f) => (
               <div key={f.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <p className="font-semibold text-sm">{f.name} · <span className="text-xs text-gray-500">{f.category} · Rating {f.rating}/5</span></p>

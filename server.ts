@@ -382,10 +382,13 @@ function createInitialDb(): LbcDatabase {
       },
     ],
     blog_categories: [
-      { id: 'bcat-1', name: 'Blood Donation Guide', slug: 'blood-donation-guide' },
-      { id: 'bcat-2', name: 'Medical Research', slug: 'medical-research' },
-      { id: 'bcat-3', name: 'Community Stories', slug: 'community-stories' },
-      { id: 'bcat-4', name: 'Emergency Preparedness', slug: 'emergency-preparedness' },
+      { id: 'bcat-1', name: 'Blood Donation', slug: 'blood-donation' },
+      { id: 'bcat-2', name: 'Health & Wellness', slug: 'health-wellness' },
+      { id: 'bcat-3', name: 'Emergency & Safety', slug: 'emergency-safety' },
+      { id: 'bcat-4', name: 'Community Stories', slug: 'community-stories' },
+      { id: 'bcat-5', name: 'Awareness & Education', slug: 'awareness-education' },
+      { id: 'bcat-6', name: 'Campaign Updates', slug: 'campaign-updates' },
+      { id: 'bcat-other', name: 'Other', slug: 'other' },
     ],
     blogs: [
       {
@@ -1022,11 +1025,15 @@ function sanitizePublicBeneficiary(b: Record<string, any>) {
     province_id: b.province_id,
     district_id: b.district_id,
     municipality_id: b.municipality_id,
+    address: b.address || '',
     reason_for_assistance: b.reason_for_assistance,
     required_amount: Number(b.required_amount || 0),
     collected_amount: Number(b.collected_amount || 0),
     detailed_description: b.detailed_description,
     applicant_photo_url: b.applicant_photo_url || '',
+    medical_document_url: b.medical_document_url || '',
+    private_qr_url: b.private_qr_url || '',
+    bank_details: b.bank_details || '',
     status: b.status,
     is_public: Boolean(b.is_public),
     created_at: b.created_at,
@@ -1145,9 +1152,10 @@ function sanitizePublicBloodRequest(r: Record<string, any>) {
 
 function sanitizePublicBlog(b: Record<string, any>) {
   const { admin_notes: _hiddenNotes, author_id: _hiddenAuthorId, ...safeRest } = b;
+  const custom = typeof b.custom_category === 'string' ? b.custom_category.trim() : '';
   return {
     ...safeRest,
-    category_name: db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
+    category_name: custom || db.blog_categories.find((c) => c.id === b.category_id)?.name || 'General',
   };
 }
 
@@ -1939,7 +1947,14 @@ async function startServer() {
     if (!cachedHomepagePayload) {
       const stats = computeOverviewStats();
       const requestSummary = computeBloodRequestSummary();
-      const totalBloodUnits = db.campaigns.reduce((acc, c) => acc + (c.units_verified ? Number(c.blood_units_collected || 0) : 0), 0);
+      const sanitizePublicCampaign = (c: Record<string, any>) => {
+        const enriched = enrichLocation(c);
+        const { blood_units_collected: _b, units_verified: _u, ...rest } = enriched;
+        return {
+          ...rest,
+          collaborating_partners: Array.isArray(c.collaborating_partners) ? c.collaborating_partners : [],
+        };
+      };
       cachedHomepagePayload = buildCachedPayload({
         site_settings: db.site_settings,
         visitors_count: db.visitors_count ?? 0,
@@ -1949,14 +1964,14 @@ async function startServer() {
           blood_requests_pending: requestSummary.open_pending,
           blood_requests_fulfilled: requestSummary.fulfilled,
           blood_requests_total: requestSummary.total_handled,
-          blood_units_collected: totalBloodUnits,
+          blood_units_collected: 0,
           active_campaigns: stats.ongoingCampaigns + stats.upcomingCampaigns,
           completed_campaigns: stats.completedCampaigns,
           verified_donations_npr: stats.totalVerifiedDonationsAmount,
         },
         featured_donors: db.donors.filter((d) => d.public_display_consent && d.is_featured).slice(0, 6).map(sanitizePublicDonor),
         partners: db.partner_organizations.filter((p) => p.is_published).sort((a, b) => a.display_order - b.display_order),
-        campaigns: db.campaigns.filter((c) => c.is_published).map(enrichLocation).slice(0, 6),
+        campaigns: db.campaigns.filter((c) => c.is_published).map(sanitizePublicCampaign).slice(0, 6),
         blogs: db.blogs
           .filter((b) => b.status === 'approved')
           .map(sanitizePublicBlog)
@@ -2191,7 +2206,6 @@ async function startServer() {
         province_id: r.province_id || '',
         district_id: r.district_id || '',
         required_date: r.required_date,
-        contact_details: r.contact_details,
         urgency: r.urgency,
         units_needed: r.units_needed,
         additional_info: r.additional_info || '',
@@ -2353,9 +2367,18 @@ async function startServer() {
     res.json({ ambulances: list });
   });
 
+  const sanitizePublicCampaignRow = (c: Record<string, any>): Record<string, any> => {
+    const enriched = enrichLocation(c);
+    const { blood_units_collected: _b, units_verified: _u, ...rest } = enriched;
+    return {
+      ...rest,
+      collaborating_partners: Array.isArray(c.collaborating_partners) ? c.collaborating_partners : [],
+    };
+  };
+
   app.get('/api/campaigns', (req, res) => {
     const { status } = req.query;
-    let list = db.campaigns.filter((c) => c.is_published).map(enrichLocation);
+    let list = db.campaigns.filter((c) => c.is_published).map(sanitizePublicCampaignRow);
     if (status && ['upcoming', 'ongoing', 'completed'].includes(String(status))) {
       list = list.filter((c) => c.status === status);
     }
@@ -2368,7 +2391,7 @@ async function startServer() {
       res.status(404).json({ error: 'Campaign not found' });
       return;
     }
-    res.json({ campaign: enrichLocation(campaign) });
+    res.json({ campaign: sanitizePublicCampaignRow(campaign) });
   });
 
   app.get('/api/blogs', (req, res) => {
@@ -2378,8 +2401,20 @@ async function startServer() {
       .map(sanitizePublicBlog);
     if (category_id) list = list.filter((b) => b.category_id === category_id);
     if (q) {
-      const needle = String(q).toLowerCase();
-      list = list.filter((b) => b.title.toLowerCase().includes(needle) || (b.excerpt || '').toLowerCase().includes(needle));
+      const needle = String(q).trim().toLowerCase();
+      if (needle) {
+        list = list.filter((b) => {
+          const plainContent = String(b.content_html || '').replace(/<[^>]+>/g, ' ').toLowerCase();
+          return (
+            String(b.title || '').toLowerCase().includes(needle) ||
+            String(b.excerpt || '').toLowerCase().includes(needle) ||
+            String(b.author_name || '').toLowerCase().includes(needle) ||
+            String(b.category_name || '').toLowerCase().includes(needle) ||
+            String(b.custom_category || '').toLowerCase().includes(needle) ||
+            plainContent.includes(needle)
+          );
+        });
+      }
     }
     res.json({ blogs: list, categories: db.blog_categories });
   });
@@ -2400,7 +2435,7 @@ async function startServer() {
 
   app.post('/api/blogs', requireAuth, (req: AuthedRequest, res) => {
     const user = req.currentUser!;
-    const { title, category_id, cover_image, excerpt, content_html, status } = req.body || {};
+    const { title, category_id, custom_category, cover_image, excerpt, content_html, status } = req.body || {};
     if (!title || !category_id || !content_html) {
       res.status(400).json({ error: 'Title, category, and article content are required.' });
       return;
@@ -2417,6 +2452,7 @@ async function startServer() {
       author_id: user.id,
       author_name: user.full_name,
       category_id,
+      custom_category: custom_category ? String(custom_category).trim().slice(0, 80) : '',
       title: String(title).trim(),
       slug: `${slugBase}-${Date.now().toString(36)}`,
       cover_image: cover_image ? String(cover_image).trim() : '',
@@ -2702,6 +2738,26 @@ async function startServer() {
     res.json({ user: publicUserShape(target) });
   });
 
+  app.delete('/api/admin/users/:id', requireAdmin, (req: AuthedRequest, res) => {
+    const target = db.users.find((u) => u.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    if (target.id === req.currentUser?.id) {
+      res.status(400).json({ error: 'You cannot delete your own active admin account.' });
+      return;
+    }
+    if (target.role === 'super_admin') {
+      res.status(403).json({ error: 'Cannot delete a super_admin account.' });
+      return;
+    }
+    db.users = db.users.filter((u) => u.id !== target.id);
+    logAdminAction(req.currentUser!, `Deleted user account (${target.email})`, 'user', target.id);
+    saveDb();
+    res.json({ ok: true });
+  });
+
   // 2. Donor Applications & Approved Donors
   app.get('/api/admin/donors', requireAdmin, (_req, res) => {
     res.json({
@@ -2716,7 +2772,7 @@ async function startServer() {
       res.status(404).json({ error: 'Donor application not found' });
       return;
     }
-    const { status, admin_notes } = req.body || {};
+    const { status, admin_notes, force_public } = req.body || {};
     if (!['pending', 'approved', 'rejected'].includes(status)) {
       res.status(400).json({ error: 'Invalid status' });
       return;
@@ -2726,6 +2782,7 @@ async function startServer() {
     appItem.updated_at = nowIso();
 
     if (status === 'approved') {
+      const allowPublic = Boolean(force_public || appItem.public_display_consent);
       const existing = db.donors.find((d) => d.application_id === appItem.id);
       if (!existing) {
         db.donors.unshift({
@@ -2745,14 +2802,17 @@ async function startServer() {
           last_donation_date: appItem.last_donation_date,
           availability: appItem.availability,
           description: appItem.description,
-          public_display_consent: appItem.public_display_consent,
-          show_phone_publicly: appItem.show_phone_publicly,
+          public_display_consent: allowPublic,
+          show_phone_publicly: Boolean(force_public ? true : appItem.show_phone_publicly),
           show_email_publicly: appItem.show_email_publicly,
           is_verified: true,
           is_featured: false,
           total_donations: 1,
           created_at: nowIso(),
         });
+      } else if (force_public) {
+        existing.public_display_consent = true;
+        existing.show_phone_publicly = true;
       }
       notifyUser(appItem.user_id, 'Donor Application Approved', 'Your voluntary blood donor profile has been verified by LBC.', '/donors');
     } else if (status === 'rejected') {
@@ -2929,14 +2989,30 @@ async function startServer() {
     res.json({ campaigns: db.campaigns.map(enrichLocation) });
   });
 
+  const normalizePartners = (raw: unknown): Array<{ name: string; logo_url?: string }> => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .map((p: any) => {
+        const name = String(p?.name || '').trim();
+        const rawLogo = String(p?.logo_url || '').trim();
+        const logo_url = rawLogo && (rawLogo.startsWith('/') || /^https?:\/\//i.test(rawLogo)) ? rawLogo : '';
+        return name ? (logo_url ? { name, logo_url } : { name }) : null;
+      })
+      .filter(Boolean) as Array<{ name: string; logo_url?: string }>;
+  };
+
   app.post('/api/admin/campaigns', requireAdmin, (req: AuthedRequest, res) => {
-    const item = {
+    const partners = normalizePartners(req.body.collaborating_partners);
+    const packets = Math.max(0, Math.floor(Number(req.body.blood_units_collected || 0)));
+    const item: Record<string, any> = {
       id: uuid(),
-      ...req.body,
+      ...stripUnsafePatchKeys(req.body),
       gallery: Array.isArray(req.body.gallery) ? req.body.gallery : [],
-      total_participants: Number(req.body.total_participants || 0),
-      blood_units_collected: Number(req.body.blood_units_collected || 0),
-      units_verified: Boolean(req.body.units_verified),
+      collaborating_partners: partners,
+      supporting_partners: partners.length > 0 ? partners.map((p) => p.name).join(', ') : String(req.body.supporting_partners || '').trim(),
+      total_participants: Math.max(0, Math.floor(Number(req.body.total_participants || 0))),
+      blood_units_collected: Number.isFinite(packets) ? packets : 0,
+      units_verified: packets > 0,
       is_published: req.body.is_published ?? true,
       created_at: nowIso(),
     };
@@ -2952,7 +3028,18 @@ async function startServer() {
       res.status(404).json({ error: 'Campaign not found' });
       return;
     }
-    Object.assign(item, stripUnsafePatchKeys(req.body));
+    const patch: Record<string, any> = stripUnsafePatchKeys(req.body);
+    if ('collaborating_partners' in req.body) {
+      const partners = normalizePartners(req.body.collaborating_partners);
+      patch.collaborating_partners = partners;
+      patch.supporting_partners = partners.length > 0 ? partners.map((p) => p.name).join(', ') : String(req.body.supporting_partners || '').trim();
+    }
+    if ('blood_units_collected' in req.body) {
+      const packets = Math.max(0, Math.floor(Number(req.body.blood_units_collected || 0)));
+      patch.blood_units_collected = Number.isFinite(packets) ? packets : 0;
+      patch.units_verified = patch.blood_units_collected > 0;
+    }
+    Object.assign(item, patch);
     logAdminAction(req.currentUser!, 'Updated campaign', 'campaign', item.id, item.title);
     saveDb();
     res.json({ campaign: enrichLocation(item) });

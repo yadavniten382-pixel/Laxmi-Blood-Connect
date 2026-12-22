@@ -76,7 +76,7 @@ export function SosHelpPage() {
               SOS Help Center
             </h1>
             <p className="text-sm sm:text-base text-red-50/95 leading-relaxed">
-              Every patient listed below has been verified by an LBC administrator. If your blood group matches, please call or message them directly to help save a life.
+              Every patient listed below has been verified by an LBC administrator. To protect patient privacy, please call or message the LBC Helpline directly to coordinate your donation.
             </p>
           </div>
 
@@ -270,31 +270,31 @@ export function SosHelpPage() {
                 <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                      Patient / Attendant Contact
+                      LBC Helpline Contact
                     </span>
                     <span className="font-mono-num text-base font-extrabold text-[#1F242D]">
-                      {req.contact_details}
+                      {PRIMARY_PHONE}
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <a
-                      href={getTelHref(req.contact_details)}
+                      href={getTelHref(PRIMARY_PHONE)}
                       className="inline-flex flex-1 min-w-[130px] items-center justify-center gap-2 rounded-lg bg-[#D62828] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#A4161A] transition-colors"
                     >
                       <PhoneCall className="h-4 w-4" />
-                      Call Now
+                      Call LBC
                     </a>
                     <a
                       href={getWhatsAppUrl(
-                        req.contact_details,
-                        `Hello, I saw your verified SOS blood request on Laxmi Blood Connect for ${req.patient_name} (${req.required_blood_group}${req.blood_component ? ` · ${req.blood_component}` : ''}) at ${req.hospital_name}. I would like to help.`
+                        PRIMARY_PHONE,
+                        `Hello LBC, I saw the verified SOS blood request for ${req.patient_name} (${req.required_blood_group}${req.blood_component ? ` · ${req.blood_component}` : ''}) at ${req.hospital_name}. I would like to help.`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex flex-1 min-w-[130px] items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 transition-colors"
                     >
                       <MessageCircle className="h-4 w-4" />
-                      WhatsApp
+                      WhatsApp LBC
                     </a>
                   </div>
                 </div>

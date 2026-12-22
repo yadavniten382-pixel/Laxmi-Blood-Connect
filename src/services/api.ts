@@ -209,6 +209,40 @@ export async function uploadImageWithFallback(
   throw lastError || new Error('Image upload failed. Please try pasting a direct https:// image URL.');
 }
 
+const privateSignedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+/**
+ * Resolves a public URL or a private Supabase storage path (e.g. "beneficiary-documents/...")
+ * into a browser-viewable URL so admins can preview uploaded blood request photos and documents.
+ */
+export async function resolvePrivateDocumentUrl(rawPath?: string | null): Promise<string | null> {
+  const cleaned = String(rawPath || '').trim();
+  if (!cleaned) return null;
+  if (/^https?:\/\//i.test(cleaned) || cleaned.startsWith('data:image/')) {
+    return cleaned;
+  }
+  if (cleaned.startsWith('/')) {
+    return cleaned;
+  }
+  const slashIdx = cleaned.indexOf('/');
+  if (slashIdx <= 0) return null;
+  const bucket = cleaned.slice(0, slashIdx);
+  const path = cleaned.slice(slashIdx + 1);
+  if (isSupabaseConfigured && supabase && (bucket === 'beneficiary-documents' || bucket === 'donation-receipts')) {
+    const cached = privateSignedUrlCache.get(cleaned);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.url;
+    }
+    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 1800);
+    if (error || !data?.signedUrl) {
+      throw new Error(error?.message || 'Unable to generate secure preview link for this document.');
+    }
+    privateSignedUrlCache.set(cleaned, { url: data.signedUrl, expiresAt: Date.now() + 25 * 60 * 1000 });
+    return data.signedUrl;
+  }
+  return cleaned;
+}
+
 export const lbcApi = {
   // Locations
   async getLocations(): Promise<{
@@ -290,7 +324,12 @@ export const lbcApi = {
           ]);
           const settingsObj: Record<string, any> = {};
           for (const row of settingsRes.data || []) settingsObj[row.key] = row.value;
-          const camps = (campsRes.data || []) as Campaign[];
+          const camps = (campsRes.data || []).map((c: any) => ({
+            ...c,
+            blood_units_collected: 0,
+            units_verified: false,
+            collaborating_partners: Array.isArray(c.collaborating_partners) ? c.collaborating_partners : [],
+          })) as Campaign[];
 
           let requestSummary: BloodRequestSummary = {
             pending: 0,
@@ -335,7 +374,7 @@ export const lbcApi = {
               blood_requests_pending: requestSummary.open_pending,
               blood_requests_fulfilled: requestSummary.fulfilled,
               blood_requests_total: requestSummary.total_handled,
-              blood_units_collected: camps.reduce((s, c) => s + (c.units_verified ? Number(c.blood_units_collected || 0) : 0), 0),
+              blood_units_collected: 0,
               active_campaigns: camps.filter((c) => c.status !== 'completed').length,
               completed_campaigns: camps.filter((c) => c.status === 'completed').length,
               verified_donations_npr: (donRes.data || []).reduce((s, d: any) => s + Number(d.amount || 0), 0),
@@ -486,18 +525,21 @@ export const lbcApi = {
   },
 
   async getVerifiedSosRequests(): Promise<{ requests: BloodRequest[] }> {
+    const maskContact = (list: any[]) =>
+      list.map(({ contact_details: _c, ...rest }) => ({ ...rest, contact_details: '' }) as BloodRequest);
     if (isSupabaseConfigured && supabase) {
       try {
         const res = await supabase.rpc('get_verified_sos_requests');
         if (res.error || !Array.isArray(res.data)) {
           return { requests: [] };
         }
-        return { requests: res.data as BloodRequest[] };
+        return { requests: maskContact(res.data) };
       } catch {
         return { requests: [] };
       }
     }
-    return apiFetch('/api/sos-requests');
+    const res = await apiFetch<{ requests?: BloodRequest[] }>('/api/sos-requests');
+    return { requests: maskContact(Array.isArray(res?.requests) ? res.requests : []) };
   },
 
   async submitBloodRequest(payload: Partial<BloodRequest>): Promise<{ request: BloodRequest }> {
@@ -673,6 +715,13 @@ export const lbcApi = {
 
   // Campaigns
   async getCampaigns(status?: string): Promise<{ campaigns: Campaign[] }> {
+    const toPublicCampaign = (c: any): Campaign => ({
+      ...c,
+      blood_units_collected: 0,
+      units_verified: false,
+      collaborating_partners: Array.isArray(c.collaborating_partners) ? c.collaborating_partners : [],
+      gallery: c.campaign_gallery || c.gallery || [],
+    });
     if (isSupabaseConfigured && supabase) {
       const client = supabase;
       return cachedQuery(
@@ -681,28 +730,41 @@ export const lbcApi = {
           let q = client.from('campaigns').select('*, campaign_gallery(*)').eq('is_published', true).order('event_date', { ascending: false });
           if (status) q = q.eq('status', status);
           const { data } = await q;
-          return { campaigns: (data || []).map((c: any) => ({ ...c, gallery: c.campaign_gallery || [] })) as Campaign[] };
+          return { campaigns: (data || []).map(toPublicCampaign) };
         },
         45 * 1000
       );
     }
-    return cachedApiFetch(`/api/campaigns${status ? `?status=${status}` : ''}`, 45 * 1000);
+    const res = await cachedApiFetch<{ campaigns?: Campaign[] }>(`/api/campaigns${status ? `?status=${status}` : ''}`, 45 * 1000);
+    return { campaigns: (res?.campaigns || []).map(toPublicCampaign) };
   },
 
   async getCampaignById(id: string): Promise<{ campaign: Campaign }> {
+    const toPublicCampaign = (c: any): Campaign => ({
+      ...c,
+      blood_units_collected: 0,
+      units_verified: false,
+      collaborating_partners: Array.isArray(c.collaborating_partners) ? c.collaborating_partners : [],
+      gallery: c.campaign_gallery || c.gallery || [],
+    });
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.from('campaigns').select('*, campaign_gallery(*)').eq('id', id).single();
       if (error) throw new Error(error.message);
-      return { campaign: { ...(data as any), gallery: (data as any).campaign_gallery || [] } as Campaign };
+      return { campaign: toPublicCampaign(data) };
     }
-    return apiFetch(`/api/campaigns/${id}`);
+    const res = await apiFetch<{ campaign?: Campaign }>(`/api/campaigns/${id}`);
+    return { campaign: toPublicCampaign(res?.campaign || {}) };
   },
 
   // Blogs
   async getBlogs(params?: { category_id?: string; q?: string }): Promise<{ blogs: BlogPost[]; categories: BlogCategory[] }> {
+    const mapBlog = (b: any): BlogPost => ({
+      ...b,
+      category_name: (b.custom_category && String(b.custom_category).trim()) || b.blog_categories?.name || b.category_name || 'General',
+    });
     if (isSupabaseConfigured && supabase) {
       const client = supabase;
-      return cachedQuery(
+      const result = await cachedQuery(
         'blogs:public',
         async () => {
           const [bRes, cRes] = await Promise.all([
@@ -710,25 +772,46 @@ export const lbcApi = {
             client.from('blog_categories').select('*').order('name'),
           ]);
           return {
-            blogs: (bRes.data || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })),
+            blogs: (bRes.data || []).map(mapBlog),
             categories: (cRes.data || []) as BlogCategory[],
           };
         },
         45 * 1000
       );
+      let list = result.blogs;
+      if (params?.category_id) list = list.filter((b) => b.category_id === params.category_id);
+      if (params?.q && params.q.trim()) {
+        const needle = params.q.trim().toLowerCase();
+        list = list.filter((b) => {
+          const plain = String(b.content_html || '').replace(/<[^>]+>/g, ' ').toLowerCase();
+          return (
+            String(b.title || '').toLowerCase().includes(needle) ||
+            String(b.excerpt || '').toLowerCase().includes(needle) ||
+            String(b.author_name || '').toLowerCase().includes(needle) ||
+            String(b.category_name || '').toLowerCase().includes(needle) ||
+            String(b.custom_category || '').toLowerCase().includes(needle) ||
+            plain.includes(needle)
+          );
+        });
+      }
+      return { blogs: list, categories: result.categories };
     }
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v)) as [string, string][]).toString() : '';
     return cachedApiFetch(`/api/blogs${qs}`, 45 * 1000);
   },
 
   async getBlogBySlug(slug: string): Promise<{ blog: BlogPost; related: BlogPost[] }> {
+    const mapBlog = (b: any): BlogPost => ({
+      ...b,
+      category_name: (b.custom_category && String(b.custom_category).trim()) || b.blog_categories?.name || b.category_name || 'General',
+    });
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.from('blogs').select('*, blog_categories(name)').eq('slug', slug).eq('status', 'approved').single();
       if (error) throw new Error(error.message);
       const { data: rel } = await supabase.from('blogs').select('*, blog_categories(name)').eq('status', 'approved').neq('id', (data as any).id).limit(3);
       return {
-        blog: { ...(data as any), category_name: (data as any).blog_categories?.name || 'General' },
-        related: (rel || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })),
+        blog: mapBlog(data),
+        related: (rel || []).map(mapBlog),
       };
     }
     return apiFetch(`/api/blogs/${encodeURIComponent(slug)}`);
@@ -739,15 +822,26 @@ export const lbcApi = {
       const { data: userData } = await supabase.auth.getUser();
       const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', userData.user?.id).single();
       const slug = `${(payload.title || 'post').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
-      const { data, error } = await supabase
-        .from('blogs')
-        .insert({ ...payload, author_id: userData.user?.id, author_name: profile?.full_name || 'Member', slug })
-        .select()
-        .single();
-      if (error) throw new Error(error.message);
-      return { blog: data as BlogPost };
+      const insertRow: Record<string, any> = {
+        ...payload,
+        custom_category: payload.custom_category ? String(payload.custom_category).trim().slice(0, 80) : null,
+        author_id: userData.user?.id,
+        author_name: payload.author_name || profile?.full_name || 'Member',
+        slug,
+        ...(payload.status === 'approved' ? { published_at: new Date().toISOString() } : {}),
+      };
+      let res = await supabase.from('blogs').insert(insertRow).select().single();
+      if (res.error && /custom_category/i.test(res.error.message)) {
+        const { custom_category: _cc, ...fallback } = insertRow;
+        res = await supabase.from('blogs').insert(fallback).select().single();
+      }
+      if (res.error) throw new Error(res.error.message);
+      invalidatePublicCache();
+      return { blog: res.data as BlogPost };
     }
-    return apiFetch('/api/blogs', { method: 'POST', body: JSON.stringify(payload) });
+    const res = await apiFetch<{ blog: BlogPost }>('/api/blogs', { method: 'POST', body: JSON.stringify(payload) });
+    invalidatePublicCache();
+    return res;
   },
 
   // Fundraising & Beneficiaries
@@ -777,7 +871,11 @@ export const lbcApi = {
       };
       return {
         payment_settings: payRes.data ? ({ ...defaultPay, ...(payRes.data as any) }) : defaultPay,
-        beneficiaries: (benRes.data || []) as BeneficiaryApplication[],
+        beneficiaries: (benRes.data || []).map((b: any) => ({
+          ...b,
+          full_name: b.full_name || b.public_display_name || b.display_name || 'Beneficiary',
+          public_display_name: b.public_display_name || b.display_name || b.full_name || 'Beneficiary',
+        })) as BeneficiaryApplication[],
         verified_donations: (donRes.data || []) as any[],
       };
     }
@@ -1135,6 +1233,29 @@ export const lbcApi = {
     }
     return apiFetch(`/api/admin/users/${id}/role`, { method: 'PATCH', body: JSON.stringify(body) });
   },
+  async deleteAdminUser(id: string) {
+    if (isSupabaseConfigured && supabase) {
+      const { error: rpcErr } = await supabase.rpc('admin_delete_user_record', { target_user_id: id });
+      if (rpcErr) {
+        // Fallback when migration 024 RPC is not yet installed
+        const { error: roleDelErr } = await supabase.from('user_roles').delete().eq('user_id', id);
+        if (roleDelErr && !/permission|policy/i.test(roleDelErr.message)) {
+          throw new Error(roleDelErr.message);
+        }
+        const { error: profileDelErr } = await supabase.from('profiles').delete().eq('id', id);
+        if (profileDelErr) {
+          throw new Error(
+            `${profileDelErr.message}. Run supabase/migrations/024_donor_visibility_and_admin_controls.sql in Supabase SQL Editor to enable full user deletion.`
+          );
+        }
+      }
+      invalidatePublicCache();
+      return { ok: true };
+    }
+    const res = await apiFetch(`/api/admin/users/${id}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return res;
+  },
 
   async getAdminDonors(): Promise<{ applications: DonorApplication[]; donors: Donor[] }> {
     if (isSupabaseConfigured && supabase) {
@@ -1151,7 +1272,12 @@ export const lbcApi = {
     }
     return apiFetch('/api/admin/donors');
   },
-  async reviewDonorApplication(id: string, status: 'approved' | 'rejected' | 'pending', admin_notes?: string) {
+  async reviewDonorApplication(
+    id: string,
+    status: 'approved' | 'rejected' | 'pending',
+    admin_notes?: string,
+    forcePublic?: boolean
+  ) {
     if (isSupabaseConfigured && supabase) {
       const { data: appRow, error: updateErr } = await supabase
         .from('donor_applications')
@@ -1162,6 +1288,7 @@ export const lbcApi = {
       if (updateErr) throw new Error(updateErr.message);
 
       if (status === 'approved' && appRow) {
+        const allowPublic = Boolean(forcePublic || appRow.public_display_consent);
         const donorPayload: Record<string, any> = {
           application_id: appRow.id,
           user_id: appRow.user_id || null,
@@ -1185,8 +1312,8 @@ export const lbcApi = {
           last_donation_date: appRow.last_donation_date || null,
           availability: appRow.availability || 'available',
           description: appRow.description || null,
-          public_display_consent: Boolean(appRow.public_display_consent),
-          show_phone_publicly: Boolean(appRow.show_phone_publicly),
+          public_display_consent: allowPublic,
+          show_phone_publicly: Boolean(forcePublic ? true : appRow.show_phone_publicly),
           show_email_publicly: Boolean(appRow.show_email_publicly),
           is_verified: true,
           is_featured: false,
@@ -1201,7 +1328,10 @@ export const lbcApi = {
       invalidatePublicCache();
       return { application: appRow as DonorApplication };
     }
-    const res = await apiFetch(`/api/admin/donor-applications/${id}`, { method: 'PATCH', body: JSON.stringify({ status, admin_notes }) });
+    const res = await apiFetch(`/api/admin/donor-applications/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, admin_notes, force_public: Boolean(forcePublic) }),
+    });
     invalidatePublicCache();
     return res;
   },
@@ -1217,13 +1347,51 @@ export const lbcApi = {
     return res;
   },
   async updateAdminDonor(id: string, body: Partial<Donor>) {
+    const cleanPatch: Record<string, any> = { ...body };
+    delete cleanPatch.id;
+    delete cleanPatch.created_at;
+    delete cleanPatch.province_name;
+    delete cleanPatch.district_name;
+    delete cleanPatch.municipality_name;
+    delete cleanPatch.next_eligible_date;
+
+    const nullableUuidKeys = [
+      'province_id',
+      'district_id',
+      'municipality_id',
+      'ward_id',
+      'temporary_province_id',
+      'temporary_district_id',
+      'temporary_municipality_id',
+      'temporary_ward_id',
+    ];
+    for (const k of nullableUuidKeys) {
+      if (k in cleanPatch && !cleanPatch[k]) cleanPatch[k] = null;
+    }
+    if ('last_donation_date' in cleanPatch && !cleanPatch.last_donation_date) {
+      cleanPatch.last_donation_date = null;
+    }
+    if ('email' in cleanPatch && !cleanPatch.email) cleanPatch.email = null;
+    if ('phone' in cleanPatch && !cleanPatch.phone) cleanPatch.phone = null;
+    if ('age' in cleanPatch) {
+      const n = Number(cleanPatch.age);
+      cleanPatch.age = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+    }
+    if ('total_donations' in cleanPatch) {
+      const n = Number(cleanPatch.total_donations);
+      cleanPatch.total_donations = Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+    }
+
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.from('donors').update(body).eq('id', id);
+      const { error } = await supabase
+        .from('donors')
+        .update({ ...cleanPatch, updated_at: new Date().toISOString() })
+        .eq('id', id);
       if (error) throw new Error(error.message);
       invalidatePublicCache();
       return { ok: true };
     }
-    const res = await apiFetch(`/api/admin/donors/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    const res = await apiFetch(`/api/admin/donors/${id}`, { method: 'PATCH', body: JSON.stringify(cleanPatch) });
     invalidatePublicCache();
     return res;
   },
@@ -1532,13 +1700,27 @@ export const lbcApi = {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.from('campaigns').select('*').order('event_date', { ascending: false });
       if (error) throw new Error(error.message);
-      return { campaigns: (data || []) as Campaign[] };
+      return {
+        campaigns: (data || []).map((c: any) => ({
+          ...c,
+          collaborating_partners: Array.isArray(c.collaborating_partners) ? c.collaborating_partners : [],
+        })) as Campaign[],
+      };
     }
     return apiFetch('/api/admin/campaigns');
   },
   async createAdminCampaign(body: Record<string, any>) {
+    const cleanPartners = Array.isArray(body.collaborating_partners)
+      ? body.collaborating_partners
+          .map((p: any) => ({
+            name: String(p?.name || '').trim(),
+            ...(p?.logo_url ? { logo_url: String(p.logo_url).trim() } : {}),
+          }))
+          .filter((p: any) => p.name.length > 0)
+      : [];
+    const packets = Math.max(0, Math.floor(Number(body.blood_units_collected || 0)));
     if (isSupabaseConfigured && supabase) {
-      const row = {
+      const baseRow: Record<string, any> = {
         title: String(body.title || '').trim(),
         description: String(body.description || '').trim(),
         cover_image: body.cover_image ? String(body.cover_image).trim() : null,
@@ -1546,26 +1728,50 @@ export const lbcApi = {
         event_time: String(body.event_time || '09:00 AM - 03:00 PM').trim(),
         venue: String(body.venue || '').trim(),
         organizer: String(body.organizer || 'Laxmi Blood Connects (LBC)').trim(),
-        supporting_partners: body.supporting_partners ? String(body.supporting_partners).trim() : null,
+        supporting_partners:
+          cleanPartners.length > 0
+            ? cleanPartners.map((p: any) => p.name).join(', ')
+            : body.supporting_partners
+              ? String(body.supporting_partners).trim()
+              : null,
         campaign_results: body.campaign_results ? String(body.campaign_results).trim() : null,
-        total_participants: Number(body.total_participants || 0),
-        blood_units_collected: Number(body.blood_units_collected || 0),
-        units_verified: Boolean(body.units_verified),
+        total_participants: Math.max(0, Math.floor(Number(body.total_participants || 0))),
+        blood_units_collected: Number.isFinite(packets) ? packets : 0,
+        units_verified: packets > 0,
         status: ['upcoming', 'ongoing', 'completed'].includes(body.status) ? body.status : 'upcoming',
         is_published: body.is_published ?? true,
       };
-      const { data, error } = await supabase.from('campaigns').insert(row).select('*').single();
-      if (error) throw new Error(error.message);
+      const rowWithPartners = { ...baseRow, collaborating_partners: cleanPartners };
+      let res = await supabase.from('campaigns').insert(rowWithPartners).select('*').single();
+      if (res.error && /collaborating_partners/i.test(res.error.message)) {
+        if (cleanPartners.length > 0) {
+          throw new Error('Please run supabase/migrations/025_sos_privacy_and_campaign_partners.sql in Supabase SQL Editor to save collaborating partner logos.');
+        }
+        res = await supabase.from('campaigns').insert(baseRow).select('*').single();
+      }
+      if (res.error) throw new Error(res.error.message);
       invalidatePublicCache();
-      return { campaign: data as Campaign };
+      return { campaign: res.data as Campaign };
     }
-    const res = await apiFetch('/api/admin/campaigns', { method: 'POST', body: JSON.stringify(body) });
+    const res = await apiFetch('/api/admin/campaigns', {
+      method: 'POST',
+      body: JSON.stringify({ ...body, collaborating_partners: cleanPartners, blood_units_collected: packets }),
+    });
     invalidatePublicCache();
     return res;
   },
   async updateAdminCampaign(id: string, body: Record<string, any>) {
+    const cleanPartners = Array.isArray(body.collaborating_partners)
+      ? body.collaborating_partners
+          .map((p: any) => ({
+            name: String(p?.name || '').trim(),
+            ...(p?.logo_url ? { logo_url: String(p.logo_url).trim() } : {}),
+          }))
+          .filter((p: any) => p.name.length > 0)
+      : [];
+    const packets = Math.max(0, Math.floor(Number(body.blood_units_collected || 0)));
     if (isSupabaseConfigured && supabase) {
-      const patch = {
+      const basePatch: Record<string, any> = {
         title: String(body.title || '').trim(),
         description: String(body.description || '').trim(),
         cover_image: body.cover_image ? String(body.cover_image).trim() : null,
@@ -1573,21 +1779,36 @@ export const lbcApi = {
         event_time: String(body.event_time || '09:00 AM - 03:00 PM').trim(),
         venue: String(body.venue || '').trim(),
         organizer: String(body.organizer || 'Laxmi Blood Connects (LBC)').trim(),
-        supporting_partners: body.supporting_partners ? String(body.supporting_partners).trim() : null,
+        supporting_partners:
+          cleanPartners.length > 0
+            ? cleanPartners.map((p: any) => p.name).join(', ')
+            : body.supporting_partners
+              ? String(body.supporting_partners).trim()
+              : null,
         campaign_results: body.campaign_results ? String(body.campaign_results).trim() : null,
-        total_participants: Number(body.total_participants || 0),
-        blood_units_collected: Number(body.blood_units_collected || 0),
-        units_verified: Boolean(body.units_verified),
+        total_participants: Math.max(0, Math.floor(Number(body.total_participants || 0))),
+        blood_units_collected: Number.isFinite(packets) ? packets : 0,
+        units_verified: packets > 0,
         status: ['upcoming', 'ongoing', 'completed'].includes(body.status) ? body.status : 'upcoming',
         is_published: body.is_published ?? true,
         updated_at: new Date().toISOString(),
       };
-      const { data, error } = await supabase.from('campaigns').update(patch).eq('id', id).select('*').single();
-      if (error) throw new Error(error.message);
+      const patchWithPartners = { ...basePatch, collaborating_partners: cleanPartners };
+      let res = await supabase.from('campaigns').update(patchWithPartners).eq('id', id).select('*').single();
+      if (res.error && /collaborating_partners/i.test(res.error.message)) {
+        if (cleanPartners.length > 0) {
+          throw new Error('Please run supabase/migrations/025_sos_privacy_and_campaign_partners.sql in Supabase SQL Editor to save collaborating partner logos.');
+        }
+        res = await supabase.from('campaigns').update(basePatch).eq('id', id).select('*').single();
+      }
+      if (res.error) throw new Error(res.error.message);
       invalidatePublicCache();
-      return { campaign: data as Campaign };
+      return { campaign: res.data as Campaign };
     }
-    const res = await apiFetch(`/api/admin/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    const res = await apiFetch(`/api/admin/campaigns/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ ...body, collaborating_partners: cleanPartners, blood_units_collected: packets }),
+    });
     invalidatePublicCache();
     return res;
   },
@@ -1612,7 +1833,10 @@ export const lbcApi = {
       if (blogsRes.error) throw new Error(blogsRes.error.message);
       if (catsRes.error) throw new Error(catsRes.error.message);
       return {
-        blogs: (blogsRes.data || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })) as BlogPost[],
+        blogs: (blogsRes.data || []).map((b: any) => ({
+          ...b,
+          category_name: (b.custom_category && String(b.custom_category).trim()) || b.blog_categories?.name || 'General',
+        })) as BlogPost[],
         categories: (catsRes.data || []) as BlogCategory[],
       };
     }
@@ -1620,14 +1844,25 @@ export const lbcApi = {
   },
   async updateAdminBlog(id: string, body: Partial<BlogPost>) {
     if (isSupabaseConfigured && supabase) {
-      const patch: Record<string, any> = { ...body, updated_at: new Date().toISOString() };
+      const { category_name: _cn, blog_categories: _bc, id: _id, created_at: _ca, ...cleanBody } = body as any;
+      const patch: Record<string, any> = {
+        ...cleanBody,
+        ...('custom_category' in cleanBody
+          ? { custom_category: cleanBody.custom_category ? String(cleanBody.custom_category).trim().slice(0, 80) : null }
+          : {}),
+        updated_at: new Date().toISOString(),
+      };
       if (body.status === 'approved' && !body.published_at) {
         patch.published_at = new Date().toISOString();
       }
-      const { data, error } = await supabase.from('blogs').update(patch).eq('id', id).select('*').single();
-      if (error) throw new Error(error.message);
+      let res = await supabase.from('blogs').update(patch).eq('id', id).select('*').single();
+      if (res.error && /custom_category/i.test(res.error.message)) {
+        const { custom_category: _cc, ...fallback } = patch;
+        res = await supabase.from('blogs').update(fallback).eq('id', id).select('*').single();
+      }
+      if (res.error) throw new Error(res.error.message);
       invalidatePublicCache();
-      return { blog: data as BlogPost };
+      return { blog: res.data as BlogPost };
     }
     const res = await apiFetch(`/api/admin/blogs/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
     invalidatePublicCache();

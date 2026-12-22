@@ -100,13 +100,29 @@ export function CampaignsPage() {
                   <p className="text-sm text-gray-600 line-clamp-2">{camp.description}</p>
                 </div>
 
-                <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs">
-                  <span className="font-mono-num font-semibold text-gray-700">
-                    {camp.units_verified
-                      ? `${camp.blood_units_collected} units verified`
-                      : `${camp.total_participants} participants`}
-                  </span>
-                  <Button asChild size="sm" variant="outline">
+                <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono-num font-semibold text-gray-700 whitespace-nowrap">
+                      {camp.total_participants} participants
+                    </span>
+                    {Array.isArray(camp.collaborating_partners) && camp.collaborating_partners.length > 0 && (
+                      <div className="flex -space-x-1.5 overflow-hidden">
+                        {camp.collaborating_partners.slice(0, 3).map((p, idx) =>
+                          p.logo_url ? (
+                            <img
+                              key={`${camp.id}-cp-${idx}`}
+                              src={p.logo_url}
+                              alt={p.name}
+                              title={p.name}
+                              referrerPolicy="no-referrer"
+                              className="h-5 w-5 rounded-full border border-white bg-white object-cover ring-1 ring-gray-200"
+                            />
+                          ) : null
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <Button asChild size="sm" variant="outline" className="shrink-0">
                     <Link to={`/campaigns/${camp.id}`}>View Details</Link>
                   </Button>
                 </div>
@@ -176,7 +192,7 @@ export function CampaignDetailPage() {
           <h1 className="font-display text-3xl font-bold text-[#252525]">{campaign.title}</h1>
           <p className="text-gray-700 leading-relaxed">{campaign.description}</p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-gray-100 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-gray-100 text-sm">
             <div>
               <p className="text-xs text-gray-500">Venue & Municipality</p>
               <p className="font-semibold text-[#252525] mt-0.5">{campaign.venue}</p>
@@ -185,13 +201,44 @@ export function CampaignDetailPage() {
               <p className="text-xs text-gray-500">Organizer</p>
               <p className="font-semibold text-[#252525] mt-0.5">{campaign.organizer}</p>
             </div>
-            <div>
-              <p className="text-xs text-gray-500">Supporting Partners</p>
-              <p className="font-semibold text-[#252525] mt-0.5">{campaign.supporting_partners || 'Community Partners'}</p>
-            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl bg-[#F8F9FA] border border-gray-200 p-5">
+          {((Array.isArray(campaign.collaborating_partners) && campaign.collaborating_partners.length > 0) ||
+            campaign.supporting_partners) && (
+            <div className="space-y-2.5 pt-4 border-t border-gray-100">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Collaborating & Supporting Partners
+              </p>
+              {Array.isArray(campaign.collaborating_partners) && campaign.collaborating_partners.length > 0 ? (
+                <div className="flex flex-wrap gap-3">
+                  {campaign.collaborating_partners.map((partner, idx) => (
+                    <div
+                      key={`${campaign.id}-partner-${idx}`}
+                      className="inline-flex items-center gap-2.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2"
+                    >
+                      {partner.logo_url ? (
+                        <img
+                          src={partner.logo_url}
+                          alt={partner.name}
+                          referrerPolicy="no-referrer"
+                          className="h-9 w-9 rounded-full border border-gray-200 bg-white object-cover shrink-0"
+                        />
+                      ) : (
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-red-100 text-xs font-bold text-[#A4161A] shrink-0">
+                          {partner.name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <span className="text-sm font-semibold text-[#252525]">{partner.name}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm font-semibold text-[#252525]">{campaign.supporting_partners}</p>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 rounded-xl bg-[#F8F9FA] border border-gray-200 p-5">
             <div className="flex items-center gap-3">
               <Users className="h-5 w-5 text-[#D62828]" />
               <div>
@@ -199,16 +246,8 @@ export function CampaignDetailPage() {
                 <p className="font-mono-num text-2xl font-bold text-[#252525]">{campaign.total_participants}</p>
               </div>
             </div>
-            <div>
-              <p className="text-xs text-gray-500">
-                Verified Blood Units Collected {campaign.units_verified ? '(Verified)' : '(Pending Verification)'}
-              </p>
-              <p className="font-mono-num text-2xl font-bold text-[#D62828]">
-                {campaign.units_verified ? campaign.blood_units_collected : 'Pending'}
-              </p>
-            </div>
             {campaign.campaign_results && (
-              <p className="sm:col-span-2 text-sm text-gray-700 pt-2 border-t border-gray-200">
+              <p className="text-sm text-gray-700 pt-2 border-t border-gray-200">
                 <strong>Results:</strong> {campaign.campaign_results}
               </p>
             )}

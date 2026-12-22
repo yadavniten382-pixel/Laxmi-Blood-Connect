@@ -184,6 +184,7 @@ export const beneficiaryApplicationSchema = z.object({
 export const blogSubmissionSchema = z.object({
   title: z.string().min(5, 'Article title must be at least 5 characters'),
   category_id: z.string().min(1, 'Select a category'),
+  custom_category: z.string().max(80, 'Keep custom category under 80 characters').optional().or(z.literal('')),
   excerpt: z.string().min(10, 'Brief summary is required').max(300),
   content_html: z.string().min(30, 'Article content is too short'),
 });

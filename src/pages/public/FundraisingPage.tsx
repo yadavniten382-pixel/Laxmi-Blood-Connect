@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CheckCircle2, MessageCircle, PhoneCall, QrCode, ShieldAlert, Upload } from 'lucide-react';
+import { CheckCircle2, ExternalLink, FileText, MapPin, MessageCircle, PhoneCall, QrCode, ShieldAlert, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
-import { formatDate, getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
+import { formatCurrencyNPR, formatDate, getTelHref, getWhatsAppUrl, isSafeHttpUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import { beneficiaryApplicationSchema, donationFormSchema } from '@/src/lib/validation';
 import type { BeneficiaryApplication, OrganizationPaymentSettings } from '@/src/types/lbc';
 
@@ -39,6 +39,8 @@ export function FundraisingPage() {
   const [benPrivateQrUrl, setBenPrivateQrUrl] = useState('');
   const [supportTarget, setSupportTarget] = useState<BeneficiaryApplication | null>(null);
   const [supportReceiptUrl, setSupportReceiptUrl] = useState('');
+  const [selectedProfile, setSelectedProfile] = useState<BeneficiaryApplication | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -414,50 +416,110 @@ export function FundraisingPage() {
           {/* MODULE 2: PUBLIC BENEFICIARY CASES */}
           {activeTab === 'beneficiaries' && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm text-gray-600">
-                  Only admin-verified cases appear publicly. Private medical documents, personal phone numbers, and bank records remain protected.
+                  Click any approved beneficiary profile to view their complete story, uploaded documents, medical reports, and QR details.
                 </p>
                 <Button size="sm" variant="outline" onClick={() => setActiveTab('apply')}>
                   Apply for Financial Assistance
                 </Button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {beneficiaries.map((ben) => (
-                  <Card key={ben.id}>
-                    <CardContent className="pt-6 space-y-4">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex items-center gap-3">
-                          {ben.applicant_photo_url ? (
-                            <img
-                              src={ben.applicant_photo_url}
-                              alt={ben.public_display_name || ben.full_name}
-                              referrerPolicy="no-referrer"
-                              className="h-12 w-12 rounded-full object-cover border border-gray-200"
-                            />
-                          ) : null}
-                          <div>
-                            <p className="text-xs font-medium text-gray-500">
-                              {ben.public_display_name || ben.full_name} · {ben.district_name || 'Nepal'}
-                            </p>
-                            <h2 className="font-display text-lg font-bold text-[#252525]">{ben.case_title}</h2>
+              {beneficiaries.length === 0 ? (
+                <Card>
+                  <CardContent className="py-12 text-center text-sm text-gray-600">
+                    No approved beneficiary cases are currently listed.
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {beneficiaries.map((ben) => {
+                    const reqAmt = Number(ben.required_amount || 0);
+                    const colAmt = Number(ben.collected_amount || 0);
+                    const pct = reqAmt > 0 ? Math.min(100, Math.round((colAmt / reqAmt) * 100)) : 0;
+                    return (
+                      <Card
+                        key={ben.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedProfile(ben)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedProfile(ben);
+                          }
+                        }}
+                        className="cursor-pointer transition-all hover:border-[#D62828]/50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#D62828]/40"
+                      >
+                        <CardContent className="pt-6 space-y-4">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="flex items-center gap-3 min-w-0">
+                              {ben.applicant_photo_url && isSafeHttpUrl(ben.applicant_photo_url) ? (
+                                <img
+                                  src={ben.applicant_photo_url}
+                                  alt={ben.public_display_name || ben.full_name}
+                                  referrerPolicy="no-referrer"
+                                  className="h-14 w-14 rounded-full object-cover border border-gray-200 shrink-0"
+                                />
+                              ) : (
+                                <div className="h-14 w-14 rounded-full bg-red-50 border border-red-100 flex items-center justify-center font-display font-bold text-[#A4161A] shrink-0">
+                                  {(ben.public_display_name || ben.full_name || 'B').slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-gray-500">
+                                  {ben.public_display_name || ben.full_name} · {ben.district_name || 'Nepal'}
+                                </p>
+                                <h2 className="font-display text-lg font-bold text-[#252525] line-clamp-1">
+                                  {ben.case_title}
+                                </h2>
+                              </div>
+                            </div>
+                            <StatusTag status={ben.status} />
                           </div>
-                        </div>
-                        <StatusTag status={ben.status} />
-                      </div>
 
-                      <p className="text-sm text-gray-600">{ben.detailed_description}</p>
+                          <p className="text-sm text-gray-600 line-clamp-3">{ben.detailed_description}</p>
 
-                      <div className="pt-2 flex justify-end border-t border-gray-100">
-                        <Button onClick={() => setSupportTarget(ben)} disabled={ben.status === 'completed'}>
-                          {ben.status === 'completed' ? 'Goal Completed' : 'Support This Case'}
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
+                          {reqAmt > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="flex justify-between text-xs font-mono-num">
+                                <span className="font-semibold text-[#252525]">
+                                  Collected: {formatCurrencyNPR(colAmt)}
+                                </span>
+                                <span className="text-gray-500">
+                                  Goal: {formatCurrencyNPR(reqAmt)} ({pct}%)
+                                </span>
+                              </div>
+                              <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[#D62828] transition-all"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100">
+                            <span className="text-xs font-semibold text-[#026AA7]">
+                              View Profile &amp; Documents →
+                            </span>
+                            <Button
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSupportTarget(ben);
+                              }}
+                              disabled={ben.status === 'completed'}
+                            >
+                              {ben.status === 'completed' ? 'Goal Completed' : 'Support This Case'}
+                            </Button>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -612,6 +674,252 @@ export function FundraisingPage() {
               <Button type="submit">Submit Support Receipt</Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Public Beneficiary Profile Pop-Up Modal */}
+      <Dialog open={Boolean(selectedProfile)} onOpenChange={(open) => !open && setSelectedProfile(null)}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          {selectedProfile && (
+            <>
+              <DialogHeader>
+                <div className="flex items-start gap-4 pr-6">
+                  {selectedProfile.applicant_photo_url && isSafeHttpUrl(selectedProfile.applicant_photo_url) ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxImage({
+                          url: selectedProfile.applicant_photo_url!,
+                          title: selectedProfile.public_display_name || selectedProfile.full_name,
+                        })
+                      }
+                      className="shrink-0 cursor-zoom-in rounded-full focus:outline-none focus:ring-2 focus:ring-[#D62828]"
+                    >
+                      <img
+                        src={selectedProfile.applicant_photo_url}
+                        alt={selectedProfile.public_display_name || selectedProfile.full_name}
+                        referrerPolicy="no-referrer"
+                        className="h-16 w-16 rounded-full object-cover border-2 border-gray-200 hover:opacity-90 transition-opacity"
+                      />
+                    </button>
+                  ) : (
+                    <div className="h-16 w-16 rounded-full bg-red-50 border border-red-100 flex items-center justify-center font-display text-lg font-bold text-[#A4161A] shrink-0">
+                      {(selectedProfile.public_display_name || selectedProfile.full_name || 'B').slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <DialogTitle className="text-left">{selectedProfile.case_title}</DialogTitle>
+                      <StatusTag status={selectedProfile.status} />
+                    </div>
+                    <DialogDescription className="text-left">
+                      {selectedProfile.public_display_name || selectedProfile.full_name}
+                      {selectedProfile.district_name ? ` · ${selectedProfile.district_name}` : ''}
+                    </DialogDescription>
+                  </div>
+                </div>
+              </DialogHeader>
+
+              <div className="space-y-5 pt-2">
+                {selectedProfile.address && (
+                  <p className="flex items-start gap-2 text-xs text-gray-600">
+                    <MapPin className="h-4 w-4 text-[#D62828] shrink-0 mt-0.5" />
+                    <span>{selectedProfile.address}</span>
+                  </p>
+                )}
+
+                <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-2">
+                  <div className="flex flex-wrap justify-between gap-2 text-xs font-mono-num">
+                    <span>
+                      Collected: <strong className="text-emerald-700">{formatCurrencyNPR(Number(selectedProfile.collected_amount || 0))}</strong>
+                    </span>
+                    <span>
+                      Required: <strong className="text-[#252525]">{formatCurrencyNPR(Number(selectedProfile.required_amount || 0))}</strong>
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-gray-200 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#D62828]"
+                      style={{
+                        width: `${
+                          Number(selectedProfile.required_amount || 0) > 0
+                            ? Math.min(
+                                100,
+                                Math.round(
+                                  (Number(selectedProfile.collected_amount || 0) /
+                                    Number(selectedProfile.required_amount || 1)) *
+                                    100
+                                )
+                              )
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {selectedProfile.reason_for_assistance && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Reason for Assistance
+                    </p>
+                    <p className="text-sm font-semibold text-[#252525]">
+                      {selectedProfile.reason_for_assistance}
+                    </p>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Case Details
+                  </p>
+                  <p className="text-sm text-gray-700 whitespace-pre-line leading-relaxed">
+                    {selectedProfile.detailed_description}
+                  </p>
+                </div>
+
+                {selectedProfile.bank_details && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-1">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-amber-900">
+                      Bank / Payment Details
+                    </p>
+                    <p className="text-xs text-amber-950 whitespace-pre-line">
+                      {selectedProfile.bank_details}
+                    </p>
+                  </div>
+                )}
+
+                {/* Uploaded Photos, Reports & QR */}
+                {(selectedProfile.applicant_photo_url ||
+                  selectedProfile.medical_document_url ||
+                  selectedProfile.private_qr_url) && (
+                  <div className="space-y-3 border-t border-gray-100 pt-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Uploaded Photos, Reports &amp; QR (Click any image to enlarge)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {[
+                        { label: 'Applicant Photo', url: selectedProfile.applicant_photo_url },
+                        { label: 'Medical Report / Document', url: selectedProfile.medical_document_url },
+                        { label: 'Payment QR Code', url: selectedProfile.private_qr_url },
+                      ]
+                        .filter((item) => item.url && isSafeHttpUrl(item.url))
+                        .map((item) => {
+                          const isPdf = /\.pdf(\?|$)/i.test(item.url!);
+                          return (
+                            <div
+                              key={item.label}
+                              className="rounded-xl border border-gray-200 bg-white overflow-hidden flex flex-col"
+                            >
+                              {isPdf ? (
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="h-36 flex flex-col items-center justify-center gap-2 bg-gray-50 text-xs font-semibold text-[#026AA7] hover:bg-gray-100"
+                                >
+                                  <FileText className="h-8 w-8 text-[#D62828]" />
+                                  <span>Open PDF Report</span>
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setLightboxImage({ url: item.url!, title: item.label })}
+                                  className="h-36 w-full bg-gray-50 overflow-hidden cursor-zoom-in focus:outline-none"
+                                >
+                                  <img
+                                    src={item.url}
+                                    alt={item.label}
+                                    referrerPolicy="no-referrer"
+                                    className="h-full w-full object-cover hover:scale-105 transition-transform"
+                                  />
+                                </button>
+                              )}
+                              <div className="px-2.5 py-2 flex items-center justify-between gap-2 border-t border-gray-100">
+                                <span className="text-[11px] font-medium text-gray-700 truncate">
+                                  {item.label}
+                                </span>
+                                <a
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[11px] font-semibold text-[#026AA7] hover:underline shrink-0"
+                                >
+                                  Open
+                                </a>
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+                  <div className="text-xs text-gray-600">
+                    Questions? Call LBC Helpline:{' '}
+                    <a href={getTelHref(PRIMARY_PHONE)} className="font-mono-num font-bold text-[#A4161A] hover:underline">
+                      {PRIMARY_PHONE}
+                    </a>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="outline" onClick={() => setSelectedProfile(null)}>
+                      Close
+                    </Button>
+                    <Button
+                      disabled={selectedProfile.status === 'completed'}
+                      onClick={() => {
+                        const target = selectedProfile;
+                        setSelectedProfile(null);
+                        setSupportTarget(target);
+                      }}
+                    >
+                      {selectedProfile.status === 'completed' ? 'Goal Completed' : 'Support This Case'}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Full-Size Image Lightbox Viewer */}
+      <Dialog open={Boolean(lightboxImage)} onOpenChange={(open) => !open && setLightboxImage(null)}>
+        <DialogContent className="max-w-4xl p-2 bg-black/95 border-gray-800">
+          {lightboxImage && (
+            <div className="relative flex flex-col items-center">
+              <div className="w-full flex items-center justify-between px-3 py-2 text-white">
+                <span className="text-sm font-semibold">{lightboxImage.title}</span>
+                <div className="flex items-center gap-3">
+                  <a
+                    href={lightboxImage.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-sky-300 hover:underline"
+                  >
+                    Open Original
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                  <button
+                    type="button"
+                    aria-label="Close image preview"
+                    onClick={() => setLightboxImage(null)}
+                    className="rounded-full p-1 text-gray-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+              <img
+                src={lightboxImage.url}
+                alt={lightboxImage.title}
+                referrerPolicy="no-referrer"
+                className="max-h-[80vh] w-auto object-contain rounded-lg"
+              />
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

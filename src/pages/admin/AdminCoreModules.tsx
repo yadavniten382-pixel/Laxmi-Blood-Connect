@@ -1,5 +1,17 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, MapPin, Plus, Search, Trash2, Edit2 } from 'lucide-react';
+import {
+  CheckCircle2,
+  Edit2,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  FileText,
+  ImageIcon,
+  MapPin,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -9,18 +21,97 @@ import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
 import { useAuth } from '@/src/context/AuthContext';
-import { lbcApi } from '@/src/services/api';
-import { formatDate, getGoogleMapsDirectionUrl, parseGoogleMapsCoordinates } from '@/src/lib/utils';
-import type { AmbulanceService, BloodRequest, BloodRequestSummary, Donor, DonorApplication, MedicalFacility, Profile } from '@/src/types/lbc';
+import { lbcApi, resolvePrivateDocumentUrl } from '@/src/services/api';
+import { BLOOD_GROUPS, formatDate, getGoogleMapsDirectionUrl, parseGoogleMapsCoordinates } from '@/src/lib/utils';
+import type {
+  AmbulanceService,
+  BloodGroup,
+  BloodRequest,
+  BloodRequestSummary,
+  Donor,
+  DonorApplication,
+  DonorAvailability,
+  MedicalFacility,
+  Profile,
+} from '@/src/types/lbc';
+
+// Small helper component that resolves public or private Supabase storage paths into image thumbnails
+function RequestPhotoThumbnail({
+  rawUrl,
+  alt,
+  onClick,
+}: {
+  rawUrl?: string;
+  alt: string;
+  onClick: () => void;
+}) {
+  const [resolved, setResolved] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setResolved(null);
+    setFailed(false);
+    if (!rawUrl) return;
+    resolvePrivateDocumentUrl(rawUrl)
+      .then((url) => {
+        if (active) setResolved(url);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [rawUrl]);
+
+  if (!rawUrl) {
+    return <span className="text-gray-400 text-xs">—</span>;
+  }
+
+  const isPdf = /\.pdf(\?|$)/i.test(rawUrl);
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className="group inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-1 pr-2.5 text-xs font-semibold text-[#026AA7] hover:border-[#D62828]/50 hover:bg-red-50/40 cursor-pointer transition-colors"
+      title="View uploaded form / photo"
+    >
+      {isPdf ? (
+        <span className="flex h-9 w-9 items-center justify-center rounded bg-red-100 text-[#A4161A] shrink-0">
+          <FileText className="h-4 w-4" />
+        </span>
+      ) : resolved && !failed ? (
+        <img
+          src={resolved}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="h-9 w-9 rounded object-cover bg-white shrink-0 border border-gray-200"
+        />
+      ) : (
+        <span className="flex h-9 w-9 items-center justify-center rounded bg-gray-200 text-gray-500 shrink-0">
+          <ImageIcon className="h-4 w-4" />
+        </span>
+      )}
+      <span className="whitespace-nowrap">{isPdf ? 'View PDF' : 'View Photo'}</span>
+    </button>
+  );
+}
 
 // ============================================================================
 // 2. USER MANAGEMENT
 // ============================================================================
 export function AdminUsersPage() {
-  const { isSuperAdmin } = useAuth();
+  const { user: currentUser, isSuperAdmin } = useAuth();
   const [users, setUsers] = useState<Profile[]>([]);
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
+  const [deleteUserTarget, setDeleteUserTarget] = useState<Profile | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -38,23 +129,33 @@ export function AdminUsersPage() {
     load();
   }, []);
 
-  const filtered = users.filter(
-    (u) =>
-      (u.full_name || '').toLowerCase().includes(q.toLowerCase()) ||
-      (u.email || '').toLowerCase().includes(q.toLowerCase()) ||
-      (u.phone || '').toLowerCase().includes(q.toLowerCase())
-  );
+  const needle = q.trim().toLowerCase();
+  const filtered = users.filter((u) => {
+    if (!needle) return true;
+    return (
+      (u.full_name || '').toLowerCase().includes(needle) ||
+      (u.email || '').toLowerCase().includes(needle) ||
+      (u.phone || '').toLowerCase().includes(needle) ||
+      (u.nagrita_number || '').toLowerCase().includes(needle) ||
+      (u.blood_group || '').toLowerCase().includes(needle)
+    );
+  });
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-[#252525]">User Management</h1>
-          <p className="text-sm text-gray-600">View and manage registered user accounts.</p>
+          <p className="text-sm text-gray-600">View, search, suspend, or delete registered user accounts from the database.</p>
         </div>
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full sm:w-72">
           <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
-          <Input className="pl-9" placeholder="Search users..." value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input
+            className="pl-9"
+            placeholder="Search name, email, phone, blood group..."
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
         </div>
       </div>
 
@@ -84,51 +185,85 @@ export function AdminUsersPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((u) => (
-                    <tr key={u.id}>
-                      <td className="py-3 pr-4 font-semibold">{u.full_name}</td>
-                      <td className="py-3 pr-4 text-gray-600">{u.email}</td>
-                      <td className="py-3 pr-4 font-mono-num text-gray-700">{u.phone || '—'}</td>
-                      <td className="py-3 pr-4 text-gray-700">
-                        {u.blood_group || '—'}
-                        {typeof u.age === 'number' ? ` · ${u.age}y` : ''}
-                      </td>
-                      <td className="py-3 pr-4 font-mono-num text-gray-700">{u.nagrita_number || '—'}</td>
-                      <td className="py-3 pr-4">
-                        <span className={u.is_active ? 'text-emerald-700 font-semibold' : 'text-gray-500'}>
-                          {u.is_active ? 'Active' : 'Suspended'}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 font-mono-num text-gray-600">
-                        {u.created_at ? formatDate(u.created_at) : '—'}
-                      </td>
-                      <td className="py-3">
-                        {isSuperAdmin && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={async () => {
-                              try {
-                                await lbcApi.updateAdminUserRole(u.id, { is_active: !u.is_active });
-                                toast.success(u.is_active ? 'User deactivated' : 'User activated');
-                                load();
-                              } catch (err: any) {
-                                toast.error(err.message || 'Failed to update user status');
-                              }
-                            }}
-                          >
-                            {u.is_active ? 'Deactivate' : 'Activate'}
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                  filtered.map((u) => {
+                    const isSelf = currentUser?.id === u.id;
+                    const isSuper = u.role === 'super_admin';
+                    return (
+                      <tr key={u.id}>
+                        <td className="py-3 pr-4 font-semibold">{u.full_name}</td>
+                        <td className="py-3 pr-4 text-gray-600">{u.email}</td>
+                        <td className="py-3 pr-4 font-mono-num text-gray-700">{u.phone || '—'}</td>
+                        <td className="py-3 pr-4 text-gray-700">
+                          {u.blood_group || '—'}
+                          {typeof u.age === 'number' ? ` · ${u.age}y` : ''}
+                        </td>
+                        <td className="py-3 pr-4 font-mono-num text-gray-700">{u.nagrita_number || '—'}</td>
+                        <td className="py-3 pr-4">
+                          <span className={u.is_active ? 'text-emerald-700 font-semibold' : 'text-gray-500'}>
+                            {u.is_active ? 'Active' : 'Suspended'}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4 font-mono-num text-gray-600">
+                          {u.created_at ? formatDate(u.created_at) : '—'}
+                        </td>
+                        <td className="py-3">
+                          <div className="flex items-center gap-1.5">
+                            {isSuperAdmin && !isSelf && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  try {
+                                    await lbcApi.updateAdminUserRole(u.id, { is_active: !u.is_active });
+                                    toast.success(u.is_active ? 'User deactivated' : 'User activated');
+                                    load();
+                                  } catch (err: any) {
+                                    toast.error(err.message || 'Failed to update user status');
+                                  }
+                                }}
+                              >
+                                {u.is_active ? 'Deactivate' : 'Activate'}
+                              </Button>
+                            )}
+                            {!isSelf && !isSuper && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label={`Delete user ${u.full_name}`}
+                                onClick={() => setDeleteUserTarget(u)}
+                              >
+                                <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(deleteUserTarget)}
+        onOpenChange={(o) => !o && setDeleteUserTarget(null)}
+        title="Delete User Data"
+        description={`Permanently delete ${deleteUserTarget?.full_name || 'this user'} (${deleteUserTarget?.email || ''}) from the database? This cannot be undone.`}
+        confirmLabel="Delete User"
+        onConfirm={async () => {
+          if (!deleteUserTarget) return;
+          try {
+            await lbcApi.deleteAdminUser(deleteUserTarget.id);
+            toast.success('User deleted from database');
+            load();
+          } catch (err: any) {
+            toast.error(err.message || 'Failed to delete user');
+          }
+        }}
+      />
     </div>
   );
 }
@@ -140,10 +275,40 @@ export function AdminDonorsPage() {
   const [applications, setApplications] = useState<DonorApplication[]>([]);
   const [donors, setDonors] = useState<Donor[]>([]);
   const [q, setQ] = useState('');
+  const [appQ, setAppQ] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [deleteAppId, setDeleteAppId] = useState<string | null>(null);
+  const [editingDonor, setEditingDonor] = useState<Donor | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [donorForm, setDonorForm] = useState({
+    full_name: '',
+    blood_group: 'O+' as BloodGroup,
+    age: '',
+    phone: '',
+    email: '',
+    province_id: '',
+    district_id: '',
+    municipality_id: '',
+    ward_id: '',
+    address: '',
+    temporary_same_as_permanent: true,
+    temporary_province_id: '',
+    temporary_district_id: '',
+    temporary_municipality_id: '',
+    temporary_ward_id: '',
+    temporary_address: '',
+    last_donation_date: '',
+    availability: 'available' as DonorAvailability,
+    total_donations: '1',
+    description: '',
+    public_display_consent: true,
+    show_phone_publicly: true,
+    show_email_publicly: false,
+    is_verified: true,
+    is_featured: false,
+  });
   const [page, setPage] = useState(1);
-  const pageSize = 8;
+  const pageSize = 10;
 
   const load = async () => {
     try {
@@ -159,54 +324,202 @@ export function AdminDonorsPage() {
     load();
   }, []);
 
-  const filteredDonors = donors.filter(
-    (d) =>
-      d.full_name.toLowerCase().includes(q.toLowerCase()) ||
-      d.blood_group.toLowerCase().includes(q.toLowerCase())
-  );
+  const openEditDonor = (d: Donor) => {
+    setEditingDonor(d);
+    setDonorForm({
+      full_name: d.full_name || '',
+      blood_group: d.blood_group || 'O+',
+      age: d.age ? String(d.age) : '',
+      phone: d.phone || '',
+      email: d.email || '',
+      province_id: d.province_id || '',
+      district_id: d.district_id || '',
+      municipality_id: d.municipality_id || '',
+      ward_id: d.ward_id || '',
+      address: d.address || '',
+      temporary_same_as_permanent: d.temporary_same_as_permanent !== false,
+      temporary_province_id: d.temporary_province_id || '',
+      temporary_district_id: d.temporary_district_id || '',
+      temporary_municipality_id: d.temporary_municipality_id || '',
+      temporary_ward_id: d.temporary_ward_id || '',
+      temporary_address: d.temporary_address || '',
+      last_donation_date: d.last_donation_date ? String(d.last_donation_date).slice(0, 10) : '',
+      availability: d.availability || 'available',
+      total_donations: String(d.total_donations ?? 1),
+      description: d.description || '',
+      public_display_consent: Boolean(d.public_display_consent),
+      show_phone_publicly: Boolean(d.show_phone_publicly),
+      show_email_publicly: Boolean(d.show_email_publicly),
+      is_verified: Boolean(d.is_verified),
+      is_featured: Boolean(d.is_featured),
+    });
+  };
+
+  const handleSaveDonor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDonor) return;
+    if (!donorForm.full_name.trim()) {
+      toast.error('Donor name is required.');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      await lbcApi.updateAdminDonor(editingDonor.id, {
+        full_name: donorForm.full_name.trim(),
+        blood_group: donorForm.blood_group,
+        age: donorForm.age ? Number(donorForm.age) : undefined,
+        phone: donorForm.phone.trim(),
+        email: donorForm.email.trim(),
+        province_id: donorForm.province_id,
+        district_id: donorForm.district_id,
+        municipality_id: donorForm.municipality_id,
+        ward_id: donorForm.ward_id,
+        address: donorForm.address.trim(),
+        temporary_same_as_permanent: donorForm.temporary_same_as_permanent,
+        temporary_province_id: donorForm.temporary_same_as_permanent ? '' : donorForm.temporary_province_id,
+        temporary_district_id: donorForm.temporary_same_as_permanent ? '' : donorForm.temporary_district_id,
+        temporary_municipality_id: donorForm.temporary_same_as_permanent ? '' : donorForm.temporary_municipality_id,
+        temporary_ward_id: donorForm.temporary_same_as_permanent ? '' : donorForm.temporary_ward_id,
+        temporary_address: donorForm.temporary_same_as_permanent ? '' : donorForm.temporary_address.trim(),
+        last_donation_date: donorForm.last_donation_date || undefined,
+        availability: donorForm.availability,
+        total_donations: Number(donorForm.total_donations || 0),
+        description: donorForm.description.trim(),
+        public_display_consent: donorForm.public_display_consent,
+        show_phone_publicly: donorForm.show_phone_publicly,
+        show_email_publicly: donorForm.show_email_publicly,
+        is_verified: donorForm.is_verified,
+        is_featured: donorForm.is_featured,
+      });
+      toast.success('Donor details updated successfully');
+      setEditingDonor(null);
+      load();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update donor');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const appNeedle = appQ.trim().toLowerCase();
+  const filteredApps = applications.filter((a) => {
+    if (!appNeedle) return true;
+    return (
+      (a.full_name || '').toLowerCase().includes(appNeedle) ||
+      (a.blood_group || '').toLowerCase().includes(appNeedle) ||
+      (a.phone || '').toLowerCase().includes(appNeedle) ||
+      (a.email || '').toLowerCase().includes(appNeedle) ||
+      (a.address || '').toLowerCase().includes(appNeedle) ||
+      (a.nagrita_number || '').toLowerCase().includes(appNeedle) ||
+      (a.status || '').toLowerCase().includes(appNeedle)
+    );
+  });
+
+  const donorNeedle = q.trim().toLowerCase();
+  const filteredDonors = donors.filter((d) => {
+    if (!donorNeedle) return true;
+    return (
+      (d.full_name || '').toLowerCase().includes(donorNeedle) ||
+      (d.blood_group || '').toLowerCase().includes(donorNeedle) ||
+      (d.phone || '').toLowerCase().includes(donorNeedle) ||
+      (d.email || '').toLowerCase().includes(donorNeedle) ||
+      (d.district_name || '').toLowerCase().includes(donorNeedle) ||
+      (d.municipality_name || '').toLowerCase().includes(donorNeedle) ||
+      (d.address || '').toLowerCase().includes(donorNeedle) ||
+      (d.availability || '').toLowerCase().includes(donorNeedle)
+    );
+  });
   const totalPages = Math.max(1, Math.ceil(filteredDonors.length / pageSize));
-  const pagedDonors = filteredDonors.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = Math.min(page, totalPages);
+  const pagedDonors = filteredDonors.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div className="space-y-8">
       <div>
         <h1 className="font-display text-2xl font-bold text-[#252525]">Donor Management</h1>
-        <p className="text-sm text-gray-600">Review pending donor applications and manage approved directory profiles.</p>
+        <p className="text-sm text-gray-600">
+          Search, edit, approve, delete, or override public portal visibility for donors. Setting a donor to <strong>Available</strong> automatically shows them in the public Donor Directory.
+        </p>
       </div>
 
       {/* Pending Applications */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Pending & Recent Donor Applications ({applications.length})</CardTitle>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <CardTitle className="text-base">
+            Pending &amp; Recent Donor Applications ({filteredApps.length})
+          </CardTitle>
+          <div className="relative w-full sm:w-72">
+            <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
+            <Input
+              className="pl-9"
+              placeholder="Search applications..."
+              value={appQ}
+              onChange={(e) => setAppQ(e.target.value)}
+            />
+          </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {applications.length === 0 ? (
-            <p className="text-sm text-gray-500">No donor applications in queue.</p>
+          {filteredApps.length === 0 ? (
+            <p className="text-sm text-gray-500">No donor applications match your search.</p>
           ) : (
-            applications.map((app) => (
-              <div key={app.id} className="rounded-lg border border-gray-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            filteredApps.map((app) => (
+              <div
+                key={app.id}
+                className="rounded-lg border border-gray-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+              >
                 <div className="space-y-1">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <span className="font-semibold text-[#252525]">{app.full_name}</span>
                     <span className="font-mono-num font-bold text-[#D62828]">{app.blood_group}</span>
                     <StatusTag status={app.status} />
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        app.public_display_consent ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {app.public_display_consent ? 'User consented to public display' : 'No user consent (admin can allow)'}
+                    </span>
                   </div>
                   <p className="text-xs text-gray-600">
                     {app.age ? `Age: ${app.age} · ` : ''}Tel: {app.phone} · Permanent: {app.address}
                     {app.temporary_same_as_permanent === false && app.temporary_address
                       ? ` · Temp: ${app.temporary_address}`
                       : ''}
-                    {` · Consent: ${app.public_display_consent ? 'Yes' : 'No'}`}
                     {app.nagrita_number ? ` · Nagrita: ${app.nagrita_number}` : ''}
                   </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!app.public_display_consent && app.status !== 'approved' && (
+                    <Button
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          await lbcApi.reviewDonorApplication(app.id, 'approved', 'Approved & allowed publicly by admin', true);
+                          toast.success('Donor approved & published to public portal');
+                          load();
+                        } catch (err: any) {
+                          toast.error(err.message || 'Failed to approve donor');
+                        }
+                      }}
+                    >
+                      Approve &amp; Show Public
+                    </Button>
+                  )}
                   <Button
                     size="sm"
+                    variant={!app.public_display_consent ? 'outline' : 'default'}
                     onClick={async () => {
-                      await lbcApi.reviewDonorApplication(app.id, 'approved');
-                      toast.success('Donor approved');
-                      load();
+                      try {
+                        await lbcApi.reviewDonorApplication(app.id, 'approved');
+                        toast.success(
+                          app.public_display_consent
+                            ? 'Donor approved & live in public directory'
+                            : 'Donor approved (hidden from public until enabled)'
+                        );
+                        load();
+                      } catch (err: any) {
+                        toast.error(err.message || 'Failed to approve donor');
+                      }
                     }}
                     disabled={app.status === 'approved'}
                   >
@@ -216,9 +529,13 @@ export function AdminDonorsPage() {
                     size="sm"
                     variant="outline"
                     onClick={async () => {
-                      await lbcApi.reviewDonorApplication(app.id, 'rejected', 'Verification incomplete');
-                      toast.success('Application rejected');
-                      load();
+                      try {
+                        await lbcApi.reviewDonorApplication(app.id, 'rejected', 'Verification incomplete');
+                        toast.success('Application rejected');
+                        load();
+                      } catch (err: any) {
+                        toast.error(err.message || 'Failed to reject application');
+                      }
                     }}
                     disabled={app.status === 'rejected'}
                   >
@@ -243,15 +560,18 @@ export function AdminDonorsPage() {
       <Card>
         <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <CardTitle className="text-base">Approved Donors ({filteredDonors.length})</CardTitle>
-          <Input
-            className="w-full sm:w-64"
-            placeholder="Filter by name or blood group..."
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
-            }}
-          />
+          <div className="relative w-full sm:w-80">
+            <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
+            <Input
+              className="pl-9"
+              placeholder="Search name, phone, blood group, district..."
+              value={q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
         </CardHeader>
         <CardContent className="overflow-x-auto space-y-4">
           <table className="w-full text-left text-xs">
@@ -259,70 +579,384 @@ export function AdminDonorsPage() {
               <tr className="border-b border-gray-200 text-gray-500">
                 <th className="py-2 pr-4">Donor</th>
                 <th className="py-2 pr-4">Blood Group</th>
+                <th className="py-2 pr-4">Contact</th>
                 <th className="py-2 pr-4">Location</th>
                 <th className="py-2 pr-4">Availability</th>
+                <th className="py-2 pr-4">Public Portal</th>
                 <th className="py-2 pr-4">Featured</th>
                 <th className="py-2">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {pagedDonors.map((d) => (
-                <tr key={d.id}>
-                  <td className="py-3 pr-4 font-semibold">{d.full_name}</td>
-                  <td className="py-3 pr-4 font-mono-num font-bold text-[#D62828]">{d.blood_group}</td>
-                  <td className="py-3 pr-4 text-gray-600">{d.municipality_name || d.address}</td>
-                  <td className="py-3 pr-4">
-                    <SelectField
-                      className="h-8 text-xs w-36"
-                      value={d.availability}
-                      onChange={async (e) => {
-                        await lbcApi.updateAdminDonor(d.id, { availability: e.target.value as any });
-                        toast.success('Updated availability');
-                        load();
-                      }}
-                    >
-                      <option value="available">Available</option>
-                      <option value="recently_donated">Recently Donated</option>
-                      <option value="unavailable">Unavailable</option>
-                    </SelectField>
-                  </td>
-                  <td className="py-3 pr-4">
-                    <Button
-                      size="sm"
-                      variant={d.is_featured ? 'secondary' : 'outline'}
-                      onClick={async () => {
-                        await lbcApi.updateAdminDonor(d.id, { is_featured: !d.is_featured });
-                        load();
-                      }}
-                    >
-                      {d.is_featured ? 'Featured' : 'Standard'}
-                    </Button>
-                  </td>
-                  <td className="py-3">
-                    <Button size="sm" variant="ghost" onClick={() => setDeleteId(d.id)}>
-                      <Trash2 className="h-4 w-4 text-[#A4161A]" />
-                    </Button>
+              {pagedDonors.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-gray-500">
+                    No donors match your search.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                pagedDonors.map((d) => (
+                  <tr key={d.id}>
+                    <td className="py-3 pr-4">
+                      <div className="font-semibold text-[#252525]">{d.full_name}</div>
+                      {d.age ? <div className="text-[11px] text-gray-500">Age: {d.age}</div> : null}
+                    </td>
+                    <td className="py-3 pr-4 font-mono-num font-bold text-[#D62828]">{d.blood_group}</td>
+                    <td className="py-3 pr-4 font-mono-num text-gray-700">
+                      <div>{d.phone || '—'}</div>
+                      {d.email ? <div className="text-[11px] text-gray-500 truncate max-w-[160px]">{d.email}</div> : null}
+                    </td>
+                    <td className="py-3 pr-4 text-gray-600">
+                      {d.municipality_name || d.district_name || d.address || '—'}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <SelectField
+                        className="h-8 text-xs w-36"
+                        value={d.availability}
+                        onChange={async (e) => {
+                          const nextAvail = e.target.value as DonorAvailability;
+                          try {
+                            const patch: Partial<Donor> =
+                              nextAvail === 'available'
+                                ? { availability: nextAvail, public_display_consent: true }
+                                : { availability: nextAvail };
+                            await lbcApi.updateAdminDonor(d.id, patch);
+                            toast.success(
+                              nextAvail === 'available'
+                                ? 'Marked Available & published to public donor portal'
+                                : 'Updated donor availability'
+                            );
+                            load();
+                          } catch (err: any) {
+                            toast.error(err.message || 'Failed to update availability');
+                          }
+                        }}
+                      >
+                        <option value="available">Available</option>
+                        <option value="recently_donated">Recently Donated</option>
+                        <option value="unavailable">Unavailable</option>
+                      </SelectField>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <Button
+                        size="sm"
+                        variant={d.public_display_consent ? 'default' : 'outline'}
+                        className="h-8 text-xs"
+                        onClick={async () => {
+                          try {
+                            const nextVisible = !d.public_display_consent;
+                            await lbcApi.updateAdminDonor(d.id, {
+                              public_display_consent: nextVisible,
+                            });
+                            toast.success(
+                              nextVisible
+                                ? 'Donor is now visible in the public Donor Directory'
+                                : 'Donor hidden from public Donor Directory'
+                            );
+                            load();
+                          } catch (err: any) {
+                            toast.error(err.message || 'Failed to update public visibility');
+                          }
+                        }}
+                      >
+                        {d.public_display_consent ? (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            Shown
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            Hidden
+                          </>
+                        )}
+                      </Button>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <Button
+                        size="sm"
+                        variant={d.is_featured ? 'secondary' : 'outline'}
+                        className="h-8 text-xs"
+                        onClick={async () => {
+                          try {
+                            await lbcApi.updateAdminDonor(d.id, { is_featured: !d.is_featured });
+                            load();
+                          } catch (err: any) {
+                            toast.error(err.message || 'Failed to update featured status');
+                          }
+                        }}
+                      >
+                        {d.is_featured ? 'Featured' : 'Standard'}
+                      </Button>
+                    </td>
+                    <td className="py-3">
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8"
+                          aria-label={`Edit donor ${d.full_name}`}
+                          onClick={() => openEditDonor(d)}
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Delete donor ${d.full_name}`}
+                          onClick={() => setDeleteId(d.id)}
+                        >
+                          <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
 
           <div className="flex items-center justify-between text-xs text-gray-600 pt-2">
-            <span>Page {page} of {totalPages}</span>
+            <span>Page {safePage} of {totalPages}</span>
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Prev</Button>
-              <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
+              <Button size="sm" variant="outline" disabled={safePage <= 1} onClick={() => setPage((p) => p - 1)}>Prev</Button>
+              <Button size="sm" variant="outline" disabled={safePage >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>
             </div>
           </div>
         </CardContent>
       </Card>
 
+      {/* Edit Donor Dialog */}
+      <Dialog open={Boolean(editingDonor)} onOpenChange={(o) => !o && setEditingDonor(null)}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl">
+              Edit Donor — {editingDonor?.full_name}
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveDonor} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="mb-1 block text-xs font-medium">Full Name *</label>
+                <Input
+                  required
+                  value={donorForm.full_name}
+                  onChange={(e) => setDonorForm((f) => ({ ...f, full_name: e.target.value }))}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Blood Group *</label>
+                  <SelectField
+                    value={donorForm.blood_group}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, blood_group: e.target.value as BloodGroup }))}
+                  >
+                    {BLOOD_GROUPS.map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </SelectField>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Age</label>
+                  <Input
+                    type="number"
+                    min={18}
+                    max={65}
+                    value={donorForm.age}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, age: e.target.value }))}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Phone Number</label>
+                <Input
+                  value={donorForm.phone}
+                  onChange={(e) => setDonorForm((f) => ({ ...f, phone: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Email Address</label>
+                <Input
+                  type="email"
+                  value={donorForm.email}
+                  onChange={(e) => setDonorForm((f) => ({ ...f, email: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Availability</label>
+                <SelectField
+                  value={donorForm.availability}
+                  onChange={(e) => {
+                    const avail = e.target.value as DonorAvailability;
+                    setDonorForm((f) => ({
+                      ...f,
+                      availability: avail,
+                      public_display_consent: avail === 'available' ? true : f.public_display_consent,
+                    }));
+                  }}
+                >
+                  <option value="available">Available</option>
+                  <option value="recently_donated">Recently Donated</option>
+                  <option value="unavailable">Unavailable</option>
+                </SelectField>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Last Donation</label>
+                  <Input
+                    type="date"
+                    value={donorForm.last_donation_date}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, last_donation_date: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Total Donations</label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={donorForm.total_donations}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, total_donations: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-gray-100 pt-3">
+              <p className="text-xs font-semibold text-gray-700">Permanent Location</p>
+              <LocationSelector
+                provinceId={donorForm.province_id}
+                districtId={donorForm.district_id}
+                municipalityId={donorForm.municipality_id}
+                wardId={donorForm.ward_id}
+                includeWard
+                onChange={(loc) =>
+                  setDonorForm((f) => ({
+                    ...f,
+                    province_id: loc.provinceId,
+                    district_id: loc.districtId,
+                    municipality_id: loc.municipalityId,
+                    ward_id: loc.wardId || '',
+                  }))
+                }
+              />
+              <div>
+                <label className="mb-1 block text-xs font-medium">Permanent Street / Tole Address</label>
+                <Input
+                  value={donorForm.address}
+                  onChange={(e) => setDonorForm((f) => ({ ...f, address: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-gray-100 pt-3">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={donorForm.temporary_same_as_permanent}
+                  onChange={(e) => setDonorForm((f) => ({ ...f, temporary_same_as_permanent: e.target.checked }))}
+                />
+                Temporary address same as permanent address
+              </label>
+              {!donorForm.temporary_same_as_permanent && (
+                <>
+                  <LocationSelector
+                    provinceId={donorForm.temporary_province_id}
+                    districtId={donorForm.temporary_district_id}
+                    municipalityId={donorForm.temporary_municipality_id}
+                    wardId={donorForm.temporary_ward_id}
+                    includeWard
+                    onChange={(loc) =>
+                      setDonorForm((f) => ({
+                        ...f,
+                        temporary_province_id: loc.provinceId,
+                        temporary_district_id: loc.districtId,
+                        temporary_municipality_id: loc.municipalityId,
+                        temporary_ward_id: loc.wardId || '',
+                      }))
+                    }
+                  />
+                  <Input
+                    placeholder="Temporary street / tole address"
+                    value={donorForm.temporary_address}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, temporary_address: e.target.value }))}
+                  />
+                </>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium">Notes / Description</label>
+              <Textarea
+                rows={2}
+                value={donorForm.description}
+                onChange={(e) => setDonorForm((f) => ({ ...f, description: e.target.value }))}
+              />
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-gray-50 p-3.5 space-y-2">
+              <p className="text-xs font-semibold text-gray-800">Public Portal &amp; Privacy Controls</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={donorForm.public_display_consent}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, public_display_consent: e.target.checked }))}
+                  />
+                  Show in Public Donor Portal (admin override allowed)
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={donorForm.show_phone_publicly}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, show_phone_publicly: e.target.checked }))}
+                  />
+                  Show phone number publicly
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={donorForm.show_email_publicly}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, show_email_publicly: e.target.checked }))}
+                  />
+                  Show email address publicly
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={donorForm.is_verified}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, is_verified: e.target.checked }))}
+                  />
+                  Verified Donor badge
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={donorForm.is_featured}
+                    onChange={(e) => setDonorForm((f) => ({ ...f, is_featured: e.target.checked }))}
+                  />
+                  Feature on homepage
+                </label>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setEditingDonor(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingEdit}>
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <ConfirmDialog
         open={Boolean(deleteId)}
         onOpenChange={(o) => !o && setDeleteId(null)}
         title="Delete Donor Record"
-        description="This permanently removes the donor profile from the public directory."
+        description="This permanently removes the donor profile from the public directory and database."
         confirmLabel="Delete Donor"
         onConfirm={async () => {
           if (deleteId) {
@@ -364,6 +998,7 @@ export function AdminDonorsPage() {
 // ============================================================================
 export function AdminBloodRequestsPage() {
   const [requests, setRequests] = useState<BloodRequest[]>([]);
+  const [q, setQ] = useState('');
   const [summary, setSummary] = useState<BloodRequestSummary>({
     pending: 0,
     verified: 0,
@@ -373,12 +1008,22 @@ export function AdminBloodRequestsPage() {
     total_handled: 0,
   });
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<BloodRequest | null>(null);
+  const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
+  const [selectedPhotoLoading, setSelectedPhotoLoading] = useState(false);
+  const [selectedPhotoError, setSelectedPhotoError] = useState<string | null>(null);
+  const [adminNotesDraft, setAdminNotesDraft] = useState('');
+  const [savingNotes, setSavingNotes] = useState(false);
 
   const load = async () => {
     try {
       const res = await lbcApi.getAdminBloodRequests();
       setRequests(res.requests);
       if (res.summary) setSummary(res.summary);
+      setSelectedRequest((prev) => {
+        if (!prev) return null;
+        return res.requests.find((x) => x.id === prev.id) || null;
+      });
     } catch (err: any) {
       toast.error(err.message || 'Failed to load blood requests');
     }
@@ -387,6 +1032,39 @@ export function AdminBloodRequestsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedRequest) {
+      setSelectedPhotoUrl(null);
+      setSelectedPhotoError(null);
+      setSelectedPhotoLoading(false);
+      return;
+    }
+    setAdminNotesDraft(selectedRequest.admin_notes || '');
+    const raw = selectedRequest.requisition_photo_url;
+    if (!raw) {
+      setSelectedPhotoUrl(null);
+      setSelectedPhotoError(null);
+      setSelectedPhotoLoading(false);
+      return;
+    }
+    setSelectedPhotoLoading(true);
+    setSelectedPhotoError(null);
+    resolvePrivateDocumentUrl(raw)
+      .then((url) => {
+        if (active) setSelectedPhotoUrl(url);
+      })
+      .catch((err: any) => {
+        if (active) setSelectedPhotoError(err?.message || 'Unable to load uploaded photo.');
+      })
+      .finally(() => {
+        if (active) setSelectedPhotoLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedRequest?.id, selectedRequest?.requisition_photo_url]);
 
   const updateStatus = async (id: string, status: BloodRequest['status']) => {
     try {
@@ -404,13 +1082,58 @@ export function AdminBloodRequestsPage() {
     }
   };
 
+  const handleSaveNotes = async () => {
+    if (!selectedRequest) return;
+    setSavingNotes(true);
+    try {
+      await lbcApi.updateAdminBloodRequest(selectedRequest.id, { admin_notes: adminNotesDraft.trim() });
+      toast.success('Admin notes saved');
+      load();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to save admin notes');
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const needle = q.trim().toLowerCase();
+  const filteredRequests = requests.filter((r) => {
+    if (!needle) return true;
+    return (
+      (r.patient_name || '').toLowerCase().includes(needle) ||
+      (r.hospital_name || '').toLowerCase().includes(needle) ||
+      (r.required_blood_group || '').toLowerCase().includes(needle) ||
+      (r.blood_component || '').toLowerCase().includes(needle) ||
+      (r.location || '').toLowerCase().includes(needle) ||
+      (r.contact_details || '').toLowerCase().includes(needle) ||
+      (r.nagrita_number || '').toLowerCase().includes(needle) ||
+      (r.status || '').toLowerCase().includes(needle) ||
+      (r.urgency || '').toLowerCase().includes(needle)
+    );
+  });
+
+  const isSelectedPdf = Boolean(
+    selectedRequest?.requisition_photo_url && /\.pdf(\?|$)/i.test(selectedRequest.requisition_photo_url)
+  );
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-[#252525]">Blood Request Management</h1>
-        <p className="text-sm text-gray-600 mt-1">
-          Changes here instantly update the public counters. Requests marked <strong>Verified</strong> appear with full details and contact numbers on the public <strong>SOS Help</strong> page until fulfilled or cancelled.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">Blood Request Management</h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Click any requester row or photo to open the full details pop-up with all submitted fields and uploaded photos. Requests marked <strong>Verified</strong> appear live on the public <strong>SOS Help</strong> page.
+          </p>
+        </div>
+        <div className="relative w-full sm:w-72 shrink-0">
+          <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
+          <Input
+            className="pl-9"
+            placeholder="Search patient, hospital, phone, group..."
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </div>
       </div>
 
       {/* Live Public Counter Preview */}
@@ -437,8 +1160,8 @@ export function AdminBloodRequestsPage() {
 
       <Card>
         <CardContent className="pt-6 overflow-x-auto">
-          {requests.length === 0 ? (
-            <p className="text-sm text-gray-500">No blood requests submitted.</p>
+          {filteredRequests.length === 0 ? (
+            <p className="text-sm text-gray-500">No blood requests found.</p>
           ) : (
             <table className="w-full text-left text-sm">
               <thead>
@@ -446,18 +1169,33 @@ export function AdminBloodRequestsPage() {
                   <th className="py-2.5 pr-4">Patient</th>
                   <th className="py-2.5 pr-4">Group &amp; Units</th>
                   <th className="py-2.5 pr-4">Hospital / Dept &amp; Bed</th>
-                  <th className="py-2.5 pr-4">Request Form</th>
+                  <th className="py-2.5 pr-4">Uploaded Photo</th>
                   <th className="py-2.5 pr-4">Needed</th>
                   <th className="py-2.5 pr-4">Status</th>
                   <th className="py-2.5">Quick Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {requests.map((r) => (
-                  <tr key={r.id}>
+                {filteredRequests.map((r) => (
+                  <tr
+                    key={r.id}
+                    onClick={() => setSelectedRequest(r)}
+                    className="hover:bg-red-50/35 transition-colors cursor-pointer"
+                  >
                     <td className="py-3.5 pr-4">
-                      <div className="font-semibold">{r.patient_name}</div>
-                      <div className="text-xs text-gray-500">{r.location}</div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedRequest(r);
+                        }}
+                        className="text-left group cursor-pointer"
+                      >
+                        <div className="font-semibold text-[#1F242D] group-hover:text-[#D62828] group-hover:underline">
+                          {r.patient_name}
+                        </div>
+                        <div className="text-xs text-gray-500">{r.location}</div>
+                      </button>
                     </td>
                     <td className="py-3.5 pr-4">
                       <div className="font-mono-num font-bold text-[#D62828]">
@@ -468,6 +1206,9 @@ export function AdminBloodRequestsPage() {
                           {r.blood_component}
                         </div>
                       )}
+                      <div className="text-[11px] uppercase font-semibold text-gray-500 mt-0.5">
+                        {r.urgency}
+                      </div>
                     </td>
                     <td className="py-3.5 pr-4">
                       <div className="font-medium">{r.hospital_name}</div>
@@ -479,27 +1220,15 @@ export function AdminBloodRequestsPage() {
                       )}
                       <div className="text-xs text-gray-500">{r.contact_details}</div>
                     </td>
-                    <td className="py-3.5 pr-4 text-xs">
-                      {r.requisition_photo_url ? (
-                        r.requisition_photo_url.startsWith('http') ? (
-                          <a
-                            href={r.requisition_photo_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold text-[#026AA7] hover:underline"
-                          >
-                            View Form
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        ) : (
-                          <span className="font-medium text-emerald-700">Attached (Private)</span>
-                        )
-                      ) : (
-                        <span className="text-gray-400">—</span>
-                      )}
+                    <td className="py-3.5 pr-4">
+                      <RequestPhotoThumbnail
+                        rawUrl={r.requisition_photo_url}
+                        alt={`Blood request photo for ${r.patient_name}`}
+                        onClick={() => setSelectedRequest(r)}
+                      />
                     </td>
                     <td className="py-3.5 pr-4 font-mono-num text-xs">{formatDate(r.required_date)}</td>
-                    <td className="py-3.5 pr-4">
+                    <td className="py-3.5 pr-4" onClick={(e) => e.stopPropagation()}>
                       <SelectField
                         className="h-9 text-xs w-32"
                         value={r.status}
@@ -511,11 +1240,16 @@ export function AdminBloodRequestsPage() {
                         <option value="cancelled">Cancelled</option>
                       </SelectField>
                     </td>
-                    <td className="py-3.5">
-                      <div className="flex items-center gap-2">
+                    <td className="py-3.5" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center gap-1.5">
+                        <Button size="sm" variant="outline" onClick={() => setSelectedRequest(r)}>
+                          <Eye className="h-3.5 w-3.5" />
+                          Details
+                        </Button>
                         {r.status !== 'fulfilled' ? (
                           <Button size="sm" onClick={() => updateStatus(r.id, 'fulfilled')}>
-                            Mark Fulfilled
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Fulfilled
                           </Button>
                         ) : (
                           <Button size="sm" variant="outline" onClick={() => updateStatus(r.id, 'pending')}>
@@ -535,6 +1269,199 @@ export function AdminBloodRequestsPage() {
         </CardContent>
       </Card>
 
+      {/* Individual Blood Request Full Detail Pop-Up Modal */}
+      <Dialog open={Boolean(selectedRequest)} onOpenChange={(o) => !o && setSelectedRequest(null)}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          {selectedRequest && (
+            <>
+              <DialogHeader>
+                <div className="flex flex-wrap items-center gap-2.5 pr-6">
+                  <DialogTitle className="font-display text-2xl text-[#1F242D]">
+                    {selectedRequest.patient_name}
+                  </DialogTitle>
+                  <span className="font-mono-num rounded-md bg-red-50 border border-red-200 px-2.5 py-0.5 text-sm font-bold text-[#D62828]">
+                    {selectedRequest.required_blood_group} · {selectedRequest.units_needed} unit{selectedRequest.units_needed === 1 ? '' : 's'}
+                  </span>
+                  <StatusTag status={selectedRequest.status} />
+                </div>
+                <p className="text-xs text-gray-500">
+                  Submitted {selectedRequest.created_at ? formatDate(selectedRequest.created_at) : '—'} · Urgency: <strong className="uppercase">{selectedRequest.urgency}</strong>
+                </p>
+              </DialogHeader>
+
+              <div className="space-y-5 pt-2">
+                {/* Full Field Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Patient Name</p>
+                    <p className="font-semibold text-[#1F242D] mt-0.5">{selectedRequest.patient_name || '—'}</p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Blood Group &amp; Component</p>
+                    <p className="font-semibold text-[#D62828] mt-0.5">
+                      {selectedRequest.required_blood_group}
+                      {selectedRequest.blood_component ? ` · ${selectedRequest.blood_component}` : ' · Whole Blood / Not specified'}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Units Needed &amp; Urgency</p>
+                    <p className="font-semibold text-[#1F242D] mt-0.5">
+                      {selectedRequest.units_needed} unit(s) · <span className="capitalize">{selectedRequest.urgency}</span>
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Required Date</p>
+                    <p className="font-mono-num font-semibold text-[#1F242D] mt-0.5">{formatDate(selectedRequest.required_date)}</p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Hospital Name</p>
+                    <p className="font-semibold text-[#1F242D] mt-0.5">{selectedRequest.hospital_name || '—'}</p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Department / Bed Number</p>
+                    <p className="font-semibold text-[#1F242D] mt-0.5">
+                      {selectedRequest.department || '—'}
+                      {selectedRequest.bed_number ? ` · Bed: ${selectedRequest.bed_number}` : ''}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Contact Details</p>
+                    <p className="font-mono-num font-semibold text-[#1F242D] mt-0.5">{selectedRequest.contact_details || '—'}</p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Location / Address</p>
+                    <p className="font-semibold text-[#1F242D] mt-0.5">{selectedRequest.location || '—'}</p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Nagrita Number</p>
+                    <p className="font-mono-num font-semibold text-[#1F242D] mt-0.5">{selectedRequest.nagrita_number || '—'}</p>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Status</p>
+                    <div className="mt-1">
+                      <SelectField
+                        className="h-9 text-xs"
+                        value={selectedRequest.status}
+                        onChange={(e) => updateStatus(selectedRequest.id, e.target.value as BloodRequest['status'])}
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="verified">Verified (Open on SOS Help)</option>
+                        <option value="fulfilled">Fulfilled</option>
+                        <option value="cancelled">Cancelled</option>
+                      </SelectField>
+                    </div>
+                  </div>
+                </div>
+
+                {selectedRequest.additional_info && (
+                  <div className="rounded-lg border border-gray-200 bg-white p-3.5 text-sm">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-1">Additional Information</p>
+                    <p className="text-gray-800 whitespace-pre-wrap">{selectedRequest.additional_info}</p>
+                  </div>
+                )}
+
+                {/* Uploaded Photo / Hospital Request Form */}
+                <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-bold text-[#1F242D]">
+                      Uploaded Hospital Form / Photo
+                    </p>
+                    {selectedPhotoUrl && (
+                      <a
+                        href={selectedPhotoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#026AA7] hover:underline"
+                      >
+                        Open Full Size
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  {!selectedRequest.requisition_photo_url ? (
+                    <p className="text-xs text-gray-500">No photo or requisition form was uploaded for this request.</p>
+                  ) : selectedPhotoLoading ? (
+                    <div className="flex items-center justify-center py-10 text-xs text-gray-600 gap-2">
+                      <div className="h-5 w-5 rounded-full border-2 border-[#D62828]/25 border-t-[#D62828] animate-spin" />
+                      Loading uploaded photo securely...
+                    </div>
+                  ) : selectedPhotoError ? (
+                    <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-[#A4161A]">
+                      {selectedPhotoError}
+                    </div>
+                  ) : selectedPhotoUrl ? (
+                    isSelectedPdf ? (
+                      <div className="space-y-3">
+                        <iframe
+                          src={selectedPhotoUrl}
+                          title="Uploaded hospital blood request PDF"
+                          className="h-80 w-full rounded-lg border border-gray-200 bg-gray-50"
+                        />
+                        <Button asChild size="sm" variant="outline">
+                          <a href={selectedPhotoUrl} target="_blank" rel="noopener noreferrer">
+                            <ExternalLink className="h-4 w-4" />
+                            Open PDF in New Tab
+                          </a>
+                        </Button>
+                      </div>
+                    ) : (
+                      <a
+                        href={selectedPhotoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block overflow-hidden rounded-lg border border-gray-200 bg-gray-50"
+                      >
+                        <img
+                          src={selectedPhotoUrl}
+                          alt={`Uploaded blood request form for ${selectedRequest.patient_name}`}
+                          referrerPolicy="no-referrer"
+                          className="max-h-[420px] w-full object-contain mx-auto"
+                        />
+                      </a>
+                    )
+                  ) : null}
+                </div>
+
+                {/* Admin Notes */}
+                <div className="space-y-2 border-t border-gray-100 pt-3">
+                  <label className="block text-xs font-semibold text-gray-700">Admin Notes</label>
+                  <Textarea
+                    rows={2}
+                    placeholder="Add internal verification or follow-up notes..."
+                    value={adminNotesDraft}
+                    onChange={(e) => setAdminNotesDraft(e.target.value)}
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-[#A4161A]"
+                      onClick={() => {
+                        const id = selectedRequest.id;
+                        setSelectedRequest(null);
+                        setDeleteId(id);
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Delete Request
+                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Button type="button" variant="outline" onClick={() => setSelectedRequest(null)}>
+                        Close
+                      </Button>
+                      <Button type="button" onClick={handleSaveNotes} disabled={savingNotes}>
+                        {savingNotes ? 'Saving...' : 'Save Notes'}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <ConfirmDialog
         open={Boolean(deleteId)}
         onOpenChange={(o) => !o && setDeleteId(null)}
@@ -542,8 +1469,13 @@ export function AdminBloodRequestsPage() {
         description="Remove this blood request permanently?"
         onConfirm={async () => {
           if (deleteId) {
-            await lbcApi.deleteAdminBloodRequest(deleteId);
-            load();
+            try {
+              await lbcApi.deleteAdminBloodRequest(deleteId);
+              toast.success('Blood request deleted');
+              load();
+            } catch (err: any) {
+              toast.error(err.message || 'Failed to delete blood request');
+            }
           }
         }}
       />
@@ -1004,6 +1936,7 @@ export function AdminFacilitiesPage() {
 // ============================================================================
 export function AdminAmbulancesPage() {
   const [items, setItems] = useState<AmbulanceService[]>([]);
+  const [q, setQ] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AmbulanceService | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -1014,12 +1947,8 @@ export function AdminAmbulancesPage() {
     province_id: '',
     district_id: '',
     municipality_id: '',
-    address: '',
     service_details: '',
     availability_status: 'available',
-    google_maps_url: '',
-    latitude: '',
-    longitude: '',
     is_published: true,
   });
 
@@ -1030,12 +1959,8 @@ export function AdminAmbulancesPage() {
     province_id: '',
     district_id: '',
     municipality_id: '',
-    address: '',
     service_details: '',
     availability_status: 'available',
-    google_maps_url: '',
-    latitude: '',
-    longitude: '',
     is_published: true,
   };
   const [saving, setSaving] = useState(false);
@@ -1053,14 +1978,32 @@ export function AdminAmbulancesPage() {
     load();
   }, []);
 
+  const filteredItems = items.filter((a) => {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return true;
+    return [
+      a.service_name,
+      a.provider_name,
+      a.contact_number,
+      a.availability_status,
+      a.service_details,
+      a.district_name,
+      a.municipality_name,
+    ]
+      .filter(Boolean)
+      .some((v) => String(v).toLowerCase().includes(needle));
+  });
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
       const payload = {
         ...form,
-        latitude: form.latitude ? Number(form.latitude) : null,
-        longitude: form.longitude ? Number(form.longitude) : null,
+        address: '',
+        google_maps_url: '',
+        latitude: null,
+        longitude: null,
       };
       if (editing) {
         await lbcApi.updateAdminAmbulance(editing.id, payload);
@@ -1079,18 +2022,29 @@ export function AdminAmbulancesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-bold text-[#252525]">Ambulance Management</h1>
-        <Button
-          onClick={() => {
-            setEditing(null);
-            setForm(emptyForm);
-            setModalOpen(true);
-          }}
-        >
-          <Plus className="h-4 w-4" />
-          Add Ambulance
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="h-4 w-4 text-gray-400 absolute left-3 top-2.5" />
+            <Input
+              className="pl-9 h-9 w-64"
+              placeholder="Search service, provider, phone..."
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setForm(emptyForm);
+              setModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            Add Ambulance
+          </Button>
+        </div>
       </div>
 
       <Card>
@@ -1106,44 +2060,49 @@ export function AdminAmbulancesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {items.map((a) => (
-                <tr key={a.id}>
-                  <td className="py-3 pr-4 font-semibold">{a.service_name}</td>
-                  <td className="py-3 pr-4">{a.provider_name}</td>
-                  <td className="py-3 pr-4 font-mono-num">{a.contact_number}</td>
-                  <td className="py-3 pr-4"><StatusTag status={a.availability_status} /></td>
-                  <td className="py-3 flex gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setEditing(a);
-                        setForm({
-                          service_name: a.service_name,
-                          provider_name: a.provider_name,
-                          contact_number: a.contact_number,
-                          province_id: a.province_id || '',
-                          district_id: a.district_id || '',
-                          municipality_id: a.municipality_id || '',
-                          address: a.address,
-                          service_details: a.service_details || '',
-                          availability_status: a.availability_status,
-                          google_maps_url: a.google_maps_url || '',
-                          latitude: a.latitude != null ? String(a.latitude) : '',
-                          longitude: a.longitude != null ? String(a.longitude) : '',
-                          is_published: a.is_published,
-                        });
-                        setModalOpen(true);
-                      }}
-                    >
-                      <Edit2 className="h-4 w-4" />
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setDeleteId(a.id)}>
-                      <Trash2 className="h-4 w-4 text-[#A4161A]" />
-                    </Button>
+              {filteredItems.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-gray-500">
+                    No ambulance records match your search.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredItems.map((a) => (
+                  <tr key={a.id}>
+                    <td className="py-3 pr-4 font-semibold">{a.service_name}</td>
+                    <td className="py-3 pr-4">{a.provider_name}</td>
+                    <td className="py-3 pr-4 font-mono-num">{a.contact_number}</td>
+                    <td className="py-3 pr-4"><StatusTag status={a.availability_status} /></td>
+                    <td className="py-3 flex gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label="Edit ambulance"
+                        onClick={() => {
+                          setEditing(a);
+                          setForm({
+                            service_name: a.service_name,
+                            provider_name: a.provider_name,
+                            contact_number: a.contact_number,
+                            province_id: a.province_id || '',
+                            district_id: a.district_id || '',
+                            municipality_id: a.municipality_id || '',
+                            service_details: a.service_details || '',
+                            availability_status: a.availability_status,
+                            is_published: a.is_published,
+                          });
+                          setModalOpen(true);
+                        }}
+                      >
+                        <Edit2 className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="ghost" aria-label="Delete ambulance" onClick={() => setDeleteId(a.id)}>
+                        <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </CardContent>
@@ -1173,31 +2132,15 @@ export function AdminAmbulancesPage() {
               municipalityId={form.municipality_id}
               onChange={(next) => setForm((f) => ({ ...f, province_id: next.provinceId, district_id: next.districtId, municipality_id: next.municipalityId }))}
             />
-            <Input required placeholder="Dispatch Address" value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
             <Textarea rows={2} placeholder="Vehicle capabilities (ALS, oxygen, blood cooler)..." value={form.service_details} onChange={(e) => setForm((f) => ({ ...f, service_details: e.target.value }))} />
-            <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3 space-y-2.5">
-              <p className="text-xs font-semibold text-[#026AA7] flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5" />
-                Google Maps Dispatch Location &amp; GPS (Optional)
-              </p>
-              <Input
-                placeholder="Paste Google Maps link for this ambulance base"
-                value={form.google_maps_url}
-                onChange={(e) => {
-                  const url = e.target.value;
-                  const coords = parseGoogleMapsCoordinates(url);
-                  setForm((f) => ({
-                    ...f,
-                    google_maps_url: url,
-                    ...(coords ? { latitude: String(coords.lat), longitude: String(coords.lng) } : {}),
-                  }));
-                }}
+            <label className="inline-flex items-center gap-2 text-xs text-gray-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.is_published}
+                onChange={(e) => setForm((f) => ({ ...f, is_published: e.target.checked }))}
               />
-              <div className="grid grid-cols-2 gap-3">
-                <Input placeholder="GPS Latitude" value={form.latitude} onChange={(e) => setForm((f) => ({ ...f, latitude: e.target.value }))} />
-                <Input placeholder="GPS Longitude" value={form.longitude} onChange={(e) => setForm((f) => ({ ...f, longitude: e.target.value }))} />
-              </div>
-            </div>
+              Show in public ambulance directory
+            </label>
             <div className="flex justify-end">
               <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save Ambulance'}</Button>
             </div>
