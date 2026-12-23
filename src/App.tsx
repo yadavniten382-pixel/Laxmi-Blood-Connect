@@ -212,9 +212,12 @@ export default function App() {
                 </Route>
               </Route>
 
-              {/* Unified Admin & Super Admin Console */}
-              <Route path="/admin/login" element={<DeveloperLoginPage />} />
-              <Route element={<ProtectedRoute requireAdmin redirectTo="/admin/login" />}>
+              {/* Dedicated Login Portals (ONLY these two URLs open admin sign-in) */}
+              <Route path="/lbc/admin" element={<DeveloperLoginPage portalType="admin" />} />
+              <Route path="/lbc/superadmin" element={<DeveloperLoginPage portalType="super_admin" />} />
+
+              {/* Protected Admin & Super Admin Console */}
+              <Route element={<ProtectedRoute requireAdmin redirectTo="/" />}>
                 <Route path="/admin" element={<AdminLayout />}>
                   {/* Accessible by both Admin (limited) and Super Admin */}
                   <Route index element={<AdminOverviewPage />} />
@@ -247,10 +250,6 @@ export default function App() {
                 </Route>
               </Route>
 
-              {/* Legacy developer console links seamlessly route to unified /admin */}
-              <Route path="/lbc/developer/login" element={<Navigate to="/admin/login" replace />} />
-              <Route path="/lbc/developer" element={<Navigate to="/admin" replace />} />
-              <Route path="/lbc/developer/*" element={<Navigate to="/admin" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>

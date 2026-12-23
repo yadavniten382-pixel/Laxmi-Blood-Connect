@@ -1819,7 +1819,7 @@ async function startServer() {
 
   app.post('/api/auth/developer-login', (req, res) => {
     if (!checkAuthRateLimit(req, res, 15)) return;
-    const { email, password } = req.body || {};
+    const { email, password, required_role } = req.body || {};
     if (!email || !password) {
       res.status(400).json({ error: 'Administrator email and password are required.' });
       return;
@@ -1834,8 +1834,16 @@ async function startServer() {
       res.status(403).json({ error: 'This account has been deactivated.' });
       return;
     }
+    if (required_role === 'super_admin' && user.role !== 'super_admin') {
+      res.status(403).json({ error: 'Access denied. Only Super Admin accounts can sign in through /lbc/superadmin.' });
+      return;
+    }
+    if (required_role === 'admin' && user.role !== 'admin') {
+      res.status(403).json({ error: 'Access denied. Only assigned Admin accounts can sign in through /lbc/admin.' });
+      return;
+    }
     if (user.role !== 'admin' && user.role !== 'super_admin') {
-      res.status(403).json({ error: 'Access denied. Public user accounts cannot access the Developer/Admin Console.' });
+      res.status(403).json({ error: 'Access denied. Public user accounts cannot access the admin portal.' });
       return;
     }
     const token = signToken({ sub: user.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });

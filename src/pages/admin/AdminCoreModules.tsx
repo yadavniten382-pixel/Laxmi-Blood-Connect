@@ -162,7 +162,7 @@ export function AdminUsersPage() {
         <div>
           <h1 className="font-display text-2xl font-bold text-[#252525]">Users &amp; Role Management</h1>
           <p className="text-sm text-gray-600">
-            Assign each account&apos;s role (User, Admin with limited access, or Super Admin with full control). Assigned accounts open <strong>/admin</strong> directly after sign-in.
+            Assign each account&apos;s role (User, Admin with limited access, or Super Admin with full control). Admins sign in only at <strong>/lbc/admin</strong> and Super Admins sign in only at <strong>/lbc/superadmin</strong>.
           </p>
         </div>
         <div className="relative w-full sm:w-72">

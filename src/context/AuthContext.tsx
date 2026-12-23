@@ -42,7 +42,7 @@ interface AuthContextValue {
   isPasswordRecovery: boolean;
   clearPasswordRecovery: () => void;
   login: (email: string, password: string) => Promise<Profile | null>;
-  developerLogin: (email: string, password: string) => Promise<Profile>;
+  developerLogin: (email: string, password: string, requiredRole?: 'admin' | 'super_admin') => Promise<Profile>;
   register: (payload: RegisterPayload) => Promise<void>;
   claimInitialAdmin: (payload: { full_name: string; email: string; password: string; passcode?: string }) => Promise<void>;
   logout: () => Promise<void>;
@@ -267,7 +267,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return data.user || null;
   }, [loadSupabaseProfile, refreshUser]);
 
-  const developerLogin = useCallback(async (email: string, password: string): Promise<Profile> => {
+  const developerLogin = useCallback(async (
+    email: string,
+    password: string,
+    requiredRole?: 'admin' | 'super_admin'
+  ): Promise<Profile> => {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.message);
@@ -287,12 +291,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         throw new Error('This administrator account has been deactivated.');
       }
-      if (profile.role !== 'admin' && profile.role !== 'super_admin') {
+      const roleAllowed = requiredRole
+        ? profile.role === requiredRole
+        : profile.role === 'admin' || profile.role === 'super_admin';
+      if (!roleAllowed) {
         await supabase.auth.signOut();
         setMemoryAuthToken(null);
         setUser(null);
+        if (requiredRole === 'super_admin') {
+          throw new Error('Access denied. Only Super Admin accounts can sign in through /lbc/superadmin.');
+        }
+        if (requiredRole === 'admin') {
+          throw new Error('Access denied. Only assigned Admin accounts can sign in through /lbc/admin.');
+        }
         throw new Error(
-          `Signed in as ${profile.email}, but this account does not have Admin access yet (current role: ${profile.role}). Ask a Super Admin to assign the 'admin' or 'super_admin' role in User Management.`
+          `Signed in as ${profile.email}, but this account does not have Admin access yet (current role: ${profile.role}).`
         );
       }
       setMemoryAuthToken(data.session.access_token);
@@ -302,7 +315,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await fetch('/api/auth/developer-login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, required_role: requiredRole }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Admin sign in failed');

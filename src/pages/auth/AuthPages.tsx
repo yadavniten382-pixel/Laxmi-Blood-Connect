@@ -28,13 +28,9 @@ export function LoginPage() {
 
   const onSubmit = async (values: any) => {
     try {
-      const signedIn = await login(values.email, values.password);
+      await login(values.email, values.password);
       toast.success('Signed in successfully');
-      if (signedIn?.role === 'super_admin' || signedIn?.role === 'admin') {
-        navigate('/admin');
-      } else {
-        navigate('/dashboard');
-      }
+      navigate('/dashboard');
     } catch (err: any) {
       toast.error(err.message || 'Sign in failed');
     }
@@ -510,13 +506,18 @@ export function RegisterPage() {
   );
 }
 
-export function DeveloperLoginPage() {
+export function DeveloperLoginPage({
+  portalType = 'admin',
+}: {
+  portalType?: 'admin' | 'super_admin';
+}) {
   const { developerLogin, adminStatus, claimInitialAdmin } = useAuth();
   const navigate = useNavigate();
   const [showAdminClaim, setShowAdminClaim] = useState(false);
   const [claimForm, setClaimForm] = useState({ full_name: '', email: '', password: '', passcode: '' });
   const [claiming, setClaiming] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const isSuperPortal = portalType === 'super_admin';
 
   const {
     register,
@@ -529,9 +530,9 @@ export function DeveloperLoginPage() {
   const onSubmit = async (values: any) => {
     setAuthError(null);
     try {
-      const signedIn = await developerLogin(values.email, values.password);
+      await developerLogin(values.email, values.password, portalType);
       toast.success(
-        signedIn.role === 'super_admin'
+        isSuperPortal
           ? 'Signed in to Super Admin Console'
           : 'Signed in to Admin Panel'
       );
@@ -570,12 +571,12 @@ export function DeveloperLoginPage() {
               />
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#A4161A] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Admin Portal
+                {isSuperPortal ? 'Super Admin' : 'Admin Portal'}
               </span>
             </div>
             <div>
               <CardTitle className="font-display text-2xl text-[#252525]">
-                Admin &amp; Super Admin Sign In
+                {isSuperPortal ? 'Super Admin Sign In' : 'Admin Sign In'}
               </CardTitle>
             </div>
           </CardHeader>
@@ -592,19 +593,25 @@ export function DeveloperLoginPage() {
 
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-700">Administrator Email</label>
+                <label className="mb-1 block text-xs font-medium text-gray-700">
+                  {isSuperPortal ? 'Super Admin Email' : 'Admin Email'}
+                </label>
                 <Input type="email" placeholder="admin@laxmibloodconnect.org" {...register('email')} />
                 {errors.email && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.email.message)}</p>}
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-700">Password</label>
-                <Input type="password" placeholder="Enter administrator password" {...register('password')} />
+                <Input type="password" placeholder="Enter password" {...register('password')} />
                 {errors.password && <p className="mt-1 text-xs text-[#A4161A]">{String(errors.password.message)}</p>}
               </div>
 
               <Button type="submit" variant="secondary" className="w-full" disabled={isSubmitting}>
-                {isSubmitting ? 'Verifying Credentials...' : 'Sign In to Admin Panel'}
+                {isSubmitting
+                  ? 'Verifying Credentials...'
+                  : isSuperPortal
+                    ? 'Sign In as Super Admin'
+                    : 'Sign In as Admin'}
               </Button>
             </form>
 
@@ -616,7 +623,7 @@ export function DeveloperLoginPage() {
           </CardContent>
         </Card>
 
-        {!adminStatus.hasSuperAdmin && (
+        {isSuperPortal && !adminStatus.hasSuperAdmin && (
           <Card className="border-amber-300 bg-amber-50/50">
             <CardContent className="pt-6 space-y-3">
               <div className="flex items-start gap-2.5">

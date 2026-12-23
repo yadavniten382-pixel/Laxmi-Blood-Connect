@@ -21,18 +21,18 @@ export function ProtectedRoute({
   }
 
   const targetRedirect =
-    redirectTo || (requireAdmin || requireSuperAdmin ? '/admin/login' : '/login');
+    redirectTo || (requireAdmin || requireSuperAdmin ? '/' : '/login');
 
   if (!user) {
     return <Navigate to={targetRedirect} replace />;
   }
 
   if (requireSuperAdmin && !isSuperAdmin) {
-    return <Navigate to={isAdmin ? '/admin' : '/admin/login'} replace />;
+    return <Navigate to={isAdmin ? '/admin' : '/'} replace />;
   }
 
   if (requireAdmin && !isAdmin) {
-    return <Navigate to="/admin/login" replace />;
+    return <Navigate to="/" replace />;
   }
 
   return <Outlet />;

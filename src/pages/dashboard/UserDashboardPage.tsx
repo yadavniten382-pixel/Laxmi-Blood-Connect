@@ -172,13 +172,6 @@ export function UserDashboardPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {(user?.role === 'admin' || user?.role === 'super_admin') && (
-            <Button asChild size="sm" variant="secondary">
-              <Link to="/admin">
-                {user.role === 'super_admin' ? 'Open Super Admin' : 'Open Admin Panel'}
-              </Link>
-            </Button>
-          )}
           <Button asChild size="sm" variant="default">
             <Link to="/donor-register">Donate Blood (Auto-Filled)</Link>
           </Button>
