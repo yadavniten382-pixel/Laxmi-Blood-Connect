@@ -10,6 +10,7 @@ import { AuthProvider, useAuth } from '@/src/context/AuthContext';
 import { LanguageProvider } from '@/src/context/LanguageContext';
 import { ProtectedRoute } from '@/src/components/auth/ProtectedRoute';
 import { PublicLayout } from '@/src/components/layout/PublicLayout';
+import { OfflineIndicator } from '@/src/components/common/OfflineIndicator';
 import { HomePage } from '@/src/pages/public/HomePage';
 
 const AdminLayout = lazy(() =>
@@ -180,6 +181,7 @@ export default function App() {
         <BrowserRouter>
           <PasswordRecoveryRedirect />
           <Toaster position="top-right" richColors />
+          <OfflineIndicator />
           <Suspense fallback={<RouteFallback />}>
             <Routes>
               {/* Public Portal */}

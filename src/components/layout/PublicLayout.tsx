@@ -22,6 +22,7 @@ import { useAuth } from '@/src/context/AuthContext';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { LbcChatbot } from '@/src/components/common/LbcChatbot';
 import { AmbientBackground } from '@/src/components/common/AmbientBackground';
+import { PWAInstallButton } from '@/src/components/common/PWAInstallButton';
 import { lbcApi } from '@/src/services/api';
 import { getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type { SiteSettings } from '@/src/types/lbc';
@@ -209,6 +210,10 @@ export function PublicLayout() {
               </div>
 
               {/* Prominent EN / नेपाली Translation Toggle Button */}
+              <PWAInstallButton
+                variant="header"
+                className="border-white/40 bg-white/15 text-white hover:bg-white hover:text-[#A4161A] px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs"
+              />
               <div
                 role="group"
                 aria-label="Language switcher"
@@ -416,6 +421,7 @@ export function PublicLayout() {
                   </>
                 )}
               </div>
+              <PWAInstallButton variant="drawer" />
             </div>
           )}
         </div>
@@ -463,6 +469,7 @@ export function PublicLayout() {
                 <FileText className="h-4 w-4" />
                 {t('footer.termsBtn')}
               </Link>
+              <PWAInstallButton variant="footer" />
             </div>
           </div>
 

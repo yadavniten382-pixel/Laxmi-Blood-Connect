@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Bot, MessageCircle, Send, X } from 'lucide-react';
+import { ArrowRight, Send, X } from 'lucide-react';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { lbcApi } from '@/src/services/api';
+
+const CHATBOT_LOGO_URL = '/assets/aistudio/file_000000008b9c91f4b85f1fea99216c39_3f584a08.png';
 
 interface ChatAction {
   label: string;
@@ -165,8 +167,12 @@ export function LbcChatbot() {
           {/* Header */}
           <div className="flex items-center justify-between gap-3 bg-[#D62828] px-4 py-3.5 text-white shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-9 w-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
-                <Bot className="h-5 w-5" />
+              <div className="h-10 w-10 rounded-full bg-white p-0.5 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
+                <img
+                  src={CHATBOT_LOGO_URL}
+                  alt="LBC Assistant"
+                  className="h-full w-full object-contain scale-105"
+                />
               </div>
               <div className="min-w-0">
                 <p className="font-display text-sm font-bold leading-tight truncate">
@@ -282,9 +288,21 @@ export function LbcChatbot() {
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={open ? 'Close chat assistant' : 'Open chat assistant'}
-        className="h-14 w-14 rounded-full bg-[#D62828] text-white shadow-lg hover:bg-[#A4161A] hover:scale-105 transition-all flex items-center justify-center cursor-pointer"
+        className={
+          open
+            ? 'h-14 w-14 rounded-full bg-[#D62828] text-white shadow-lg hover:bg-[#A4161A] hover:scale-105 transition-all flex items-center justify-center cursor-pointer'
+            : 'h-16 w-16 rounded-full bg-white p-1 border-2 border-[#D62828]/80 shadow-xl hover:scale-105 hover:shadow-2xl transition-all flex items-center justify-center cursor-pointer overflow-hidden'
+        }
       >
-        {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
+        {open ? (
+          <X className="h-6 w-6" />
+        ) : (
+          <img
+            src={CHATBOT_LOGO_URL}
+            alt="Chat with LBC Assistant"
+            className="h-full w-full object-contain scale-105"
+          />
+        )}
       </button>
     </div>
   );

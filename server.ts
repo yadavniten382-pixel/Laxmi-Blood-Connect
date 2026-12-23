@@ -1654,6 +1654,8 @@ async function startServer() {
           "img-src 'self' https: data: blob:",
           "media-src 'self' https: data: blob:",
           isProd ? "connect-src 'self' https: wss:" : "connect-src 'self' https: wss: ws:",
+          "worker-src 'self'",
+          "manifest-src 'self'",
           "frame-src 'self' https://www.youtube.com https://player.vimeo.com https://www.google.com https://maps.google.com",
           "form-action 'self'",
         ].join('; ')
@@ -4127,7 +4129,15 @@ async function startServer() {
         maxAge: '30d',
         index: false,
         setHeaders: (res, filePath) => {
-          if (filePath.endsWith('.html')) {
+          if (filePath.endsWith('manifest.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+          } else if (filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js')) {
+            res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+            if (filePath.endsWith('sw.js')) {
+              res.setHeader('Service-Worker-Allowed', '/');
+            }
+          } else if (filePath.endsWith('.html')) {
             res.setHeader('Cache-Control', 'no-cache');
           } else if (/\.(jpg|jpeg|png|webp|svg|woff2?)$/i.test(filePath)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
