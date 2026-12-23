@@ -392,6 +392,45 @@ input[type="button"] {
   animation: lbc-card-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes lbc-ecg-trail {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes lbc-ecg-mid {
+  from {
+    stroke-dashoffset: 90;
+  }
+  to {
+    stroke-dashoffset: -10;
+  }
+}
+
+@keyframes lbc-ecg-tip {
+  from {
+    stroke-dashoffset: 77.5;
+  }
+  to {
+    stroke-dashoffset: -22.5;
+  }
+}
+
+.animate-lbc-ecg-trail {
+  animation: lbc-ecg-trail 2.6s linear infinite;
+}
+
+.animate-lbc-ecg-mid {
+  animation: lbc-ecg-mid 2.6s linear infinite;
+}
+
+.animate-lbc-ecg-tip {
+  animation: lbc-ecg-tip 2.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lbc-ambient-wash,
   .animate-lbc-ken-burns,
@@ -399,7 +438,10 @@ input[type="button"] {
   .animate-lbc-card-in,
   .animate-lbc-marquee-ltr,
   .animate-lbc-marquee-rtl,
-  .animate-sos-blink {
+  .animate-sos-blink,
+  .animate-lbc-ecg-trail,
+  .animate-lbc-ecg-mid,
+  .animate-lbc-ecg-tip {
     animation: none !important;
   }
   .btn-liquid,

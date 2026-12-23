@@ -12,6 +12,7 @@ import type {
   BloodRequest,
   BloodRequestSummary,
   Campaign,
+  CommunityVoiceItem,
   District,
   Donor,
   DonorApplication,
@@ -3210,6 +3211,126 @@ export const lbcApi = {
     });
     invalidatePublicCache();
     return res;
+  },
+
+  // Community Voice (Public Figure & Celebrity Endorsements stored in site_settings)
+  async getCommunityVoices(): Promise<{ voices: CommunityVoiceItem[] }> {
+    const normalize = (raw: unknown): CommunityVoiceItem[] => {
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .map((item, idx) => {
+          const entry = (item || {}) as Partial<CommunityVoiceItem>;
+          return {
+            id: String(entry.id || `voice-${idx + 1}`).trim(),
+            name: String(entry.name || '').trim(),
+            role_title: String(entry.role_title || '').trim(),
+            organization: String(entry.organization || '').trim(),
+            quote: String(entry.quote || '').trim(),
+            photo_url: String(entry.photo_url || '').trim(),
+            profile_url: String(entry.profile_url || '').trim(),
+            featured: Boolean(entry.featured),
+            display_order: Number.isFinite(Number(entry.display_order))
+              ? Number(entry.display_order)
+              : idx + 1,
+            is_published: entry.is_published !== false,
+            created_at: String(entry.created_at || new Date().toISOString()),
+            updated_at: entry.updated_at ? String(entry.updated_at) : undefined,
+          };
+        })
+        .filter((v) => v.name && v.quote && v.is_published !== false)
+        .sort((a, b) => a.display_order - b.display_order || b.created_at.localeCompare(a.created_at));
+    };
+
+    if (isSupabaseConfigured && supabase) {
+      const client = supabase;
+      return cachedQuery(
+        'community_voices:public',
+        async () => {
+          const { data, error } = await client
+            .from('site_settings')
+            .select('value')
+            .eq('key', 'community_voices')
+            .maybeSingle();
+          if (error || !data?.value) return { voices: [] };
+          return { voices: normalize(data.value) };
+        },
+        60 * 1000
+      );
+    }
+    return cachedApiFetch('/api/community-voices', 60 * 1000);
+  },
+  async getAdminCommunityVoices(): Promise<{ voices: CommunityVoiceItem[] }> {
+    const normalize = (raw: unknown): CommunityVoiceItem[] => {
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .map((item, idx) => {
+          const entry = (item || {}) as Partial<CommunityVoiceItem>;
+          return {
+            id: String(entry.id || `voice-${idx + 1}`).trim(),
+            name: String(entry.name || '').trim(),
+            role_title: String(entry.role_title || '').trim(),
+            organization: String(entry.organization || '').trim(),
+            quote: String(entry.quote || '').trim(),
+            photo_url: String(entry.photo_url || '').trim(),
+            profile_url: String(entry.profile_url || '').trim(),
+            featured: Boolean(entry.featured),
+            display_order: Number.isFinite(Number(entry.display_order))
+              ? Number(entry.display_order)
+              : idx + 1,
+            is_published: entry.is_published !== false,
+            created_at: String(entry.created_at || new Date().toISOString()),
+            updated_at: entry.updated_at ? String(entry.updated_at) : undefined,
+          };
+        })
+        .filter((v) => v.name && v.quote)
+        .sort((a, b) => a.display_order - b.display_order || b.created_at.localeCompare(a.created_at));
+    };
+
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('site_settings')
+        .select('value')
+        .eq('key', 'community_voices')
+        .maybeSingle();
+      if (error || !data?.value) return { voices: [] };
+      return { voices: normalize(data.value) };
+    }
+    return apiFetch('/api/admin/community-voices');
+  },
+  async updateCommunityVoices(voices: CommunityVoiceItem[]): Promise<{ voices: CommunityVoiceItem[] }> {
+    invalidatePublicCache();
+    const now = new Date().toISOString();
+    const payload: CommunityVoiceItem[] = voices
+      .map((entry, idx) => ({
+        id: String(entry.id || `voice-${Date.now()}-${idx}`).trim(),
+        name: String(entry.name || '').trim(),
+        role_title: String(entry.role_title || '').trim(),
+        organization: String(entry.organization || '').trim(),
+        quote: String(entry.quote || '').trim(),
+        photo_url: String(entry.photo_url || '').trim(),
+        profile_url: String(entry.profile_url || '').trim(),
+        featured: Boolean(entry.featured),
+        display_order: Number.isFinite(Number(entry.display_order))
+          ? Number(entry.display_order)
+          : idx + 1,
+        is_published: entry.is_published !== false,
+        created_at: entry.created_at || now,
+        updated_at: now,
+      }))
+      .filter((v) => v.name && v.quote)
+      .sort((a, b) => a.display_order - b.display_order || b.created_at.localeCompare(a.created_at));
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('site_settings')
+        .upsert({ key: 'community_voices', value: payload }, { onConflict: 'key' });
+      if (error) throw new Error(error.message);
+      return { voices: payload };
+    }
+    return apiFetch('/api/admin/community-voices', {
+      method: 'PUT',
+      body: JSON.stringify({ voices: payload }),
+    });
   },
 
   // AI Portal Assistant (Server-side Groq API Proxy)

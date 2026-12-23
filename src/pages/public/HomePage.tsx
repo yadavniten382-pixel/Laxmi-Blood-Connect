@@ -258,67 +258,87 @@ export function HomePage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-5 sm:py-7 lg:py-8">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 lg:gap-6 items-stretch">
             {/* Left Half: Admin-Managed Hero Photo Slideshow */}
-            <div
-              aria-label="Laxmi Blood Connect photo slideshow"
-              className="group relative w-full h-[230px] sm:h-[310px] lg:h-full lg:min-h-[390px] overflow-hidden rounded-2xl border border-gray-200/80 bg-neutral-900 shadow-sm"
-            >
-              {activeSlides.map((slide, idx) => {
-                const shouldLoad = idx === 0 || idx === slideIndex || preloadAllSlides;
-                if (!shouldLoad) return null;
-                const isActive = idx === slideIndex;
-                return (
-                  <img
-                    key={slide.id}
-                    src={slide.image_url}
-                    alt={slide.alt_text || 'Laxmi Blood Connect slideshow photo'}
-                    loading={idx === 0 ? 'eager' : 'lazy'}
-                    decoding="async"
-                    fetchPriority={idx === 0 ? 'high' : 'low'}
-                    referrerPolicy="no-referrer"
-                    className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
-                      isActive ? 'opacity-100 animate-lbc-ken-burns' : 'opacity-0 pointer-events-none'
-                    }`}
-                  />
-                );
-              })}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/40 to-transparent"
-              />
-              {activeSlides.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Previous slide"
-                    onClick={() => setSlideIndex((prev) => (prev - 1 + activeSlides.length) % activeSlides.length)}
-                    className="btn-liquid btn-liquid-dark absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
-                  >
-                    <ChevronLeft className="h-5 w-5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next slide"
-                    onClick={() => setSlideIndex((prev) => (prev + 1) % activeSlides.length)}
-                    className="btn-liquid btn-liquid-dark absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
-                  >
-                    <ChevronRight className="h-5 w-5" />
-                  </button>
-                  <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10">
-                    {activeSlides.map((slide, idx) => (
-                      <button
+            {(() => {
+              const currentSlide = activeSlides[slideIndex];
+              const currentCaption = currentSlide?.alt_text?.trim() || '';
+              return (
+                <div
+                  aria-label="Laxmi Blood Connect photo slideshow"
+                  className="group relative w-full h-[230px] sm:h-[310px] lg:h-full lg:min-h-[390px] overflow-hidden rounded-2xl border border-gray-200/80 bg-neutral-900 shadow-sm"
+                >
+                  {activeSlides.map((slide, idx) => {
+                    const shouldLoad = idx === 0 || idx === slideIndex || preloadAllSlides;
+                    if (!shouldLoad) return null;
+                    const isActive = idx === slideIndex;
+                    return (
+                      <img
                         key={slide.id}
-                        type="button"
-                        aria-label={`Show slide ${idx + 1}`}
-                        onClick={() => setSlideIndex(idx)}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
-                          idx === slideIndex ? 'w-7 bg-white shadow-sm' : 'w-2 bg-white/55 hover:bg-white/80'
+                        src={slide.image_url}
+                        alt={slide.alt_text || 'Laxmi Blood Connect slideshow photo'}
+                        loading={idx === 0 ? 'eager' : 'lazy'}
+                        decoding="async"
+                        fetchPriority={idx === 0 ? 'high' : 'low'}
+                        referrerPolicy="no-referrer"
+                        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
+                          isActive ? 'opacity-100 animate-lbc-ken-burns' : 'opacity-0 pointer-events-none'
                         }`}
                       />
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
+                    );
+                  })}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"
+                  />
+
+                  {currentCaption && (
+                    <div
+                      key={currentSlide?.id}
+                      className={`pointer-events-none absolute left-3 max-w-[calc(100%-1.5rem)] z-10 rounded bg-[#DC2626]/52 backdrop-blur-[3px] px-2.5 py-0.5 border border-white/20 ${
+                        activeSlides.length > 1 ? 'bottom-8' : 'bottom-3'
+                      }`}
+                    >
+                      <p className="text-[11px] sm:text-xs font-normal leading-snug text-white line-clamp-1">
+                        {currentCaption}
+                      </p>
+                    </div>
+                  )}
+
+                  {activeSlides.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Previous slide"
+                        onClick={() => setSlideIndex((prev) => (prev - 1 + activeSlides.length) % activeSlides.length)}
+                        className="btn-liquid btn-liquid-dark absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+                      >
+                        <ChevronLeft className="h-5 w-5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Next slide"
+                        onClick={() => setSlideIndex((prev) => (prev + 1) % activeSlides.length)}
+                        className="btn-liquid btn-liquid-dark absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+                      >
+                        <ChevronRight className="h-5 w-5" />
+                      </button>
+                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10">
+                        {activeSlides.map((slide, idx) => (
+                          <button
+                            key={slide.id}
+                            type="button"
+                            aria-label={`Show slide ${idx + 1}`}
+                            onClick={() => setSlideIndex(idx)}
+                            className={`h-2 rounded-full transition-all cursor-pointer ${
+                              idx === slideIndex ? 'w-7 bg-white shadow-sm' : 'w-2 bg-white/55 hover:bg-white/80'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Right Half: Simple, Energetic Blood-Themed Live Request Tracker */}
             {(() => {
@@ -333,14 +353,56 @@ export function HomePage() {
                       viewBox="0 0 360 64"
                       fill="none"
                       preserveAspectRatio="none"
-                      className="pointer-events-none absolute inset-0 h-full w-full opacity-20"
+                      className="pointer-events-none absolute inset-0 h-full w-full"
                     >
+                      {/* Subtle continuous ECG baseline trace */}
                       <path
                         d="M0 38 H90 L108 38 L120 14 L134 52 L146 28 L156 38 H220 L236 38 L246 18 L258 48 L268 32 L276 38 H360"
                         stroke="white"
+                        strokeOpacity="0.18"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      {/* Soft glowing outer sweep trail */}
+                      <path
+                        d="M0 38 H90 L108 38 L120 14 L134 52 L146 28 L156 38 H220 L236 38 L246 18 L258 48 L268 32 L276 38 H360"
+                        pathLength="100"
+                        stroke="white"
+                        strokeOpacity="0.28"
+                        strokeWidth="4.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeDasharray="24 76"
+                        vectorEffect="non-scaling-stroke"
+                        className="animate-lbc-ecg-trail"
+                      />
+                      {/* Crisp bright live pulse core */}
+                      <path
+                        d="M0 38 H90 L108 38 L120 14 L134 52 L146 28 L156 38 H220 L236 38 L246 18 L258 48 L268 32 L276 38 H360"
+                        pathLength="100"
+                        stroke="white"
+                        strokeOpacity="0.68"
                         strokeWidth="2.5"
                         strokeLinecap="round"
                         strokeLinejoin="round"
+                        strokeDasharray="14 86"
+                        vectorEffect="non-scaling-stroke"
+                        className="animate-lbc-ecg-mid drop-shadow-[0_0_4px_rgba(255,255,255,0.75)]"
+                      />
+                      {/* Glowing leading heartbeat monitor tip */}
+                      <path
+                        d="M0 38 H90 L108 38 L120 14 L134 52 L146 28 L156 38 H220 L236 38 L246 18 L258 48 L268 32 L276 38 H360"
+                        pathLength="100"
+                        stroke="white"
+                        strokeOpacity="0.95"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeDasharray="1.5 98.5"
+                        vectorEffect="non-scaling-stroke"
+                        className="animate-lbc-ecg-tip drop-shadow-[0_0_6px_rgba(255,255,255,0.95)]"
                       />
                     </svg>
                     <div className="relative flex items-center justify-between gap-3">
@@ -370,10 +432,14 @@ export function HomePage() {
                   {/* Clean 2x2 Blood Track Counters */}
                   <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
                     <div className="grid grid-cols-2 gap-3">
-                      <div className="rounded-xl border border-[#D62828]/20 bg-[#FEF2F2]/80 p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5">
+                      <Link
+                        to="/sos"
+                        aria-label="View verified pending emergency blood requests on SOS"
+                        className="group block rounded-xl border border-[#D62828]/20 bg-[#FEF2F2]/80 p-3.5 sm:p-4 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[#D62828]/60 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D62828]"
+                      >
                         <div className="flex items-center justify-between gap-1">
-                          <p className="text-xs font-semibold text-[#7F1D1D]">{t('status.pending')}</p>
-                          <Droplet className="h-3.5 w-3.5 text-[#D62828] fill-[#D62828]/20 shrink-0" aria-hidden="true" />
+                          <p className="text-xs font-semibold text-[#7F1D1D] group-hover:text-[#A4161A]">{t('status.pending')}</p>
+                          <ArrowRight className="h-3.5 w-3.5 text-[#D62828] transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
                         </div>
                         <p className="font-mono-num text-3xl sm:text-4xl font-extrabold tracking-tight text-[#D62828] mt-1 leading-none">
                           {loading ? '—' : pendingCount}
@@ -381,7 +447,7 @@ export function HomePage() {
                         <p className="text-[11px] text-[#7F1D1D]/75 mt-1.5 leading-snug line-clamp-1">
                           {t('status.pendingNote')}
                         </p>
-                      </div>
+                      </Link>
 
                       <div className="rounded-xl border border-emerald-600/20 bg-emerald-50/75 p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5">
                         <div className="flex items-center justify-between gap-1">

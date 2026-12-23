@@ -247,12 +247,18 @@ export function AdminHeroSlidesPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-700">Description / Alt Text</label>
-                <Input
-                  placeholder="Voluntary blood donation camp in Sarlahi"
+                <label className="mb-1 block text-xs font-semibold text-gray-700">
+                  Photo Description / Caption (thin light-red ribbon on photo)
+                </label>
+                <Textarea
+                  rows={2}
+                  placeholder="Voluntary blood donation camp in Malangwa, Sarlahi"
                   value={form.alt_text}
                   onChange={(e) => setForm((f) => ({ ...f, alt_text: e.target.value }))}
                 />
+                <p className="mt-1 text-[11px] text-gray-500">
+                  Shown as a small, thin, light-red ribbon with white text at the bottom corner over this photo on the homepage slideshow. Leave blank to show no caption.
+                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
@@ -284,7 +290,18 @@ export function AdminHeroSlidesPage() {
 
             <div className="lg:col-span-5 space-y-2">
               <p className="text-xs font-semibold text-gray-700">Live Preview</p>
-              <ImagePreview url={form.image_url} alt={form.alt_text} />
+              <div className="relative overflow-hidden rounded-lg border border-gray-200 bg-neutral-900">
+                <div className="[&>div]:rounded-none [&>div]:border-0">
+                  <ImagePreview url={form.image_url} alt={form.alt_text} />
+                </div>
+                {form.alt_text.trim() && (
+                  <div className="pointer-events-none absolute left-2.5 bottom-2.5 max-w-[calc(100%-1.25rem)] rounded bg-[#DC2626]/52 backdrop-blur-[3px] px-2.5 py-0.5 border border-white/20">
+                    <p className="text-[11px] font-normal leading-snug text-white line-clamp-1">
+                      {form.alt_text.trim()}
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
           </form>
         </CardContent>
@@ -328,11 +345,18 @@ export function AdminHeroSlidesPage() {
                     >
                       {slide.is_active ? 'Active' : 'Hidden'}
                     </span>
+                    {slide.alt_text?.trim() && (
+                      <div className="pointer-events-none absolute left-2 bottom-2 max-w-[calc(100%-1rem)] rounded bg-[#DC2626]/52 backdrop-blur-[3px] px-2 py-0.5 border border-white/20">
+                        <p className="text-[11px] font-normal leading-snug text-white line-clamp-1">
+                          {slide.alt_text.trim()}
+                        </p>
+                      </div>
+                    )}
                   </div>
                   <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
                     <div className="space-y-1">
                       <p className="text-sm font-semibold text-[#252525] line-clamp-1">
-                        {slide.alt_text || 'Untitled Slide'}
+                        {slide.alt_text?.trim() || 'No description (click Edit to add)'}
                       </p>
                       <a
                         href={isSafeImageUrl(slide.image_url) ? slide.image_url : '#'}

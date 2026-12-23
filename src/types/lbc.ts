@@ -500,6 +500,22 @@ export interface SiteSettings {
     base_campaigns: number;
     base_cases_solved: number;
   };
+  community_voices?: CommunityVoiceItem[];
+}
+
+export interface CommunityVoiceItem {
+  id: string;
+  name: string;
+  role_title?: string;
+  organization?: string;
+  quote: string;
+  photo_url?: string;
+  profile_url?: string;
+  featured?: boolean;
+  display_order: number;
+  is_published: boolean;
+  created_at: string;
+  updated_at?: string;
 }
 
 export interface AdminActivityLog {

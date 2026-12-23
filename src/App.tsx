@@ -142,6 +142,9 @@ const AdminPortalImagesPage = lazy(() =>
 const AdminTermsPage = lazy(() =>
   import('@/src/pages/admin/AdminTermsPage').then((m) => ({ default: m.AdminTermsPage }))
 );
+const AdminCommunityVoicePage = lazy(() =>
+  import('@/src/pages/admin/AdminCommunityVoicePage').then((m) => ({ default: m.AdminCommunityVoicePage }))
+);
 
 function RouteFallback() {
   return (
@@ -230,6 +233,7 @@ export default function App() {
                   <Route path="blogs" element={<AdminBlogsPage />} />
                   <Route path="beneficiaries" element={<AdminBeneficiariesPage />} />
                   <Route path="feedback" element={<AdminFeedbackPage />} />
+                  <Route path="community-voice" element={<AdminCommunityVoicePage />} />
 
                   {/* Super Admin ONLY routes */}
                   <Route element={<ProtectedRoute requireSuperAdmin redirectTo="/admin" />}>

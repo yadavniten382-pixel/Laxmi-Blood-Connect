@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -34,6 +34,7 @@ export function PublicLayout() {
   const { lang, setLang, t, applyTextOverrides } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
   const [visitorsCount, setVisitorsCount] = useState<number | null>(null);
   const location = useLocation();
@@ -42,6 +43,26 @@ export function PublicLayout() {
     setMobileOpen(false);
     setMoreOpen(false);
   }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreOpen]);
 
   useEffect(() => {
     if (location.hash) {
@@ -158,9 +179,9 @@ export function PublicLayout() {
               </span>
             </div>
 
-            <div className="flex items-center gap-2.5 ml-auto">
-              {/* Social icons on tablet/desktop */}
-              <div className="hidden sm:flex items-center gap-1.5">
+            <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2 sm:gap-2.5 sm:ml-auto pt-1 sm:pt-0">
+              {/* Social icons visible on mobile, tablet, and desktop */}
+              <div className="flex items-center gap-1.5">
                 <a
                   href="https://www.facebook.com/LBC.nepal"
                   target="_blank"
@@ -209,6 +230,7 @@ export function PublicLayout() {
                 </Link>
               </div>
 
+              <div className="flex items-center gap-2 shrink-0">
               {/* Prominent EN / नेपाली Translation Toggle Button */}
               <PWAInstallButton
                 variant="header"
@@ -241,6 +263,7 @@ export function PublicLayout() {
                 >
                   नेपाली
                 </button>
+              </div>
               </div>
             </div>
           </div>
@@ -290,25 +313,29 @@ export function PublicLayout() {
                 </Link>
               ))}
 
-              <div className="relative">
+              <div className="relative" ref={moreMenuRef}>
                 <button
                   type="button"
                   onClick={() => setMoreOpen((v) => !v)}
-                  onBlur={() => window.setTimeout(() => setMoreOpen(false), 180)}
                   className="inline-flex items-center gap-1 hover:text-[#1F242D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   aria-expanded={moreOpen}
+                  aria-haspopup="menu"
                 >
                   <span>{t('nav.services')}</span>
                   <ChevronDown className={`h-4 w-4 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {moreOpen && (
-                  <div className="absolute right-0 mt-2 w-60 rounded-xl border border-gray-200 bg-white py-2 shadow-lg z-50">
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-60 rounded-xl border border-gray-200 bg-white py-2 shadow-lg z-50"
+                  >
                     {moreNav.map((item) => (
                       <Link
                         key={item.to}
                         to={item.to}
+                        role="menuitem"
                         onClick={() => setMoreOpen(false)}
-                        className="block px-4 py-2.5 text-sm font-medium text-gray-800 hover:bg-red-50 hover:text-[#B71C1C] transition-colors"
+                        className="block w-full px-4 py-2.5 text-sm font-medium text-gray-800 hover:bg-red-50 hover:text-[#B71C1C] transition-colors cursor-pointer"
                       >
                         {item.label}
                       </Link>

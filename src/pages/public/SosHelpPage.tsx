@@ -4,8 +4,11 @@ import {
   AlertTriangle,
   Building2,
   Calendar,
+  Clock,
   Droplet,
   ExternalLink,
+  Eye,
+  FileText,
   MapPin,
   MessageCircle,
   PhoneCall,
@@ -14,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { lbcApi } from '@/src/services/api';
 import {
   BLOOD_GROUPS,
@@ -21,6 +25,7 @@ import {
   getTelHref,
   getWhatsAppUrl,
   isSafeHttpUrl,
+  isSafeImageUrl,
   PRIMARY_PHONE,
   SECONDARY_PHONE,
 } from '@/src/lib/utils';
@@ -30,6 +35,7 @@ export function SosHelpPage() {
   const [requests, setRequests] = useState<BloodRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedGroup, setSelectedGroup] = useState<string>('');
+  const [selectedRequest, setSelectedRequest] = useState<BloodRequest | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -197,76 +203,93 @@ export function SosHelpPage() {
               key={req.id}
               className="border-2 border-red-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden"
             >
-              <div className="bg-red-50/80 border-b border-red-100 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
-                    <ShieldCheck className="h-3 w-3" />
-                    Verified
-                  </span>
-                  <span
-                    className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${urgencyBadge(
-                      req.urgency
-                    )}`}
-                  >
-                    {req.urgency}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedRequest(req)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedRequest(req);
+                  }
+                }}
+                aria-label={`View full details and uploaded report for ${req.patient_name}`}
+                className="cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#D62828]"
+              >
+                <div className="bg-red-50/80 border-b border-red-100 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                      <ShieldCheck className="h-3 w-3" />
+                      Verified
+                    </span>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${urgencyBadge(
+                        req.urgency
+                      )}`}
+                    >
+                      {req.urgency}
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 font-mono-num text-xl font-extrabold text-[#D62828]">
+                    <Droplet className="h-5 w-5 fill-[#D62828]" />
+                    {req.required_blood_group}
                   </span>
                 </div>
-                <span className="inline-flex items-center gap-1.5 font-mono-num text-xl font-extrabold text-[#D62828]">
-                  <Droplet className="h-5 w-5 fill-[#D62828]" />
-                  {req.required_blood_group}
-                </span>
+
+                <div className="px-6 pt-5 pb-4 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <h2 className="font-display text-xl font-bold text-[#1F242D] group-hover:text-[#A4161A] transition-colors">
+                        {req.patient_name}
+                      </h2>
+                      <p className="text-sm font-semibold text-[#A4161A]">
+                        {req.units_needed} unit{req.units_needed > 1 ? 's' : ''} needed
+                        {req.blood_component ? ` · ${req.blood_component}` : ''}
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-[#A4161A] group-hover:bg-[#D62828] group-hover:text-white group-hover:border-[#D62828] transition-colors">
+                      <Eye className="h-3.5 w-3.5" />
+                      Details
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 text-sm text-gray-700">
+                    <p className="flex items-start gap-2">
+                      <Building2 className="h-4 w-4 text-[#D62828] shrink-0 mt-0.5" />
+                      <span>
+                        <strong>{req.hospital_name}</strong>
+                        {req.department ? ` · ${req.department}` : ''}
+                        {req.bed_number ? ` · Bed: ${req.bed_number}` : ''}
+                      </span>
+                    </p>
+                    <p className="flex items-start gap-2">
+                      <MapPin className="h-4 w-4 text-[#D62828] shrink-0 mt-0.5" />
+                      <span>{req.location}</span>
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <Calendar className="h-4 w-4 text-[#D62828] shrink-0" />
+                      <span>
+                        Required Date: <strong>{formatDate(req.required_date)}</strong>
+                      </span>
+                    </p>
+                  </div>
+
+                  {req.additional_info && (
+                    <p className="rounded-lg bg-gray-50 border border-gray-200 p-3 text-xs text-gray-700 leading-relaxed line-clamp-2">
+                      {req.additional_info}
+                    </p>
+                  )}
+
+                  {req.requisition_photo_url && isSafeHttpUrl(req.requisition_photo_url) && (
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#026AA7]">
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>Hospital Report / Form Attached — Click to view</span>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <CardContent className="pt-5 space-y-4">
-                <div className="space-y-1">
-                  <h2 className="font-display text-xl font-bold text-[#1F242D]">
-                    {req.patient_name}
-                  </h2>
-                  <p className="text-sm font-semibold text-[#A4161A]">
-                    {req.units_needed} unit{req.units_needed > 1 ? 's' : ''} needed
-                    {req.blood_component ? ` · ${req.blood_component}` : ''}
-                  </p>
-                </div>
-
-                <div className="space-y-2 text-sm text-gray-700">
-                  <p className="flex items-start gap-2">
-                    <Building2 className="h-4 w-4 text-[#D62828] shrink-0 mt-0.5" />
-                    <span>
-                      <strong>{req.hospital_name}</strong>
-                      {req.department ? ` · ${req.department}` : ''}
-                      {req.bed_number ? ` · Bed: ${req.bed_number}` : ''}
-                    </span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <MapPin className="h-4 w-4 text-[#D62828] shrink-0 mt-0.5" />
-                    <span>{req.location}</span>
-                  </p>
-                  <p className="flex items-center gap-2">
-                    <Calendar className="h-4 w-4 text-[#D62828] shrink-0" />
-                    <span>
-                      Required Date: <strong>{formatDate(req.required_date)}</strong>
-                    </span>
-                  </p>
-                </div>
-
-                {req.additional_info && (
-                  <p className="rounded-lg bg-gray-50 border border-gray-200 p-3 text-xs text-gray-700 leading-relaxed">
-                    {req.additional_info}
-                  </p>
-                )}
-
-                {req.requisition_photo_url && isSafeHttpUrl(req.requisition_photo_url) && (
-                  <a
-                    href={req.requisition_photo_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#026AA7] hover:underline"
-                  >
-                    View Hospital Request Form
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
-
+              <CardContent className="pt-0 pb-5">
                 <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
@@ -303,6 +326,234 @@ export function SosHelpPage() {
           ))}
         </div>
       )}
+
+      {/* Full Verified Blood Request Details & Uploaded Report Pop-up */}
+      <Dialog
+        open={Boolean(selectedRequest)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedRequest(null);
+        }}
+      >
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          {selectedRequest && (() => {
+            const reportUrl =
+              selectedRequest.requisition_photo_url && isSafeHttpUrl(selectedRequest.requisition_photo_url)
+                ? selectedRequest.requisition_photo_url
+                : '';
+            const isPdf = /\.pdf(\?|$)/i.test(reportUrl);
+            return (
+              <div className="space-y-5">
+                <DialogHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Verified by Admin
+                      </span>
+                      <span
+                        className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${urgencyBadge(
+                          selectedRequest.urgency
+                        )}`}
+                      >
+                        {selectedRequest.urgency}
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 border border-red-200 px-3 py-1 font-mono-num text-xl font-extrabold text-[#D62828]">
+                      <Droplet className="h-5 w-5 fill-[#D62828]" />
+                      {selectedRequest.required_blood_group}
+                    </span>
+                  </div>
+                  <DialogTitle className="font-display text-2xl font-bold text-[#1F242D] pt-2">
+                    {selectedRequest.patient_name}
+                  </DialogTitle>
+                  <DialogDescription className="text-sm font-semibold text-[#A4161A]">
+                    {selectedRequest.units_needed} unit{selectedRequest.units_needed > 1 ? 's' : ''} needed
+                    {selectedRequest.blood_component ? ` · ${selectedRequest.blood_component}` : ''}
+                  </DialogDescription>
+                </DialogHeader>
+
+                {/* Structured Medical Request Details */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 text-sm">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                      Hospital / Medical Center
+                    </p>
+                    <p className="font-semibold text-[#1F242D] mt-0.5 flex items-start gap-1.5">
+                      <Building2 className="h-4 w-4 text-[#D62828] shrink-0 mt-0.5" />
+                      <span>{selectedRequest.hospital_name}</span>
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                      Location
+                    </p>
+                    <p className="font-medium text-[#1F242D] mt-0.5 flex items-start gap-1.5">
+                      <MapPin className="h-4 w-4 text-[#D62828] shrink-0 mt-0.5" />
+                      <span>{selectedRequest.location}</span>
+                    </p>
+                  </div>
+                  {selectedRequest.department && (
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                        Department / Ward
+                      </p>
+                      <p className="font-medium text-[#1F242D] mt-0.5">{selectedRequest.department}</p>
+                    </div>
+                  )}
+                  {selectedRequest.bed_number && (
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                        Bed Number
+                      </p>
+                      <p className="font-medium text-[#1F242D] mt-0.5">{selectedRequest.bed_number}</p>
+                    </div>
+                  )}
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                      Required Date
+                    </p>
+                    <p className="font-semibold text-[#1F242D] mt-0.5 flex items-center gap-1.5">
+                      <Calendar className="h-4 w-4 text-[#D62828] shrink-0" />
+                      <span>{formatDate(selectedRequest.required_date)}</span>
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                      Posted On
+                    </p>
+                    <p className="font-medium text-[#1F242D] mt-0.5 flex items-center gap-1.5">
+                      <Clock className="h-4 w-4 text-gray-500 shrink-0" />
+                      <span>{formatDate(selectedRequest.created_at)}</span>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Additional Information */}
+                {selectedRequest.additional_info && (
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wide text-gray-600">
+                      Additional Details &amp; Notes
+                    </p>
+                    <p className="rounded-xl border border-gray-200 bg-white p-3.5 text-sm text-gray-800 leading-relaxed whitespace-pre-line">
+                      {selectedRequest.additional_info}
+                    </p>
+                  </div>
+                )}
+
+                {/* Uploaded Hospital Request Form / Medical Report */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wide text-gray-600 flex items-center gap-1.5">
+                      <FileText className="h-4 w-4 text-[#026AA7]" />
+                      Uploaded Hospital Report / Requisition Form
+                    </p>
+                    {reportUrl && (
+                      <a
+                        href={reportUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#026AA7] hover:underline"
+                      >
+                        Open Full Size
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  {reportUrl ? (
+                    isPdf ? (
+                      <div className="rounded-xl border border-sky-200 bg-sky-50 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <FileText className="h-8 w-8 text-[#026AA7] shrink-0" />
+                          <div>
+                            <p className="text-sm font-bold text-[#1F242D]">Hospital Report (PDF)</p>
+                            <p className="text-xs text-gray-600">Open the uploaded document in a new tab to inspect clearly.</p>
+                          </div>
+                        </div>
+                        <a
+                          href={reportUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#026AA7] px-4 py-2 text-xs font-bold text-white hover:bg-[#025587] shrink-0"
+                        >
+                          Open PDF Report
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
+                    ) : isSafeImageUrl(reportUrl) ? (
+                      <a
+                        href={reportUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block overflow-hidden rounded-xl border border-gray-200 bg-gray-50 hover:border-[#026AA7]/60 transition-colors"
+                      >
+                        <img
+                          src={reportUrl}
+                          alt={`Uploaded hospital report for ${selectedRequest.patient_name}`}
+                          referrerPolicy="no-referrer"
+                          className="max-h-[420px] w-full object-contain bg-white"
+                        />
+                      </a>
+                    ) : (
+                      <a
+                        href={reportUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#026AA7] hover:underline"
+                      >
+                        View Attached Document
+                        <ExternalLink className="h-4 w-4" />
+                      </a>
+                    )
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-5 text-center text-xs text-gray-500">
+                      No hospital request form or medical report photo was attached to this request.
+                    </div>
+                  )}
+                </div>
+
+                {/* Direct Helpline Coordination (Protects Patient Phone Privacy) */}
+                <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-[#7F1D1D]">
+                        Coordinate Donation via LBC Helpline
+                      </p>
+                      <p className="text-[11px] text-gray-600">
+                        Direct patient contact is kept private for safety. Reach LBC 24/7 to donate.
+                      </p>
+                    </div>
+                    <span className="font-mono-num text-base font-extrabold text-[#1F242D]">
+                      {PRIMARY_PHONE}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={getTelHref(PRIMARY_PHONE)}
+                      className="inline-flex flex-1 min-w-[140px] items-center justify-center gap-2 rounded-lg bg-[#D62828] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#A4161A] transition-colors"
+                    >
+                      <PhoneCall className="h-4 w-4" />
+                      Call LBC
+                    </a>
+                    <a
+                      href={getWhatsAppUrl(
+                        PRIMARY_PHONE,
+                        `Hello LBC, I viewed the verified SOS blood request details for ${selectedRequest.patient_name} (${selectedRequest.required_blood_group}${selectedRequest.blood_component ? ` · ${selectedRequest.blood_component}` : ''}) at ${selectedRequest.hospital_name}. I would like to help.`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex flex-1 min-w-[140px] items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 transition-colors"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      WhatsApp LBC
+                    </a>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

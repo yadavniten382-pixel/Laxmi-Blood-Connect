@@ -3877,6 +3877,80 @@ async function startServer() {
     res.json({ images: cleaned });
   });
 
+  // 23b. Community Voice (Admin-Curated Public Figure & Celebrity Voices)
+  const normalizeCommunityVoicesList = (rawList: unknown): Array<Record<string, any>> => {
+    if (!Array.isArray(rawList)) return [];
+    const now = new Date().toISOString();
+    return rawList
+      .map((item, idx) => {
+        const entry = (item || {}) as Record<string, unknown>;
+        const name = String(entry.name || '').trim().slice(0, 120);
+        const role_title = String(entry.role_title || '').trim().slice(0, 160);
+        const organization = String(entry.organization || '').trim().slice(0, 160);
+        const quote = String(entry.quote || '').trim().slice(0, 2000);
+        const rawPhoto = String(entry.photo_url || '').trim();
+        const photo_url = rawPhoto && isValidImageUrl(rawPhoto) ? rawPhoto : '';
+        const rawProfile = String(entry.profile_url || '').trim();
+        let profile_url = '';
+        if (rawProfile) {
+          try {
+            const parsed = new URL(rawProfile);
+            if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+              profile_url = rawProfile;
+            }
+          } catch {
+            profile_url = '';
+          }
+        }
+        const display_order = Number.isFinite(Number(entry.display_order))
+          ? Number(entry.display_order)
+          : idx + 1;
+        return {
+          id: String(entry.id || crypto.randomUUID()).trim() || crypto.randomUUID(),
+          name,
+          role_title,
+          organization,
+          quote,
+          photo_url,
+          profile_url,
+          featured: Boolean(entry.featured),
+          display_order,
+          is_published: entry.is_published !== false,
+          created_at: String(entry.created_at || now),
+          updated_at: now,
+        };
+      })
+      .filter((v) => v.name.length > 0 && v.quote.length > 0)
+      .sort((a, b) => a.display_order - b.display_order || b.created_at.localeCompare(a.created_at));
+  };
+
+  app.get('/api/community-voices', (_req, res) => {
+    const raw = Array.isArray(db.site_settings?.community_voices)
+      ? db.site_settings.community_voices
+      : [];
+    const voices = normalizeCommunityVoicesList(raw).filter((v) => v.is_published !== false);
+    res.json({ voices });
+  });
+
+  app.get('/api/admin/community-voices', requireAdmin, (_req, res) => {
+    const raw = Array.isArray(db.site_settings?.community_voices)
+      ? db.site_settings.community_voices
+      : [];
+    res.json({ voices: normalizeCommunityVoicesList(raw) });
+  });
+
+  app.put('/api/admin/community-voices', requireAdmin, (req: AuthedRequest, res) => {
+    if (!Array.isArray(req.body?.voices)) {
+      res.status(400).json({ error: 'Invalid community voices payload.' });
+      return;
+    }
+    const cleaned = normalizeCommunityVoicesList(req.body.voices);
+    db.site_settings = { ...db.site_settings, community_voices: cleaned };
+    logAdminAction(req.currentUser!, 'Updated Community Voice entries', 'site_settings', 'community_voices');
+    saveDb();
+    res.json({ voices: cleaned });
+  });
+
   // 24. Portal Assistant Chatbot (Server-side Groq API Proxy)
   const CHAT_PORTAL_ROUTES: Array<{
     path: string;
@@ -4159,7 +4233,30 @@ async function startServer() {
     });
   } else {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: false,
+        hmr: false,
+        watch: process.env.DISABLE_HMR === 'true' ? null : undefined,
+      },
+      plugins: [
+        {
+          name: 'disable-hmr-websocket-connect',
+          transform(code, id) {
+            if (id.includes('vite/dist/client/client.mjs')) {
+              return code
+                .replace(
+                  'transport.connect(createHMRHandler(handleMessage));',
+                  '/* HMR WebSocket disabled in middleware mode */'
+                )
+                .replace(
+                  'else throw new SendBeforeConnectError("send was called before connect");',
+                  'else return;'
+                );
+            }
+          },
+        },
+      ],
       appType: 'spa',
     });
     app.use(vite.middlewares);
