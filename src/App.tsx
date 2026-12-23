@@ -11,7 +11,6 @@ import { LanguageProvider } from '@/src/context/LanguageContext';
 import { ProtectedRoute } from '@/src/components/auth/ProtectedRoute';
 import { PublicLayout } from '@/src/components/layout/PublicLayout';
 import { OfflineIndicator } from '@/src/components/common/OfflineIndicator';
-import { AccessBlockedPage } from '@/src/components/common/AccessBlockedPage';
 import { HomePage } from '@/src/pages/public/HomePage';
 
 const AdminLayout = lazy(() =>
@@ -217,11 +216,12 @@ export default function App() {
               <Route path="/admin/login" element={<DeveloperLoginPage />} />
               <Route element={<ProtectedRoute requireAdmin redirectTo="/admin/login" />}>
                 <Route path="/admin" element={<AdminLayout />}>
-                  {/* Accessible by both Admin (limited) and Super Admin at /admin */}
+                  {/* Accessible by both Admin (limited) and Super Admin */}
                   <Route index element={<AdminOverviewPage />} />
                   <Route path="donors" element={<AdminDonorsPage />} />
                   <Route path="blood-requests" element={<AdminBloodRequestsPage />} />
                   <Route path="hospitals" element={<AdminFacilitiesPage />} />
+                  <Route path="blood-banks" element={<Navigate to="/admin/hospitals" replace />} />
                   <Route path="ambulances" element={<AdminAmbulancesPage />} />
                   <Route path="campaigns" element={<AdminCampaignsPage />} />
                   <Route path="blogs" element={<AdminBlogsPage />} />
@@ -229,7 +229,7 @@ export default function App() {
                   <Route path="feedback" element={<AdminFeedbackPage />} />
 
                   {/* Super Admin ONLY routes */}
-                  <Route element={<ProtectedRoute requireSuperAdmin />}>
+                  <Route element={<ProtectedRoute requireSuperAdmin redirectTo="/admin" />}>
                     <Route path="users" element={<AdminUsersPage />} />
                     <Route path="donations" element={<AdminDonationsPage />} />
                     <Route path="partners" element={<AdminPartnersPage />} />
@@ -244,33 +244,13 @@ export default function App() {
                     <Route path="portal-images" element={<AdminPortalImagesPage />} />
                     <Route path="terms" element={<AdminTermsPage />} />
                   </Route>
-
-                  {/* Strictly block any other /admin/* subpath */}
-                  <Route
-                    path="*"
-                    element={
-                      <AccessBlockedPage
-                        title="Admin Route Blocked"
-                        message="This path is not an authorized /admin page. Please use the navigation menu inside /admin."
-                        backTo="/admin"
-                        backLabel="Go to /admin"
-                      />
-                    }
-                  />
                 </Route>
               </Route>
 
-              {/* Block all alternate and legacy administrator URLs (never redirect to /admin) */}
-              <Route path="/lbc/developer" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/lbc/developer/*" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/superadmin" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/superadmin/*" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/super-admin" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/super-admin/*" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/admin-panel" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/admin-panel/*" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/administrator" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
-              <Route path="/administrator/*" element={<AccessBlockedPage title="URL Permanently Blocked" />} />
+              {/* Legacy developer console links seamlessly route to unified /admin */}
+              <Route path="/lbc/developer/login" element={<Navigate to="/admin/login" replace />} />
+              <Route path="/lbc/developer" element={<Navigate to="/admin" replace />} />
+              <Route path="/lbc/developer/*" element={<Navigate to="/admin" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>

@@ -97,17 +97,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [
-            /^\/api\//,
-            /^\/admin(\/|$)/,
-            /^\/lbc\/developer(\/|$)/,
-            /^\/super-?admin(\/|$)/,
-            /^\/super_admin(\/|$)/,
-            /^\/admin-?panel(\/|$)/,
-            /^\/administrator(\/|$)/,
-            /^\/robots\.txt$/,
-            /^\/sitemap\.xml$/,
-          ],
+          navigateFallbackDenylist: [/^\/api\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
           runtimeCaching: [
             {
               urlPattern: ({url}) => url.pathname.startsWith('/api/'),
