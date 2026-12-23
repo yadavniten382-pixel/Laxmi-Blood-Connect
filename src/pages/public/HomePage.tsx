@@ -79,6 +79,11 @@ export function HomePage() {
   const [slideIndex, setSlideIndex] = useState(0);
   const [preloadAllSlides, setPreloadAllSlides] = useState(false);
   const [pendingPartner, setPendingPartner] = useState<PartnerOrganization | null>(null);
+  const [pendingTeamMember, setPendingTeamMember] = useState<{
+    name: string;
+    designation: string;
+    profileUrl: string;
+  } | null>(null);
 
   const activeSlides = (() => {
     const custom = (data?.hero_slides || []).filter((s) => s.is_active !== false && isSafeImageUrl(s.image_url));
@@ -352,8 +357,12 @@ export function HomePage() {
                           </p>
                         </div>
                       </div>
-                      <span className="shrink-0 font-mono-num text-xs font-bold tracking-wide text-white/95 border-b border-white/40 pb-0.5 whitespace-nowrap">
-                        24/7 Live
+                      <span className="inline-flex items-center gap-1.5 shrink-0 font-mono-num text-xs font-bold tracking-wide text-white border-b border-white/40 pb-0.5 whitespace-nowrap">
+                        <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-85" />
+                          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 ring-1 ring-white/70" />
+                        </span>
+                        <span>24/7 Live</span>
                       </span>
                     </div>
                   </div>
@@ -397,15 +406,22 @@ export function HomePage() {
                         </p>
                       </div>
 
-                      <div className="rounded-xl border border-[#A4161A]/20 bg-[#FFF5F5] p-3.5 sm:p-4 transition-transform duration-200 hover:-translate-y-0.5">
-                        <p className="text-xs font-semibold text-[#7F1D1D]">{t('status.donors')}</p>
+                      <Link
+                        to="/donors"
+                        className="group block rounded-xl border border-[#A4161A]/20 bg-[#FFF5F5] p-3.5 sm:p-4 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-[#D62828]/60 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D62828]"
+                        aria-label="View approved volunteer donors list"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="text-xs font-semibold text-[#7F1D1D] group-hover:text-[#A4161A]">{t('status.donors')}</p>
+                          <ArrowRight className="h-3.5 w-3.5 text-[#A4161A] transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
+                        </div>
                         <p className="font-mono-num text-3xl sm:text-4xl font-extrabold tracking-tight text-[#A4161A] mt-1 leading-none">
                           {loading ? '—' : donorsCount}
                         </p>
                         <p className="text-[11px] text-gray-600 mt-1.5 leading-snug line-clamp-1">
                           {t('status.donorsNote')}
                         </p>
-                      </div>
+                      </Link>
                     </div>
 
                     {/* Cumulative Campaigns Done Strip */}
@@ -565,7 +581,7 @@ export function HomePage() {
             <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
               {lang === 'ne' ? t('about.defaultTitle') : about?.title || t('about.defaultTitle')}
             </h2>
-            <p className="text-base sm:text-lg text-gray-600 leading-relaxed">
+            <p className="text-base sm:text-lg text-gray-600 leading-relaxed whitespace-pre-line">
               {lang === 'ne' ? t('about.defaultSummary') : about?.summary || t('about.defaultSummary')}
             </p>
             <Button asChild variant="outline" size="lg">
@@ -583,7 +599,7 @@ export function HomePage() {
                 <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1F242D]">
                   {t('about.missionTitle')}
                 </h3>
-                <p className="text-base text-gray-600 leading-relaxed">
+                <p className="text-base text-gray-600 leading-relaxed whitespace-pre-line">
                   {lang === 'ne' ? t('about.missionText') : about?.mission || t('about.missionText')}
                 </p>
               </div>
@@ -594,7 +610,7 @@ export function HomePage() {
                 <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1F242D]">
                   {t('about.visionTitle')}
                 </h3>
-                <p className="text-base text-gray-600 leading-relaxed">
+                <p className="text-base text-gray-600 leading-relaxed whitespace-pre-line">
                   {lang === 'ne' ? t('about.visionText') : about?.vision || t('about.visionText')}
                 </p>
               </div>
@@ -621,51 +637,103 @@ export function HomePage() {
               style={{ scrollbarWidth: 'thin' }}
             >
               {teamMembers.map((member) => {
-                const linkedinUrl =
-                  member.social_links?.linkedin && isSafeHttpUrl(member.social_links.linkedin)
-                    ? member.social_links.linkedin
-                    : '';
+                const rawProfileUrl =
+                  member.social_links?.profile_url ||
+                  member.social_links?.linkedin ||
+                  member.social_links?.facebook ||
+                  member.social_links?.instagram ||
+                  '';
+                const profileUrl = rawProfileUrl && isSafeHttpUrl(rawProfileUrl) ? rawProfileUrl : '';
+                const isLinkedIn = /linkedin\.com/i.test(profileUrl);
                 const emailAddress = member.social_links?.email?.trim() || '';
+                const openProfilePrompt = () => {
+                  if (!profileUrl) return;
+                  setPendingTeamMember({
+                    name: member.full_name,
+                    designation: member.designation,
+                    profileUrl,
+                  });
+                };
                 return (
                   <article
                     key={member.id}
                     className="snap-start flex flex-col items-center text-center shrink-0 w-[160px] sm:w-[190px] lg:w-[210px]"
                   >
-                    <div className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-[1.03]">
-                      {member.profile_image && isSafeImageUrl(member.profile_image) ? (
-                        <img
-                          src={member.profile_image}
-                          alt={member.full_name}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover object-top"
-                        />
-                      ) : (
-                        <span className="font-display text-2xl font-extrabold text-[#A4161A]">
-                          {getInitials(member.full_name)}
-                        </span>
-                      )}
-                    </div>
+                    {profileUrl ? (
+                      <button
+                        type="button"
+                        onClick={openProfilePrompt}
+                        aria-label={`Open ${member.full_name}'s social profile`}
+                        className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-[1.04] hover:ring-4 hover:ring-[#C63D36]/20 focus:outline-none focus:ring-4 focus:ring-[#C63D36]/30 cursor-pointer"
+                      >
+                        {member.profile_image && isSafeImageUrl(member.profile_image) ? (
+                          <img
+                            src={member.profile_image}
+                            alt={member.full_name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover object-top"
+                          />
+                        ) : (
+                          <span className="font-display text-2xl font-extrabold text-[#A4161A]">
+                            {getInitials(member.full_name)}
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <div className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0">
+                        {member.profile_image && isSafeImageUrl(member.profile_image) ? (
+                          <img
+                            src={member.profile_image}
+                            alt={member.full_name}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover object-top"
+                          />
+                        ) : (
+                          <span className="font-display text-2xl font-extrabold text-[#A4161A]">
+                            {getInitials(member.full_name)}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
-                    <h3 className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#1F242D] mt-3.5 leading-snug line-clamp-2">
-                      {member.full_name}
-                    </h3>
+                    {profileUrl ? (
+                      <button
+                        type="button"
+                        onClick={openProfilePrompt}
+                        className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#1F242D] hover:text-[#C63D36] mt-3.5 leading-snug line-clamp-2 cursor-pointer transition-colors"
+                      >
+                        {member.full_name}
+                      </button>
+                    ) : (
+                      <h3 className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#1F242D] mt-3.5 leading-snug line-clamp-2">
+                        {member.full_name}
+                      </h3>
+                    )}
                     <p className="text-xs sm:text-sm text-gray-500 mt-0.5 leading-snug line-clamp-2">
                       {member.designation}
                     </p>
 
                     <div className="mt-2 flex items-center justify-center gap-3 min-h-[20px]">
-                      {linkedinUrl && (
-                        <a
-                          href={linkedinUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`${member.full_name} LinkedIn profile`}
-                          className="font-sans text-[15px] font-extrabold leading-none tracking-tighter text-[#0A66C2] hover:text-[#004182] transition-colors"
+                      {profileUrl && (
+                        <button
+                          type="button"
+                          onClick={openProfilePrompt}
+                          aria-label={`View ${member.full_name} social media profile`}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#0A66C2] hover:text-[#004182] transition-colors cursor-pointer"
                         >
-                          in
-                        </a>
+                          {isLinkedIn ? (
+                            <span className="font-sans text-[15px] font-extrabold leading-none tracking-tighter">in</span>
+                          ) : (
+                            <>
+                              <span>Profile</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </>
+                          )}
+                        </button>
                       )}
                       {emailAddress && (
                         <a
@@ -795,6 +863,37 @@ export function HomePage() {
                   <Button asChild onClick={() => setPendingPartner(null)}>
                     <a href={pendingPartner.website} target="_blank" rel="noopener noreferrer">
                       <span>Visit Website</span>
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+      {/* Team Member Social Profile Visit Confirmation Dialog */}
+      <Dialog open={Boolean(pendingTeamMember)} onOpenChange={(open) => !open && setPendingTeamMember(null)}>
+        <DialogContent className="max-w-md">
+          {pendingTeamMember && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Open {pendingTeamMember.name}&apos;s Profile?</DialogTitle>
+                <DialogDescription>
+                  You are about to visit <strong>{pendingTeamMember.name}</strong> ({pendingTeamMember.designation})&apos;s social media profile in a new tab.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 pt-1">
+                <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-700 break-all">
+                  {pendingTeamMember.profileUrl}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setPendingTeamMember(null)}>
+                    Cancel
+                  </Button>
+                  <Button asChild onClick={() => setPendingTeamMember(null)}>
+                    <a href={pendingTeamMember.profileUrl} target="_blank" rel="noopener noreferrer">
+                      <span>Go to Profile</span>
                       <ExternalLink className="h-4 w-4" />
                     </a>
                   </Button>

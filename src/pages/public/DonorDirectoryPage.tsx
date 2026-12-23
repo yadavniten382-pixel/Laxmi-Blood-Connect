@@ -43,12 +43,12 @@ export function DonorDirectoryPage() {
   } | null>(null);
 
   const [filters, setFilters] = useState({
-    blood_group: '',
+    blood_group: searchParams.get('blood_group') || '',
     province_id: '',
     district_id: '',
     municipality_id: '',
     availability: '',
-    q: '',
+    q: searchParams.get('q') || '',
   });
 
   const loadData = async () => {
@@ -87,14 +87,22 @@ export function DonorDirectoryPage() {
         const haystack = [
           d.full_name,
           d.blood_group,
+          d.age ? `${d.age}` : '',
           d.municipality_name,
           d.district_name,
           d.province_name,
           d.address,
+          d.permanent_address,
+          d.temporary_municipality_name,
+          d.temporary_district_name,
+          d.temporary_province_name,
+          d.temporary_address,
           d.phone,
           d.email,
           d.description,
           d.availability,
+          d.availability?.replace(/_/g, ' '),
+          d.last_donation_date,
         ]
           .filter(Boolean)
           .join(' ')
@@ -257,13 +265,13 @@ export function DonorDirectoryPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-gray-700">
-                Keyword Search (Name, Blood Group, Municipality...)
+                Keyword Search (Any Detail)
               </label>
               <div className="relative">
                 <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
                 <Input
                   className="pl-9 pr-8"
-                  placeholder="Search name, O+, municipality, district..."
+                  placeholder="Name, blood group, permanent or temporary address, phone..."
                   value={filters.q}
                   onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
                   onKeyDown={(e) => e.key === 'Enter' && loadData()}
@@ -397,6 +405,7 @@ export function DonorDirectoryPage() {
                           <span>
                             {donor.municipality_name || donor.address}
                             {donor.district_name ? `, ${donor.district_name}` : ''}
+                            {donor.province_name ? `, ${donor.province_name}` : ''}
                           </span>
                         </p>
                       </div>
@@ -405,6 +414,21 @@ export function DonorDirectoryPage() {
                       {donor.blood_group}
                     </span>
                   </div>
+
+                  {!donor.temporary_same_as_permanent &&
+                    (donor.temporary_address || donor.temporary_municipality_name || donor.temporary_district_name) && (
+                      <p className="text-xs text-gray-600 bg-gray-50 rounded-lg px-2.5 py-1.5 border border-gray-100">
+                        <span className="font-semibold text-gray-700">Current / Temp:</span>{' '}
+                        {[
+                          donor.temporary_address,
+                          donor.temporary_municipality_name,
+                          donor.temporary_district_name,
+                          donor.temporary_province_name,
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
+                      </p>
+                    )}
 
                   {donor.description && (
                     <p className="text-sm text-gray-600 line-clamp-2">{donor.description}</p>

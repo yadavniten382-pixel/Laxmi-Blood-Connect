@@ -28,9 +28,13 @@ export function LoginPage() {
 
   const onSubmit = async (values: any) => {
     try {
-      await login(values.email, values.password);
+      const signedIn = await login(values.email, values.password);
       toast.success('Signed in successfully');
-      navigate('/dashboard');
+      if (signedIn?.role === 'super_admin' || signedIn?.role === 'admin') {
+        navigate('/admin');
+      } else {
+        navigate('/dashboard');
+      }
     } catch (err: any) {
       toast.error(err.message || 'Sign in failed');
     }
@@ -525,9 +529,13 @@ export function DeveloperLoginPage() {
   const onSubmit = async (values: any) => {
     setAuthError(null);
     try {
-      await developerLogin(values.email, values.password);
-      toast.success('Authenticated into Developer & Admin Console');
-      navigate('/lbc/developer');
+      const signedIn = await developerLogin(values.email, values.password);
+      toast.success(
+        signedIn.role === 'super_admin'
+          ? 'Signed in to Super Admin Console'
+          : 'Signed in to Admin Panel'
+      );
+      navigate('/admin');
     } catch (err: any) {
       const msg = err.message || 'Administrator sign in failed';
       setAuthError(msg);
@@ -541,7 +549,7 @@ export function DeveloperLoginPage() {
     try {
       await claimInitialAdmin(claimForm);
       toast.success('Super Admin account created and signed in.');
-      navigate('/lbc/developer');
+      navigate('/admin');
     } catch (err: any) {
       toast.error(err.message || 'Failed to setup admin');
     } finally {
@@ -562,12 +570,12 @@ export function DeveloperLoginPage() {
               />
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#A4161A] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Developer Console
+                Admin Portal
               </span>
             </div>
             <div>
               <CardTitle className="font-display text-2xl text-[#252525]">
-                Admin &amp; Developer Sign In
+                Admin &amp; Super Admin Sign In
               </CardTitle>
             </div>
           </CardHeader>
@@ -596,7 +604,7 @@ export function DeveloperLoginPage() {
               </div>
 
               <Button type="submit" variant="secondary" className="w-full" disabled={isSubmitting}>
-                {isSubmitting ? 'Verifying Credentials...' : 'Sign In to Developer Console'}
+                {isSubmitting ? 'Verifying Credentials...' : 'Sign In to Admin Panel'}
               </Button>
             </form>
 
@@ -658,7 +666,7 @@ export function DeveloperLoginPage() {
                     />
                   )}
                   <Button type="submit" size="sm" className="w-full" disabled={claiming}>
-                    {claiming ? 'Creating Super Admin...' : 'Create & Open Developer Console'}
+                    {claiming ? 'Creating Super Admin...' : 'Create & Open Admin Panel'}
                   </Button>
                 </form>
               )}

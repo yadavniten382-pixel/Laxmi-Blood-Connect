@@ -1012,10 +1012,11 @@ function computeDonorEligibility(lastDonationDate?: string, storedAvailability?:
 function sanitizePublicDonor(d: Record<string, any>) {
   const eligibility = computeDonorEligibility(d.last_donation_date, d.availability);
   const showPhone = d.show_phone_publicly !== false;
-  return enrichLocation({
+  const enriched = enrichLocation({
     id: d.id,
     full_name: d.full_name,
     profile_image: d.profile_image || '',
+    age: d.age,
     blood_group: d.blood_group,
     phone: showPhone ? d.phone || null : null,
     email: d.show_email_publicly ? d.email : null,
@@ -1024,6 +1025,13 @@ function sanitizePublicDonor(d: Record<string, any>) {
     municipality_id: d.municipality_id,
     ward_id: d.ward_id,
     address: d.address,
+    permanent_address: d.permanent_address || d.address,
+    temporary_same_as_permanent: d.temporary_same_as_permanent !== false,
+    temporary_province_id: d.temporary_province_id,
+    temporary_district_id: d.temporary_district_id,
+    temporary_municipality_id: d.temporary_municipality_id,
+    temporary_ward_id: d.temporary_ward_id,
+    temporary_address: d.temporary_address || '',
     last_donation_date: d.last_donation_date,
     next_eligible_date: eligibility.next_eligible_date,
     availability: eligibility.availability,
@@ -1036,6 +1044,21 @@ function sanitizePublicDonor(d: Record<string, any>) {
     total_donations: Number(d.total_donations || 0),
     created_at: d.created_at,
   });
+  const tempProv = d.temporary_province_id
+    ? db.provinces.find((p) => p.id === d.temporary_province_id)?.name
+    : undefined;
+  const tempDist = d.temporary_district_id
+    ? db.districts.find((x) => x.id === d.temporary_district_id)?.name
+    : undefined;
+  const tempMun = d.temporary_municipality_id
+    ? db.municipalities.find((m) => m.id === d.temporary_municipality_id)?.name
+    : undefined;
+  return {
+    ...enriched,
+    temporary_province_name: tempProv,
+    temporary_district_name: tempDist,
+    temporary_municipality_name: tempMun,
+  };
 }
 
 function sanitizePublicBeneficiary(b: Record<string, any>) {
@@ -1135,7 +1158,7 @@ function notifyUser(userId: string | null | undefined, title: string, message: s
 function notifyAdmins(title: string, message: string, link?: string) {
   for (const u of db.users) {
     if (u.role === 'admin' || u.role === 'super_admin') {
-      notifyUser(u.id, title, message, link || '/lbc/developer');
+      notifyUser(u.id, title, message, link || '/admin');
     }
   }
 }
@@ -2120,14 +2143,23 @@ async function startServer() {
         const haystack = [
           d.full_name,
           d.blood_group,
+          d.age ? `${d.age}` : '',
           d.address,
+          d.permanent_address,
           d.province_name,
           d.district_name,
           d.municipality_name,
+          d.temporary_address,
+          d.temporary_province_name,
+          d.temporary_district_name,
+          d.temporary_municipality_name,
           d.phone,
           d.email,
           d.description,
           d.availability,
+          d.availability?.replace(/_/g, ' '),
+          d.last_donation_date,
+          d.total_donations ? `${d.total_donations}` : '',
         ]
           .filter(Boolean)
           .join(' ')
@@ -2231,7 +2263,7 @@ async function startServer() {
       notifyAdmins(
         'New Consented Donor Published',
         `${record.full_name} (${record.blood_group}) gave public consent and is now live in the donor directory.`,
-        '/lbc/developer/donors'
+        '/admin/donors'
       );
       notifyUser(
         req.currentUser?.id,
@@ -2243,7 +2275,7 @@ async function startServer() {
       notifyAdmins(
         'New Donor Application (Approval Required)',
         `${record.full_name} (${record.blood_group}) submitted without public consent and requires admin approval.`,
-        '/lbc/developer/donors'
+        '/admin/donors'
       );
       notifyUser(
         req.currentUser?.id,
@@ -2359,7 +2391,7 @@ async function startServer() {
       created_at: ts,
     };
     db.blood_requests.unshift(record);
-    notifyAdmins('Urgent Blood Request', `${record.required_blood_group} requested at ${record.hospital_name} (${record.urgency}).`, '/lbc/developer/blood-requests');
+    notifyAdmins('Urgent Blood Request', `${record.required_blood_group} requested at ${record.hospital_name} (${record.urgency}).`, '/admin/blood-requests');
     notifyUser(req.currentUser?.id, 'Blood Request Submitted', `Request for ${record.required_blood_group} is awaiting coordinator verification.`, '/dashboard');
     saveDb();
     void dispatchEmailNotification({
@@ -2463,13 +2495,30 @@ async function startServer() {
 
   app.get('/api/ambulances', (req, res) => {
     const { province_id, district_id, municipality_id, q } = req.query;
-    let list = db.ambulance_services.filter((a) => a.is_published).map(enrichLocation);
+    let list = db.ambulance_services
+      .filter((a) => a.is_published && (!a.verification_status || a.verification_status === 'approved'))
+      .map(enrichLocation);
     if (province_id) list = list.filter((a) => a.province_id === province_id);
     if (district_id) list = list.filter((a) => a.district_id === district_id);
     if (municipality_id) list = list.filter((a) => a.municipality_id === municipality_id);
     if (q) {
       const needle = String(q).toLowerCase();
-      list = list.filter((a) => a.service_name.toLowerCase().includes(needle) || a.provider_name.toLowerCase().includes(needle) || a.address.toLowerCase().includes(needle));
+      list = list.filter((a) =>
+        [
+          a.service_name,
+          a.provider_name,
+          a.authorized_person,
+          a.vehicle_number,
+          a.contact_number,
+          a.address,
+          a.province_name,
+          a.district_name,
+          a.municipality_name,
+          a.service_details,
+        ]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(needle))
+      );
     }
     res.json({ ambulances: list });
   });
@@ -2572,7 +2621,7 @@ async function startServer() {
     };
     db.blogs.unshift(record);
     if (assignedStatus === 'pending') {
-      notifyAdmins('New Blog Submission', `"${record.title}" by ${user.full_name} awaits editorial review.`, '/lbc/developer/blogs');
+      notifyAdmins('New Blog Submission', `"${record.title}" by ${user.full_name} awaits editorial review.`, '/admin/blogs');
     }
     saveDb();
     res.status(201).json({ blog: record });
@@ -2619,7 +2668,7 @@ async function startServer() {
       created_at: nowIso(),
     };
     db.donations.unshift(record);
-    notifyAdmins('New Donation Receipt', `NPR ${record.amount} submitted by ${record.donor_name} for manual verification.`, '/lbc/developer/donations');
+    notifyAdmins('New Donation Receipt', `NPR ${record.amount} submitted by ${record.donor_name} for manual verification.`, '/admin/donations');
     notifyUser(req.currentUser?.id, 'Donation Receipt Submitted', `Your NPR ${record.amount} transfer is pending finance verification.`, '/dashboard');
     saveDb();
     void dispatchEmailNotification({
@@ -2674,7 +2723,7 @@ async function startServer() {
       created_at: nowIso(),
     };
     db.beneficiary_applications.unshift(record);
-    notifyAdmins('New Beneficiary Application', `${record.case_title} requires medical document review.`, '/lbc/developer/beneficiaries');
+    notifyAdmins('New Beneficiary Application', `${record.case_title} requires medical document review.`, '/admin/beneficiaries');
     notifyUser(req.currentUser?.id, 'Beneficiary Application Submitted', 'Your assistance request has been encrypted in private storage for admin review.', '/dashboard');
     saveDb();
     void dispatchEmailNotification({
@@ -2721,7 +2770,7 @@ async function startServer() {
       created_at: nowIso(),
     };
     db.beneficiary_donations.unshift(record);
-    notifyAdmins('Beneficiary Support Receipt', `NPR ${record.amount} pledged to "${target.case_title}" awaits verification.`, '/lbc/developer/beneficiaries');
+    notifyAdmins('Beneficiary Support Receipt', `NPR ${record.amount} pledged to "${target.case_title}" awaits verification.`, '/admin/beneficiaries');
     saveDb();
     void dispatchEmailNotification({
       eventType: 'beneficiary_donation',
@@ -2767,7 +2816,7 @@ async function startServer() {
       created_at: nowIso(),
     };
     db.feedback.unshift(record);
-    notifyAdmins('New User Feedback', `${record.name} submitted ${record.rating}/5 feedback (${record.category}).`, '/lbc/developer/feedback');
+    notifyAdmins('New User Feedback', `${record.name} submitted ${record.rating}/5 feedback (${record.category}).`, '/admin/feedback');
     saveDb();
     res.status(201).json({ feedback: record });
   });
@@ -2787,9 +2836,49 @@ async function startServer() {
       })),
       donations: db.donations.filter((d) => d.user_id === uid),
       beneficiary_applications: db.beneficiary_applications.filter((b) => b.user_id === uid).map(enrichLocation),
+      ambulance_submissions: db.ambulance_services.filter((a) => a.submitted_by === uid).map(enrichLocation),
       feedback: db.feedback.filter((f) => f.user_id === uid),
       notifications: db.notifications.filter((n) => n.user_id === uid),
     });
+  });
+
+  app.post('/api/me/ambulances', requireAuth, (req: AuthedRequest, res) => {
+    const body = req.body || {};
+    const service_name = String(body.service_name || '').trim();
+    const provider_name = String(body.provider_name || '').trim();
+    const contact_number = String(body.contact_number || '').trim();
+    if (!service_name || !provider_name || !contact_number) {
+      res.status(400).json({ error: 'Service name, provider organization, and contact number are required.' });
+      return;
+    }
+    const item = {
+      id: uuid(),
+      service_name,
+      provider_name,
+      authorized_person: String(body.authorized_person || '').trim(),
+      vehicle_number: String(body.vehicle_number || '').trim(),
+      contact_number,
+      province_id: String(body.province_id || ''),
+      district_id: String(body.district_id || ''),
+      municipality_id: String(body.municipality_id || ''),
+      address: String(body.address || '').trim(),
+      service_details: String(body.service_details || '').trim(),
+      availability_status: ['available', 'on_call', 'unavailable'].includes(body.availability_status)
+        ? body.availability_status
+        : 'available',
+      submitted_by: req.currentUser!.id,
+      verification_status: 'pending',
+      is_published: false,
+      created_at: nowIso(),
+    };
+    db.ambulance_services.unshift(item);
+    notifyAdmins(
+      'New Ambulance Submission',
+      `${req.currentUser!.full_name} submitted "${service_name}" for verification.`,
+      '/admin/ambulances'
+    );
+    saveDb();
+    res.status(201).json({ ambulance: enrichLocation(item) });
   });
 
   app.post('/api/me/notifications/:id/read', requireAuth, (req: AuthedRequest, res) => {
@@ -2804,7 +2893,8 @@ async function startServer() {
   // ==========================================================================
   // ADMIN PORTAL ENDPOINTS (/api/admin/*)
   // ==========================================================================
-  app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+  app.get('/api/admin/overview', requireAdmin, (req: AuthedRequest, res) => {
+    const isSuper = req.currentUser?.role === 'super_admin';
     const stats = computeOverviewStats();
     const bloodGroupCounts = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => ({
       blood_group: bg,
@@ -2817,14 +2907,21 @@ async function startServer() {
       { name: 'Completed', count: stats.completedCampaigns },
     ];
     res.json({
-      stats,
+      stats: isSuper
+        ? stats
+        : {
+            ...stats,
+            totalUsers: 0,
+            totalVerifiedDonationsAmount: 0,
+            pendingReceiptVerifications: 0,
+          },
       charts: { bloodGroupCounts, campaignSummary },
-      activity_logs: db.admin_activity_logs.slice(0, 30),
+      activity_logs: isSuper ? db.admin_activity_logs.slice(0, 30) : [],
     });
   });
 
-  // 1. Users & Roles
-  app.get('/api/admin/users', requireAdmin, (_req, res) => {
+  // 1. Users & Roles (Super Admin ONLY)
+  app.get('/api/admin/users', requireSuperAdmin, (_req, res) => {
     res.json({ users: db.users.map(publicUserShape) });
   });
 
@@ -2847,7 +2944,7 @@ async function startServer() {
     res.json({ user: publicUserShape(target) });
   });
 
-  app.delete('/api/admin/users/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/users/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const target = db.users.find((u) => u.id === req.params.id);
     if (!target) {
       res.status(404).json({ error: 'User not found' });
@@ -3060,7 +3157,10 @@ async function startServer() {
     const item = {
       id: uuid(),
       ...req.body,
+      authorized_person: String(req.body?.authorized_person || '').trim(),
+      vehicle_number: String(req.body?.vehicle_number || '').trim(),
       google_maps_url: sanitizeSafeHttpUrlServer(req.body.google_maps_url),
+      verification_status: req.body?.verification_status || 'approved',
       is_published: req.body.is_published ?? true,
       created_at: nowIso(),
     };
@@ -3197,24 +3297,25 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // 9 & 10. Donations, Payment Settings & Beneficiaries
-  app.get('/api/admin/fundraising', requireAdmin, (_req, res) => {
+  // 9 & 10. Donations, Payment Settings (Super Admin) & Beneficiaries (Admin)
+  app.get('/api/admin/fundraising', requireAdmin, (req: AuthedRequest, res) => {
+    const isSuper = req.currentUser?.role === 'super_admin';
     res.json({
-      payment_settings: db.organization_payment_settings,
-      donations: db.donations,
+      payment_settings: isSuper ? db.organization_payment_settings : undefined,
+      donations: isSuper ? db.donations : [],
       beneficiaries: db.beneficiary_applications.map(enrichLocation),
-      beneficiary_donations: db.beneficiary_donations,
+      beneficiary_donations: isSuper ? db.beneficiary_donations : [],
     });
   });
 
-  app.put('/api/admin/payment-settings', requireAdmin, (req: AuthedRequest, res) => {
+  app.put('/api/admin/payment-settings', requireSuperAdmin, (req: AuthedRequest, res) => {
     Object.assign(db.organization_payment_settings, stripUnsafePatchKeys(req.body), { updated_at: nowIso() });
     logAdminAction(req.currentUser!, 'Updated organization QR & bank settings', 'payment_settings', 'org-pay-1');
     saveDb();
     res.json({ payment_settings: db.organization_payment_settings });
   });
 
-  app.patch('/api/admin/donations/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/donations/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const item = db.donations.find((d) => d.id === req.params.id);
     if (!item) {
       res.status(404).json({ error: 'Donation not found' });
@@ -3255,7 +3356,7 @@ async function startServer() {
     res.json({ beneficiary: enrichLocation(item) });
   });
 
-  app.patch('/api/admin/beneficiary-donations/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/beneficiary-donations/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const item = db.beneficiary_donations.find((d) => d.id === req.params.id);
     if (!item) {
       res.status(404).json({ error: 'Beneficiary donation not found' });
@@ -3280,7 +3381,7 @@ async function startServer() {
     res.json({ donation: item, beneficiary: target });
   });
 
-  app.delete('/api/admin/donations/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/donations/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const exists = db.donations.some((d) => d.id === req.params.id);
     if (!exists) {
       res.status(404).json({ error: 'Donation not found' });
@@ -3305,7 +3406,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.delete('/api/admin/beneficiary-donations/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/beneficiary-donations/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const exists = db.beneficiary_donations.some((d) => d.id === req.params.id);
     if (!exists) {
       res.status(404).json({ error: 'Beneficiary donation not found' });
@@ -3317,12 +3418,12 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // 11. Partners
-  app.get('/api/admin/partners', requireAdmin, (_req, res) => {
+  // 11. Partners (Super Admin ONLY)
+  app.get('/api/admin/partners', requireSuperAdmin, (_req, res) => {
     res.json({ partners: db.partner_organizations });
   });
 
-  app.post('/api/admin/partners', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/partners', requireSuperAdmin, (req: AuthedRequest, res) => {
     const item = { id: uuid(), ...req.body, display_order: Number(req.body.display_order || 0), is_published: req.body.is_published ?? true };
     db.partner_organizations.push(item);
     logAdminAction(req.currentUser!, 'Added partner organization', 'partner', item.id, item.name);
@@ -3330,7 +3431,7 @@ async function startServer() {
     res.status(201).json({ partner: item });
   });
 
-  app.patch('/api/admin/partners/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/partners/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const item = db.partner_organizations.find((p) => p.id === req.params.id);
     if (!item) { res.status(404).json({ error: 'Not found' }); return; }
     Object.assign(item, stripUnsafePatchKeys(req.body));
@@ -3339,19 +3440,19 @@ async function startServer() {
     res.json({ partner: item });
   });
 
-  app.delete('/api/admin/partners/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/partners/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     db.partner_organizations = db.partner_organizations.filter((p) => p.id !== req.params.id);
     logAdminAction(req.currentUser!, 'Deleted partner organization', 'partner', req.params.id);
     saveDb();
     res.json({ ok: true });
   });
 
-  // 12. Team Members
-  app.get('/api/admin/team', requireAdmin, (_req, res) => {
+  // 12. Team Members (Super Admin ONLY)
+  app.get('/api/admin/team', requireSuperAdmin, (_req, res) => {
     res.json({ team: db.team_members });
   });
 
-  app.post('/api/admin/team', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/team', requireSuperAdmin, (req: AuthedRequest, res) => {
     const item = {
       id: uuid(),
       ...req.body,
@@ -3365,7 +3466,7 @@ async function startServer() {
     res.status(201).json({ member: item });
   });
 
-  app.patch('/api/admin/team/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/team/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const item = db.team_members.find((t) => t.id === req.params.id);
     if (!item) { res.status(404).json({ error: 'Not found' }); return; }
     Object.assign(item, stripUnsafePatchKeys(req.body));
@@ -3374,7 +3475,7 @@ async function startServer() {
     res.json({ member: item });
   });
 
-  app.delete('/api/admin/team/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/team/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     db.team_members = db.team_members.filter((t) => t.id !== req.params.id);
     logAdminAction(req.currentUser!, 'Deleted team member', 'team_member', req.params.id);
     saveDb();
@@ -3400,8 +3501,8 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // 14. Website Content Management
-  app.put('/api/admin/site-settings', requireAdmin, (req: AuthedRequest, res) => {
+  // 14. Website Content Management (Super Admin ONLY)
+  app.put('/api/admin/site-settings', requireSuperAdmin, (req: AuthedRequest, res) => {
     const incoming = req.body || {};
     if (incoming.terms_conditions?.pdf_url) {
       const pdfUrl = String(incoming.terms_conditions.pdf_url).trim();
@@ -3426,8 +3527,8 @@ async function startServer() {
     res.json({ site_settings: db.site_settings });
   });
 
-  // 15. Location Hierarchy Management
-  app.post('/api/admin/locations/:level', requireAdmin, (req: AuthedRequest, res) => {
+  // 15. Location Hierarchy Management (Super Admin ONLY)
+  app.post('/api/admin/locations/:level', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { level } = req.params;
     const id = uuid();
     if (level === 'provinces') {
@@ -3462,7 +3563,7 @@ async function startServer() {
     res.status(400).json({ error: 'Invalid location level' });
   });
 
-  app.delete('/api/admin/locations/:level/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/locations/:level/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { level, id } = req.params;
     if (level === 'provinces') db.provinces = db.provinces.filter((x) => x.id !== id);
     else if (level === 'districts') db.districts = db.districts.filter((x) => x.id !== id);
@@ -3472,8 +3573,8 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // 16. Email Notifications Log
-  app.get('/api/admin/email-notifications', requireAdmin, (_req, res) => {
+  // 16. Email Notifications Log (Super Admin ONLY)
+  app.get('/api/admin/email-notifications', requireSuperAdmin, (_req, res) => {
     res.json({
       smtp_configured: isSmtpConfigured(),
       notification_email: getOrgNotificationEmail(),
@@ -3513,14 +3614,14 @@ async function startServer() {
     res.json({ photos });
   });
 
-  app.get('/api/admin/hero-slides', requireAdmin, (_req, res) => {
+  app.get('/api/admin/hero-slides', requireSuperAdmin, (_req, res) => {
     const slides = (db.hero_slides || [])
       .slice()
       .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
     res.json({ slides });
   });
 
-  app.post('/api/admin/hero-slides', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/hero-slides', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { image_url, alt_text, display_order, is_active } = req.body || {};
     if (!isValidImageUrl(image_url)) {
       res.status(400).json({ error: 'Please provide a valid image URL (https://, http://, or local /path). Data/base64 images are not allowed.' });
@@ -3543,7 +3644,7 @@ async function startServer() {
     res.status(201).json({ slide });
   });
 
-  app.patch('/api/admin/hero-slides/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/hero-slides/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     if (!Array.isArray(db.hero_slides)) db.hero_slides = [];
     const slide = db.hero_slides.find((s) => s.id === req.params.id);
     if (!slide) {
@@ -3567,7 +3668,7 @@ async function startServer() {
     res.json({ slide });
   });
 
-  app.delete('/api/admin/hero-slides/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/hero-slides/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     if (!Array.isArray(db.hero_slides)) db.hero_slides = [];
     db.hero_slides = db.hero_slides.filter((s) => s.id !== req.params.id);
     logAdminAction(req.currentUser!, `Deleted hero slide`, 'hero_slide', req.params.id);
@@ -3575,14 +3676,14 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.get('/api/admin/gallery', requireAdmin, (_req, res) => {
+  app.get('/api/admin/gallery', requireSuperAdmin, (_req, res) => {
     const photos = (db.gallery_photos || [])
       .slice()
       .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0));
     res.json({ photos });
   });
 
-  app.post('/api/admin/gallery', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/gallery', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { title, category, caption, image_url, display_order, is_published } = req.body || {};
     if (!title || !String(title).trim()) {
       res.status(400).json({ error: 'Photo title is required.' });
@@ -3611,7 +3712,7 @@ async function startServer() {
     res.status(201).json({ photo });
   });
 
-  app.patch('/api/admin/gallery/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/gallery/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     if (!Array.isArray(db.gallery_photos)) db.gallery_photos = [];
     const photo = db.gallery_photos.find((g) => g.id === req.params.id);
     if (!photo) {
@@ -3643,7 +3744,7 @@ async function startServer() {
     res.json({ photo });
   });
 
-  app.delete('/api/admin/gallery/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/gallery/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     if (!Array.isArray(db.gallery_photos)) db.gallery_photos = [];
     db.gallery_photos = db.gallery_photos.filter((g) => g.id !== req.params.id);
     logAdminAction(req.currentUser!, `Deleted gallery photo`, 'gallery_photo', req.params.id);
@@ -3667,13 +3768,41 @@ async function startServer() {
     res.json({ terms });
   });
 
-  app.put('/api/admin/terms', requireAdmin, (req: AuthedRequest, res) => {
-    const { title, summary, pdf_url, pdf_title, pdf_file_name, effective_date, custom_notes } = req.body || {};
+  app.put('/api/admin/terms', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const {
+      title,
+      summary,
+      pdf_url,
+      pdf_title,
+      pdf_file_name,
+      effective_date,
+      custom_notes,
+      clauses,
+      contact_heading,
+      contact_heading_ne,
+      contact_description,
+      contact_description_ne,
+    } = req.body || {};
     const trimmedPdfUrl = String(pdf_url || '').trim();
     if (trimmedPdfUrl && !isValidImageUrl(trimmedPdfUrl)) {
       res.status(400).json({ error: 'Please provide a valid PDF URL (https://, http://, or local /path). JavaScript/data URLs are not allowed.' });
       return;
     }
+    const normalizedClauses = Array.isArray(clauses)
+      ? clauses
+          .map((c: any, idx: number) => ({
+            id: String(c?.id || `clause-${idx + 1}`).trim(),
+            enTitle: String(c?.enTitle || '').trim(),
+            neTitle: String(c?.neTitle || '').trim(),
+            enBody: Array.isArray(c?.enBody)
+              ? c.enBody.map((p: any) => String(p ?? '').trim()).filter(Boolean)
+              : [],
+            neBody: Array.isArray(c?.neBody)
+              ? c.neBody.map((p: any) => String(p ?? '').trim()).filter(Boolean)
+              : [],
+          }))
+          .filter((c: any) => c.enTitle || c.neTitle || c.enBody.length > 0 || c.neBody.length > 0)
+      : undefined;
     const updated = {
       title: String(title || 'Terms, Conditions & Official Regulations').trim(),
       summary: String(summary || '').trim(),
@@ -3682,6 +3811,11 @@ async function startServer() {
       pdf_file_name: String(pdf_file_name || '').trim(),
       effective_date: String(effective_date || '').trim(),
       custom_notes: String(custom_notes || '').trim(),
+      ...(normalizedClauses !== undefined ? { clauses: normalizedClauses } : {}),
+      contact_heading: String(contact_heading || '').trim(),
+      contact_heading_ne: String(contact_heading_ne || '').trim(),
+      contact_description: String(contact_description || '').trim(),
+      contact_description_ne: String(contact_description_ne || '').trim(),
       updated_at: nowIso(),
     };
     db.site_settings = { ...db.site_settings, terms_conditions: updated };
@@ -3710,7 +3844,7 @@ async function startServer() {
     res.json({ images });
   });
 
-  app.put('/api/admin/portal-card-images', requireAdmin, (req: AuthedRequest, res) => {
+  app.put('/api/admin/portal-card-images', requireSuperAdmin, (req: AuthedRequest, res) => {
     const raw = req.body?.images;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
       res.status(400).json({ error: 'Invalid images payload.' });

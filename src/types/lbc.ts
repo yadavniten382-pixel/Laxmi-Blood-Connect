@@ -122,11 +122,15 @@ export interface Donor {
   district_name?: string;
   municipality_name?: string;
   address: string;
+  permanent_address?: string;
   temporary_same_as_permanent?: boolean;
   temporary_province_id?: string;
   temporary_district_id?: string;
   temporary_municipality_id?: string;
   temporary_ward_id?: string;
+  temporary_province_name?: string;
+  temporary_district_name?: string;
+  temporary_municipality_name?: string;
   temporary_address?: string;
   last_donation_date?: string;
   next_eligible_date?: string | null;
@@ -217,12 +221,17 @@ export interface AmbulanceService {
   district_name?: string;
   municipality_name?: string;
   address?: string;
+  authorized_person?: string;
+  vehicle_number?: string;
   service_details?: string;
   availability_status: 'available' | 'on_call' | 'unavailable';
   vehicle_photo?: string;
   latitude?: number | null;
   longitude?: number | null;
   google_maps_url?: string;
+  submitted_by?: string | null;
+  verification_status?: 'pending' | 'approved' | 'rejected';
+  admin_notes?: string;
   is_published: boolean;
   created_at: string;
 }
@@ -392,7 +401,9 @@ export interface TeamMember {
   team_category: 'core' | 'executive' | 'general' | 'volunteer';
   description?: string;
   social_links: {
+    profile_url?: string;
     facebook?: string;
+    instagram?: string;
     linkedin?: string;
     email?: string;
   };
@@ -422,6 +433,14 @@ export interface AppNotification {
   created_at: string;
 }
 
+export interface TermsClauseItem {
+  id: string;
+  enTitle: string;
+  neTitle: string;
+  enBody: string[];
+  neBody: string[];
+}
+
 export interface TermsSettings {
   title: string;
   summary: string;
@@ -430,6 +449,11 @@ export interface TermsSettings {
   pdf_file_name?: string;
   effective_date?: string;
   custom_notes?: string;
+  clauses?: TermsClauseItem[];
+  contact_heading?: string;
+  contact_heading_ne?: string;
+  contact_description?: string;
+  contact_description_ne?: string;
   updated_at?: string;
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Images, X } from 'lucide-react';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { lbcApi } from '@/src/services/api';
+import { AutoHorizontalSlider } from '@/src/components/common/AutoHorizontalSlider';
 import { isSafeImageUrl } from '@/src/lib/utils';
 import type { GalleryPhoto } from '@/src/types/lbc';
 
@@ -119,21 +120,29 @@ export function GalleryPage() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <AutoHorizontalSlider
+            ariaLabel="Photo gallery slideshow"
+            speedPxPerSec={30}
+            resumeDelayMs={2000}
+            paused={lightboxIndex !== null}
+            gapClassName="gap-5"
+            hintText="Drag or swipe left/right to browse photos • Click any photo to enlarge"
+          >
             {filtered.map((photo, idx) => (
               <button
                 key={photo.id}
                 type="button"
                 onClick={() => setLightboxIndex(idx)}
-                className="group text-left rounded-xl border border-gray-200 bg-white overflow-hidden shadow-xs hover:border-[#D62828]/50 transition-colors cursor-pointer flex flex-col"
+                className="group text-left rounded-xl border border-gray-200 bg-white overflow-hidden shadow-xs hover:border-[#D62828]/50 transition-colors cursor-pointer flex flex-col w-[270px] sm:w-[320px] shrink-0"
               >
                 <div className="aspect-[4/3] w-full overflow-hidden bg-gray-100">
                   <img
                     src={photo.image_url}
                     alt={photo.title}
                     loading="lazy"
+                    draggable={false}
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 pointer-events-none"
                   />
                 </div>
                 <div className="p-4 space-y-1 flex-1">
@@ -147,7 +156,7 @@ export function GalleryPage() {
                 </div>
               </button>
             ))}
-          </div>
+          </AutoHorizontalSlider>
         )}
       </div>
 

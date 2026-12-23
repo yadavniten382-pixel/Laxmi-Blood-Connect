@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
+import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi } from '@/src/services/api';
 import { formatCurrencyNPR, formatDate } from '@/src/lib/utils';
 import type { AdminActivityLog, AdminOverviewStats } from '@/src/types/lbc';
 
 export function AdminOverviewPage() {
+  const { isSuperAdmin } = useAuth();
   const [stats, setStats] = useState<AdminOverviewStats | null>(null);
   const [charts, setCharts] = useState<{
     bloodGroupCounts: Array<{ blood_group: string; donors: number; requests: number }>;
@@ -39,26 +41,36 @@ export function AdminOverviewPage() {
   }
 
   const kpis = [
-    { label: 'Total Registered Users', value: stats.totalUsers, to: '/lbc/developer/users' },
-    { label: 'Total Approved Donors', value: stats.approvedDonors, to: '/lbc/developer/donors' },
-    { label: 'Pending Donor Apps', value: stats.pendingDonorApplications, to: '/lbc/developer/donors', highlight: stats.pendingDonorApplications > 0 },
-    { label: 'Total Blood Requests', value: stats.totalBloodRequests, to: '/lbc/developer/blood-requests' },
-    { label: 'Total Campaigns', value: stats.totalCampaigns, to: '/lbc/developer/campaigns' },
-    { label: 'Completed Campaigns', value: stats.completedCampaigns, to: '/lbc/developer/campaigns' },
-    { label: 'Ongoing Campaigns', value: stats.ongoingCampaigns, to: '/lbc/developer/campaigns' },
-    { label: 'Upcoming Campaigns', value: stats.upcomingCampaigns, to: '/lbc/developer/campaigns' },
-    { label: 'Verified Donations (NPR)', value: formatCurrencyNPR(stats.totalVerifiedDonationsAmount), to: '/lbc/developer/donations' },
-    { label: 'Pending Receipt Verifications', value: stats.pendingReceiptVerifications, to: '/lbc/developer/donations', highlight: stats.pendingReceiptVerifications > 0 },
-    { label: 'Pending Beneficiary Apps', value: stats.pendingBeneficiaryApplications, to: '/lbc/developer/beneficiaries', highlight: stats.pendingBeneficiaryApplications > 0 },
-    { label: 'Pending Blog Submissions', value: stats.pendingBlogSubmissions, to: '/lbc/developer/blogs', highlight: stats.pendingBlogSubmissions > 0 },
+    ...(isSuperAdmin
+      ? [{ label: 'Total Registered Users', value: stats.totalUsers, to: '/admin/users' }]
+      : []),
+    { label: 'Total Approved Donors', value: stats.approvedDonors, to: '/admin/donors' },
+    { label: 'Pending Donor Apps', value: stats.pendingDonorApplications, to: '/admin/donors', highlight: stats.pendingDonorApplications > 0 },
+    { label: 'Total Blood Requests', value: stats.totalBloodRequests, to: '/admin/blood-requests' },
+    { label: 'Total Campaigns', value: stats.totalCampaigns, to: '/admin/campaigns' },
+    { label: 'Completed Campaigns', value: stats.completedCampaigns, to: '/admin/campaigns' },
+    { label: 'Ongoing Campaigns', value: stats.ongoingCampaigns, to: '/admin/campaigns' },
+    { label: 'Upcoming Campaigns', value: stats.upcomingCampaigns, to: '/admin/campaigns' },
+    ...(isSuperAdmin
+      ? [
+          { label: 'Verified Donations (NPR)', value: formatCurrencyNPR(stats.totalVerifiedDonationsAmount), to: '/admin/donations' },
+          { label: 'Pending Receipt Verifications', value: stats.pendingReceiptVerifications, to: '/admin/donations', highlight: stats.pendingReceiptVerifications > 0 },
+        ]
+      : []),
+    { label: 'Pending Beneficiary Apps', value: stats.pendingBeneficiaryApplications, to: '/admin/beneficiaries', highlight: stats.pendingBeneficiaryApplications > 0 },
+    { label: 'Pending Blog Submissions', value: stats.pendingBlogSubmissions, to: '/admin/blogs', highlight: stats.pendingBlogSubmissions > 0 },
   ];
 
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="font-display text-2xl font-bold text-[#252525]">Admin Overview</h1>
+        <h1 className="font-display text-2xl font-bold text-[#252525]">
+          {isSuperAdmin ? 'Super Admin Overview' : 'Admin Dashboard'}
+        </h1>
         <p className="text-sm text-gray-600">
-          Real-time metrics across donor registries, emergency requests, campaigns, and financial verifications.
+          {isSuperAdmin
+            ? 'Full real-time control across users, roles, donor registries, emergency requests, campaigns, content, and finances.'
+            : 'Day-to-day operational overview for donors, blood requests, hospitals, ambulances, campaigns, blogs, and beneficiary requests.'}
         </p>
       </div>
 
@@ -116,40 +128,42 @@ export function AdminOverviewPage() {
         </Card>
       </div>
 
-      {/* Recent Admin Audit Log */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Recent Admin Audit Activity</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {logs.length === 0 ? (
-            <p className="text-sm text-gray-500">No admin actions logged yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-gray-200 text-gray-500">
-                    <th className="py-2 pr-4 font-medium">Admin</th>
-                    <th className="py-2 pr-4 font-medium">Action</th>
-                    <th className="py-2 pr-4 font-medium">Entity</th>
-                    <th className="py-2 font-medium">Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {logs.slice(0, 10).map((log) => (
-                    <tr key={log.id}>
-                      <td className="py-2.5 pr-4 font-medium text-[#252525]">{log.admin_name}</td>
-                      <td className="py-2.5 pr-4 text-gray-700">{log.action}</td>
-                      <td className="py-2.5 pr-4 text-gray-500">{log.entity_type}</td>
-                      <td className="py-2.5 font-mono-num text-gray-500">{formatDate(log.created_at)}</td>
+      {/* Recent Admin Audit Log (Super Admin only) */}
+      {isSuperAdmin && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Recent Admin Audit Activity</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {logs.length === 0 ? (
+              <p className="text-sm text-gray-500">No admin actions logged yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-200 text-gray-500">
+                      <th className="py-2 pr-4 font-medium">Admin</th>
+                      <th className="py-2 pr-4 font-medium">Action</th>
+                      <th className="py-2 pr-4 font-medium">Entity</th>
+                      <th className="py-2 font-medium">Timestamp</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {logs.slice(0, 10).map((log) => (
+                      <tr key={log.id}>
+                        <td className="py-2.5 pr-4 font-medium text-[#252525]">{log.admin_name}</td>
+                        <td className="py-2.5 pr-4 text-gray-700">{log.action}</td>
+                        <td className="py-2.5 pr-4 text-gray-500">{log.entity_type}</td>
+                        <td className="py-2.5 font-mono-num text-gray-500">{formatDate(log.created_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

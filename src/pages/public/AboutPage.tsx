@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { Reveal, useCountUp } from '@/src/components/common/Reveal';
 import { PartnerMarquee } from '@/src/components/common/PartnerMarquee';
+import { AutoHorizontalSlider } from '@/src/components/common/AutoHorizontalSlider';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { getCachedHomepageSnapshot, lbcApi } from '@/src/services/api';
 import {
@@ -59,6 +60,11 @@ export function AboutPage() {
   const [allCampaigns, setAllCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(() => !getCachedHomepageSnapshot());
   const [pendingPartner, setPendingPartner] = useState<PartnerOrganization | null>(null);
+  const [pendingTeamMember, setPendingTeamMember] = useState<{
+    name: string;
+    designation: string;
+    profileUrl: string;
+  } | null>(null);
   const [activeGalleryCategory, setActiveGalleryCategory] = useState('All');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
@@ -147,7 +153,7 @@ export function AboutPage() {
               <h1 className="font-display text-3xl sm:text-5xl font-bold text-[#1F242D] leading-tight text-balance">
                 {lang === 'ne' ? t('about.defaultTitle') : about?.title || t('about.defaultTitle')}
               </h1>
-              <p className="text-base sm:text-lg text-gray-600 leading-relaxed max-w-[65ch]">
+              <p className="text-base sm:text-lg text-gray-600 leading-relaxed max-w-[65ch] whitespace-pre-line">
                 {lang === 'ne'
                   ? t('about.defaultSummary')
                   : about?.summary || t('about.defaultSummary')}
@@ -228,7 +234,7 @@ export function AboutPage() {
                 <h2 className="font-display text-2xl font-bold text-[#1F242D]">
                   {t('about.missionTitle')}
                 </h2>
-                <p className="text-base text-gray-600 leading-relaxed">
+                <p className="text-base text-gray-600 leading-relaxed whitespace-pre-line">
                   {lang === 'ne' ? t('about.missionText') : about?.mission || t('about.missionText')}
                 </p>
               </div>
@@ -239,7 +245,7 @@ export function AboutPage() {
                 <h2 className="font-display text-2xl font-bold text-[#1F242D]">
                   {t('about.visionTitle')}
                 </h2>
-                <p className="text-base text-gray-600 leading-relaxed">
+                <p className="text-base text-gray-600 leading-relaxed whitespace-pre-line">
                   {lang === 'ne' ? t('about.visionText') : about?.vision || t('about.visionText')}
                 </p>
               </div>
@@ -265,49 +271,101 @@ export function AboutPage() {
             style={{ scrollbarWidth: 'thin' }}
           >
             {teamMembers.map((member) => {
-              const linkedinUrl =
-                member.social_links?.linkedin && isSafeHttpUrl(member.social_links.linkedin)
-                  ? member.social_links.linkedin
-                  : '';
+              const rawProfileUrl =
+                member.social_links?.profile_url ||
+                member.social_links?.linkedin ||
+                member.social_links?.facebook ||
+                member.social_links?.instagram ||
+                '';
+              const profileUrl = rawProfileUrl && isSafeHttpUrl(rawProfileUrl) ? rawProfileUrl : '';
+              const isLinkedIn = /linkedin\.com/i.test(profileUrl);
               const emailAddress = member.social_links?.email?.trim() || '';
+              const openProfilePrompt = () => {
+                if (!profileUrl) return;
+                setPendingTeamMember({
+                  name: member.full_name,
+                  designation: member.designation,
+                  profileUrl,
+                });
+              };
               return (
                 <article
                   key={member.id}
                   className="snap-start flex flex-col items-center text-center shrink-0 w-[160px] sm:w-[190px] lg:w-[210px]"
                 >
-                  <div className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-[1.03]">
-                    {member.profile_image && isSafeImageUrl(member.profile_image) ? (
-                      <img
-                        src={member.profile_image}
-                        alt={member.full_name}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover object-top"
-                      />
-                    ) : (
-                      <span className="font-display text-2xl font-extrabold text-[#A4161A]">
-                        {getInitials(member.full_name)}
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#1F242D] mt-3.5 leading-snug line-clamp-2">
-                    {member.full_name}
-                  </h3>
+                  {profileUrl ? (
+                    <button
+                      type="button"
+                      onClick={openProfilePrompt}
+                      aria-label={`Open ${member.full_name}'s social profile`}
+                      className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-[1.04] hover:ring-4 hover:ring-[#C63D36]/20 focus:outline-none focus:ring-4 focus:ring-[#C63D36]/30 cursor-pointer"
+                    >
+                      {member.profile_image && isSafeImageUrl(member.profile_image) ? (
+                        <img
+                          src={member.profile_image}
+                          alt={member.full_name}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover object-top"
+                        />
+                      ) : (
+                        <span className="font-display text-2xl font-extrabold text-[#A4161A]">
+                          {getInitials(member.full_name)}
+                        </span>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0">
+                      {member.profile_image && isSafeImageUrl(member.profile_image) ? (
+                        <img
+                          src={member.profile_image}
+                          alt={member.full_name}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover object-top"
+                        />
+                      ) : (
+                        <span className="font-display text-2xl font-extrabold text-[#A4161A]">
+                          {getInitials(member.full_name)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {profileUrl ? (
+                    <button
+                      type="button"
+                      onClick={openProfilePrompt}
+                      className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#1F242D] hover:text-[#C63D36] mt-3.5 leading-snug line-clamp-2 cursor-pointer transition-colors"
+                    >
+                      {member.full_name}
+                    </button>
+                  ) : (
+                    <h3 className="font-display text-sm sm:text-base lg:text-lg font-bold text-[#1F242D] mt-3.5 leading-snug line-clamp-2">
+                      {member.full_name}
+                    </h3>
+                  )}
                   <p className="text-xs sm:text-sm text-gray-500 mt-0.5 leading-snug line-clamp-2">
                     {member.designation}
                   </p>
                   <div className="mt-2 flex items-center justify-center gap-3 min-h-[20px]">
-                    {linkedinUrl && (
-                      <a
-                        href={linkedinUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`${member.full_name} LinkedIn profile`}
-                        className="font-sans text-[15px] font-extrabold leading-none tracking-tighter text-[#0A66C2] hover:text-[#004182] transition-colors"
+                    {profileUrl && (
+                      <button
+                        type="button"
+                        onClick={openProfilePrompt}
+                        aria-label={`View ${member.full_name} social media profile`}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#0A66C2] hover:text-[#004182] transition-colors cursor-pointer"
                       >
-                        in
-                      </a>
+                        {isLinkedIn ? (
+                          <span className="font-sans text-[15px] font-extrabold leading-none tracking-tighter">in</span>
+                        ) : (
+                          <>
+                            <span>Profile</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </>
+                        )}
+                      </button>
                     )}
                     {emailAddress && (
                       <a
@@ -483,20 +541,28 @@ export function AboutPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            <AutoHorizontalSlider
+              ariaLabel="About page photo gallery slideshow"
+              speedPxPerSec={30}
+              resumeDelayMs={2000}
+              paused={lightboxIndex !== null}
+              gapClassName="gap-4"
+              hintText="Drag or swipe left/right to browse photos • Click any photo to enlarge"
+            >
               {filteredGallery.map((photo, idx) => (
                 <button
                   key={photo.id}
                   type="button"
                   onClick={() => setLightboxIndex(idx)}
-                  className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-gray-200 bg-gray-100 text-left cursor-pointer"
+                  className="group relative aspect-[4/3] w-[240px] sm:w-[280px] shrink-0 overflow-hidden rounded-xl border border-gray-200 bg-gray-100 text-left cursor-pointer"
                 >
                   <img
                     src={photo.image_url}
                     alt={photo.title}
                     loading="lazy"
+                    draggable={false}
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 pointer-events-none"
                   />
                   <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent p-3">
                     <p className="text-xs font-bold text-white line-clamp-1">{photo.title}</p>
@@ -506,7 +572,7 @@ export function AboutPage() {
                   </div>
                 </button>
               ))}
-            </div>
+            </AutoHorizontalSlider>
           )}
         </div>
       </section>
@@ -639,6 +705,37 @@ export function AboutPage() {
           </div>
         </div>
       )}
+      {/* Team Member Social Profile Visit Confirmation Dialog */}
+      <Dialog open={Boolean(pendingTeamMember)} onOpenChange={(open) => !open && setPendingTeamMember(null)}>
+        <DialogContent className="max-w-md">
+          {pendingTeamMember && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Open {pendingTeamMember.name}&apos;s Profile?</DialogTitle>
+                <DialogDescription>
+                  You are about to visit <strong>{pendingTeamMember.name}</strong> ({pendingTeamMember.designation})&apos;s social media profile in a new tab.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 pt-1">
+                <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-700 break-all">
+                  {pendingTeamMember.profileUrl}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setPendingTeamMember(null)}>
+                    Cancel
+                  </Button>
+                  <Button asChild onClick={() => setPendingTeamMember(null)}>
+                    <a href={pendingTeamMember.profileUrl} target="_blank" rel="noopener noreferrer">
+                      <span>Go to Profile</span>
+                      <ExternalLink className="h-4 w-4" />
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

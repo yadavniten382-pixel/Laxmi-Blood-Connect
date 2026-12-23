@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /lbc/developer
+Disallow: /dashboard
+Disallow: /api/
+
+Sitemap: https://lbcnepal.org.np/sitemap.xml

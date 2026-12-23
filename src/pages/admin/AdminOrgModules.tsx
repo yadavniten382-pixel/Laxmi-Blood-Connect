@@ -545,7 +545,12 @@ export function AdminTeamPage() {
       team_category: m.team_category || 'core',
       description: m.description || '',
       profile_image: m.profile_image || '',
-      linkedin: m.social_links?.linkedin || '',
+      linkedin:
+        m.social_links?.profile_url ||
+        m.social_links?.linkedin ||
+        m.social_links?.facebook ||
+        m.social_links?.instagram ||
+        '',
       email: m.social_links?.email || '',
       is_active: m.is_active !== false,
     });
@@ -558,6 +563,12 @@ export function AdminTeamPage() {
       toast.error('Please enter both full name and designation');
       return;
     }
+    const rawSocial = editForm.linkedin.trim();
+    const normalizedSocial = rawSocial
+      ? /^https?:\/\//i.test(rawSocial)
+        ? rawSocial
+        : `https://${rawSocial}`
+      : undefined;
     setSavingEdit(true);
     try {
       await lbcApi.updateAdminTeamMember(editing.id, {
@@ -568,7 +579,10 @@ export function AdminTeamPage() {
         profile_image: editForm.profile_image.trim() || undefined,
         social_links: {
           ...(editing.social_links || {}),
-          linkedin: editForm.linkedin.trim() || undefined,
+          profile_url: normalizedSocial,
+          linkedin: normalizedSocial && /linkedin\.com/i.test(normalizedSocial) ? normalizedSocial : undefined,
+          facebook: normalizedSocial && /facebook\.com|fb\.com/i.test(normalizedSocial) ? normalizedSocial : undefined,
+          instagram: normalizedSocial && /instagram\.com/i.test(normalizedSocial) ? normalizedSocial : undefined,
           email: editForm.email.trim() || undefined,
         },
         is_active: editForm.is_active,
@@ -605,6 +619,12 @@ export function AdminTeamPage() {
       toast.error('Please enter both full name and designation');
       return;
     }
+    const rawSocial = form.linkedin.trim();
+    const normalizedSocial = rawSocial
+      ? /^https?:\/\//i.test(rawSocial)
+        ? rawSocial
+        : `https://${rawSocial}`
+      : undefined;
     setSubmitting(true);
     try {
       await lbcApi.createAdminTeamMember({
@@ -614,7 +634,10 @@ export function AdminTeamPage() {
         description: form.description.trim() || undefined,
         profile_image: form.profile_image.trim() || undefined,
         social_links: {
-          ...(form.linkedin.trim() ? { linkedin: form.linkedin.trim() } : {}),
+          ...(normalizedSocial ? { profile_url: normalizedSocial } : {}),
+          ...(normalizedSocial && /linkedin\.com/i.test(normalizedSocial) ? { linkedin: normalizedSocial } : {}),
+          ...(normalizedSocial && /facebook\.com|fb\.com/i.test(normalizedSocial) ? { facebook: normalizedSocial } : {}),
+          ...(normalizedSocial && /instagram\.com/i.test(normalizedSocial) ? { instagram: normalizedSocial } : {}),
           ...(form.email.trim() ? { email: form.email.trim() } : {}),
         },
         display_order: team.length + 1,
@@ -678,7 +701,7 @@ export function AdminTeamPage() {
               onChange={(e) => setForm((f) => ({ ...f, profile_image: e.target.value }))}
             />
             <Input
-              placeholder="LinkedIn Profile URL (optional — shows 'in' icon)"
+              placeholder="Social Media Profile URL (Facebook, LinkedIn, Instagram...)"
               value={form.linkedin}
               onChange={(e) => setForm((f) => ({ ...f, linkedin: e.target.value }))}
             />
@@ -919,9 +942,9 @@ export function AdminTeamPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600">LinkedIn Profile URL</label>
+                <label className="mb-1 block text-xs font-medium text-gray-600">Social Media Profile URL</label>
                 <Input
-                  placeholder="https://linkedin.com/in/..."
+                  placeholder="https://facebook.com/... or https://linkedin.com/in/..."
                   value={editForm.linkedin}
                   onChange={(e) => setEditForm((f) => ({ ...f, linkedin: e.target.value }))}
                 />

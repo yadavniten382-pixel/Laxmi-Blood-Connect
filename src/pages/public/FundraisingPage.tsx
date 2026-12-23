@@ -10,6 +10,7 @@ import { Input, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
+import { AutoHorizontalSlider } from '@/src/components/common/AutoHorizontalSlider';
 import { lbcApi, uploadFileToStorage, uploadImageWithFallback } from '@/src/services/api';
 import { formatCurrencyNPR, formatDate, getTelHref, getVideoEmbedInfo, getWhatsAppUrl, isSafeHttpUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import { beneficiaryApplicationSchema, donationFormSchema } from '@/src/lib/validation';
@@ -461,7 +462,14 @@ export function FundraisingPage() {
                   </CardContent>
                 </Card>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <AutoHorizontalSlider
+                  ariaLabel="Approved beneficiary cases slideshow"
+                  speedPxPerSec={26}
+                  resumeDelayMs={2200}
+                  paused={Boolean(selectedProfile || supportTarget)}
+                  gapClassName="gap-5"
+                  hintText="Drag or swipe left/right to view approved cases • Click any card for full details"
+                >
                   {beneficiaries.map((ben) => {
                     const reqAmt = Number(ben.required_amount || 0);
                     const colAmt = Number(ben.collected_amount || 0);
@@ -486,83 +494,86 @@ export function FundraisingPage() {
                             setSelectedProfile(ben);
                           }
                         }}
-                        className="rounded-xl overflow-hidden cursor-pointer transition-all hover:border-[#D62828]/50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#D62828]/40"
+                        className="w-[310px] sm:w-[380px] shrink-0 rounded-xl overflow-hidden cursor-pointer transition-all hover:border-[#D62828]/50 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#D62828]/40 flex flex-col"
                       >
-                        <CardContent className="pt-5 pb-5 space-y-4">
-                          <div className="flex items-start justify-between gap-4">
-                            <div className="flex items-center gap-3.5 min-w-0">
-                              {ben.applicant_photo_url && isSafeHttpUrl(ben.applicant_photo_url) ? (
-                                <img
-                                  src={ben.applicant_photo_url}
-                                  alt={ben.public_display_name || ben.full_name}
-                                  referrerPolicy="no-referrer"
-                                  className="h-14 w-14 rounded-lg object-cover border border-gray-200 shrink-0"
-                                />
-                              ) : (
-                                <div className="h-14 w-14 rounded-lg bg-red-50 border border-red-100 flex items-center justify-center font-display font-bold text-[#A4161A] shrink-0">
-                                  {(ben.public_display_name || ben.full_name || 'B').slice(0, 2).toUpperCase()}
-                                </div>
-                              )}
-                              <div className="min-w-0">
-                                <p className="text-xs font-medium text-gray-500 truncate">
-                                  {ben.public_display_name || ben.full_name} · {ben.district_name || 'Nepal'}
-                                </p>
-                                <h2 className="font-display text-lg font-bold text-[#252525] line-clamp-1">
-                                  {ben.case_title}
-                                </h2>
-                                {(extraCount > 0 || ben.video_url) && (
-                                  <p className="text-[11px] text-[#026AA7] font-medium mt-0.5">
-                                    {extraCount > 0 ? `${extraCount} extra photo${extraCount > 1 ? 's' : ''}` : ''}
-                                    {extraCount > 0 && ben.video_url ? ' · ' : ''}
-                                    {ben.video_url ? 'Video available' : ''}
-                                  </p>
+                        <CardContent className="pt-5 pb-5 space-y-4 flex-1 flex flex-col justify-between">
+                          <div className="space-y-4">
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="flex items-center gap-3.5 min-w-0">
+                                {ben.applicant_photo_url && isSafeHttpUrl(ben.applicant_photo_url) ? (
+                                  <img
+                                    src={ben.applicant_photo_url}
+                                    alt={ben.public_display_name || ben.full_name}
+                                    draggable={false}
+                                    referrerPolicy="no-referrer"
+                                    className="h-14 w-14 rounded-lg object-cover border border-gray-200 shrink-0 pointer-events-none"
+                                  />
+                                ) : (
+                                  <div className="h-14 w-14 rounded-lg bg-red-50 border border-red-100 flex items-center justify-center font-display font-bold text-[#A4161A] shrink-0">
+                                    {(ben.public_display_name || ben.full_name || 'B').slice(0, 2).toUpperCase()}
+                                  </div>
                                 )}
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium text-gray-500 truncate">
+                                    {ben.public_display_name || ben.full_name} · {ben.district_name || 'Nepal'}
+                                  </p>
+                                  <h2 className="font-display text-lg font-bold text-[#252525] line-clamp-1">
+                                    {ben.case_title}
+                                  </h2>
+                                  {(extraCount > 0 || ben.video_url) && (
+                                    <p className="text-[11px] text-[#026AA7] font-medium mt-0.5">
+                                      {extraCount > 0 ? `${extraCount} extra photo${extraCount > 1 ? 's' : ''}` : ''}
+                                      {extraCount > 0 && ben.video_url ? ' · ' : ''}
+                                      {ben.video_url ? 'Video available' : ''}
+                                    </p>
+                                  )}
+                                </div>
                               </div>
+                              <StatusTag status={ben.status} />
                             </div>
-                            <StatusTag status={ben.status} />
+
+                            <p className="text-sm text-gray-600 line-clamp-2">{ben.detailed_description}</p>
+
+                            {reqAmt > 0 && (
+                              <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 space-y-2">
+                                <div className="flex items-center justify-between text-xs font-mono-num">
+                                  <span className={`font-bold ${isFull ? 'text-emerald-700' : 'text-[#A4161A]'}`}>
+                                    {isFull ? 'Goal 100% Fulfilled' : `${pct}% Funded`}
+                                  </span>
+                                  <span className="text-gray-600">
+                                    Goal: <strong>{formatCurrencyNPR(reqAmt)}</strong>
+                                  </span>
+                                </div>
+                                <div className="relative h-6 w-full rounded-md bg-gray-200/90 overflow-hidden border border-gray-300/60">
+                                  <div
+                                    className={`h-full transition-all duration-500 ${
+                                      isFull
+                                        ? 'bg-emerald-600'
+                                        : pct >= 60
+                                          ? 'bg-gradient-to-r from-[#D62828] via-amber-500 to-emerald-500'
+                                          : 'bg-gradient-to-r from-[#A4161A] to-[#D62828]'
+                                    }`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                  <span
+                                    className={`absolute inset-0 flex items-center justify-center text-[11px] font-bold font-mono-num ${
+                                      pct >= 45 ? 'text-white drop-shadow-xs' : 'text-[#1F242D]'
+                                    }`}
+                                  >
+                                    {formatCurrencyNPR(colAmt)} / {formatCurrencyNPR(reqAmt)}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between text-[11px] font-mono-num text-gray-600">
+                                  <span>Collected: <strong className="text-emerald-700">{formatCurrencyNPR(colAmt)}</strong></span>
+                                  <span>Remaining: <strong className="text-[#252525]">{formatCurrencyNPR(remAmt)}</strong></span>
+                                </div>
+                              </div>
+                            )}
                           </div>
-
-                          <p className="text-sm text-gray-600 line-clamp-2">{ben.detailed_description}</p>
-
-                          {reqAmt > 0 && (
-                            <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 space-y-2">
-                              <div className="flex items-center justify-between text-xs font-mono-num">
-                                <span className={`font-bold ${isFull ? 'text-emerald-700' : 'text-[#A4161A]'}`}>
-                                  {isFull ? 'Goal 100% Fulfilled' : `${pct}% Funded`}
-                                </span>
-                                <span className="text-gray-600">
-                                  Goal: <strong>{formatCurrencyNPR(reqAmt)}</strong>
-                                </span>
-                              </div>
-                              <div className="relative h-6 w-full rounded-md bg-gray-200/90 overflow-hidden border border-gray-300/60">
-                                <div
-                                  className={`h-full transition-all duration-500 ${
-                                    isFull
-                                      ? 'bg-emerald-600'
-                                      : pct >= 60
-                                        ? 'bg-gradient-to-r from-[#D62828] via-amber-500 to-emerald-500'
-                                        : 'bg-gradient-to-r from-[#A4161A] to-[#D62828]'
-                                  }`}
-                                  style={{ width: `${pct}%` }}
-                                />
-                                <span
-                                  className={`absolute inset-0 flex items-center justify-center text-[11px] font-bold font-mono-num ${
-                                    pct >= 45 ? 'text-white drop-shadow-xs' : 'text-[#1F242D]'
-                                  }`}
-                                >
-                                  {formatCurrencyNPR(colAmt)} / {formatCurrencyNPR(reqAmt)}
-                                </span>
-                              </div>
-                              <div className="flex justify-between text-[11px] font-mono-num text-gray-600">
-                                <span>Collected: <strong className="text-emerald-700">{formatCurrencyNPR(colAmt)}</strong></span>
-                                <span>Remaining: <strong className="text-[#252525]">{formatCurrencyNPR(remAmt)}</strong></span>
-                              </div>
-                            </div>
-                          )}
 
                           <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100">
                             <span className="text-xs font-semibold text-[#026AA7]">
-                              Click to view full details, photos &amp; QR →
+                              View details &amp; QR →
                             </span>
                             <Button
                               size="sm"
@@ -579,7 +590,7 @@ export function FundraisingPage() {
                       </Card>
                     );
                   })}
-                </div>
+                </AutoHorizontalSlider>
               )}
             </div>
           )}

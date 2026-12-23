@@ -327,6 +327,13 @@ export function PublicLayout() {
 
               {user ? (
                 <div className="hidden sm:flex items-center gap-2">
+                  {(user.role === 'admin' || user.role === 'super_admin') && (
+                    <Button asChild size="sm" variant="secondary">
+                      <Link to="/admin">
+                        {user.role === 'super_admin' ? 'Super Admin' : 'Admin Panel'}
+                      </Link>
+                    </Button>
+                  )}
                   <Button asChild size="sm" variant="default">
                     <Link to="/dashboard">
                       {t('nav.myAccount')}

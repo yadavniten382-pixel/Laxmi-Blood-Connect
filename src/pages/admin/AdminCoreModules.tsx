@@ -132,30 +132,62 @@ export function AdminUsersPage() {
   const needle = q.trim().toLowerCase();
   const filtered = users.filter((u) => {
     if (!needle) return true;
-    return (
-      (u.full_name || '').toLowerCase().includes(needle) ||
-      (u.email || '').toLowerCase().includes(needle) ||
-      (u.phone || '').toLowerCase().includes(needle) ||
-      (u.nagrita_number || '').toLowerCase().includes(needle) ||
-      (u.blood_group || '').toLowerCase().includes(needle)
-    );
+    return [
+      u.full_name,
+      u.email,
+      u.phone,
+      u.nagrita_number,
+      u.blood_group,
+      u.role,
+      u.role === 'super_admin' ? 'super admin' : u.role === 'registered_user' ? 'user' : 'admin',
+      u.permanent_address,
+      u.temporary_address,
+      u.address,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(needle);
   });
+
+  const roleBadgeLabel = (role: Profile['role']) => {
+    if (role === 'super_admin') return 'Super Admin';
+    if (role === 'admin') return 'Admin';
+    return 'User';
+  };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-[#252525]">User Management</h1>
-          <p className="text-sm text-gray-600">View, search, suspend, or delete registered user accounts from the database.</p>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">Users &amp; Role Management</h1>
+          <p className="text-sm text-gray-600">
+            Assign each account&apos;s role (User, Admin with limited access, or Super Admin with full control). Assigned accounts open <strong>/admin</strong> directly after sign-in.
+          </p>
         </div>
         <div className="relative w-full sm:w-72">
           <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
           <Input
             className="pl-9"
-            placeholder="Search name, email, phone, blood group..."
+            placeholder="Search name, email, role, phone, blood..."
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        <div className="rounded-lg border border-gray-200 bg-white p-3">
+          <p className="font-bold text-gray-800">User</p>
+          <p className="text-gray-600 mt-0.5">Standard public account with personal dashboard access only.</p>
+        </div>
+        <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3">
+          <p className="font-bold text-amber-900">Admin (Limited Access)</p>
+          <p className="text-amber-800 mt-0.5">Opens /admin for donors, blood requests, hospitals, ambulances, campaigns, blogs, beneficiaries &amp; feedback only.</p>
+        </div>
+        <div className="rounded-lg border border-red-200 bg-red-50/70 p-3">
+          <p className="font-bold text-[#A4161A]">Super Admin (Full Control)</p>
+          <p className="text-[#7F1D1D] mt-0.5">Full control over all modules, user roles, fundraising, team, partners, media, settings, logs &amp; terms.</p>
         </div>
       </div>
 
@@ -171,7 +203,7 @@ export function AdminUsersPage() {
                   <th className="py-2 pr-4">Email</th>
                   <th className="py-2 pr-4">Phone</th>
                   <th className="py-2 pr-4">Blood / Age</th>
-                  <th className="py-2 pr-4">Nagrita No.</th>
+                  <th className="py-2 pr-4">Role</th>
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4">Joined</th>
                   <th className="py-2">Actions</th>
@@ -197,7 +229,42 @@ export function AdminUsersPage() {
                           {u.blood_group || '—'}
                           {typeof u.age === 'number' ? ` · ${u.age}y` : ''}
                         </td>
-                        <td className="py-3 pr-4 font-mono-num text-gray-700">{u.nagrita_number || '—'}</td>
+                        <td className="py-3 pr-4 min-w-[155px]">
+                          {isSuperAdmin && !isSelf ? (
+                            <SelectField
+                              aria-label={`Role for ${u.full_name}`}
+                              value={u.role}
+                              className="h-8 text-xs font-semibold"
+                              onChange={async (e) => {
+                                const nextRole = e.target.value as Profile['role'];
+                                try {
+                                  await lbcApi.updateAdminUserRole(u.id, { role: nextRole });
+                                  toast.success(`${u.full_name} is now ${roleBadgeLabel(nextRole)}`);
+                                  load();
+                                } catch (err: any) {
+                                  toast.error(err.message || 'Failed to update role');
+                                }
+                              }}
+                            >
+                              <option value="registered_user">User</option>
+                              <option value="admin">Admin (Limited)</option>
+                              <option value="super_admin">Super Admin</option>
+                            </SelectField>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center rounded px-2 py-1 text-[11px] font-bold ${
+                                isSuper
+                                  ? 'bg-red-100 text-[#A4161A]'
+                                  : u.role === 'admin'
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : 'bg-gray-100 text-gray-700'
+                              }`}
+                            >
+                              {roleBadgeLabel(u.role)}
+                              {isSelf ? ' (You)' : ''}
+                            </span>
+                          )}
+                        </td>
                         <td className="py-3 pr-4">
                           <span className={u.is_active ? 'text-emerald-700 font-semibold' : 'text-gray-500'}>
                             {u.is_active ? 'Active' : 'Suspended'}
@@ -225,7 +292,7 @@ export function AdminUsersPage() {
                                 {u.is_active ? 'Deactivate' : 'Activate'}
                               </Button>
                             )}
-                            {!isSelf && !isSuper && (
+                            {isSuperAdmin && !isSelf && !isSuper && (
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -412,29 +479,52 @@ export function AdminDonorsPage() {
   const appNeedle = appQ.trim().toLowerCase();
   const filteredApps = pendingApplications.filter((a) => {
     if (!appNeedle) return true;
-    return (
-      (a.full_name || '').toLowerCase().includes(appNeedle) ||
-      (a.blood_group || '').toLowerCase().includes(appNeedle) ||
-      (a.phone || '').toLowerCase().includes(appNeedle) ||
-      (a.email || '').toLowerCase().includes(appNeedle) ||
-      (a.address || '').toLowerCase().includes(appNeedle) ||
-      (a.nagrita_number || '').toLowerCase().includes(appNeedle)
-    );
+    const terms = appNeedle.split(/\s+/).filter(Boolean);
+    const haystack = [
+      a.full_name,
+      a.blood_group,
+      a.phone,
+      a.email,
+      a.address,
+      a.temporary_address,
+      a.nagrita_number,
+      a.description,
+      a.availability,
+      a.age ? `${a.age}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
   });
 
   const donorNeedle = q.trim().toLowerCase();
   const filteredDonors = donors.filter((d) => {
     if (!donorNeedle) return true;
-    return (
-      (d.full_name || '').toLowerCase().includes(donorNeedle) ||
-      (d.blood_group || '').toLowerCase().includes(donorNeedle) ||
-      (d.phone || '').toLowerCase().includes(donorNeedle) ||
-      (d.email || '').toLowerCase().includes(donorNeedle) ||
-      (d.district_name || '').toLowerCase().includes(donorNeedle) ||
-      (d.municipality_name || '').toLowerCase().includes(donorNeedle) ||
-      (d.address || '').toLowerCase().includes(donorNeedle) ||
-      (d.availability || '').toLowerCase().includes(donorNeedle)
-    );
+    const terms = donorNeedle.split(/\s+/).filter(Boolean);
+    const haystack = [
+      d.full_name,
+      d.blood_group,
+      d.phone,
+      d.email,
+      d.province_name,
+      d.district_name,
+      d.municipality_name,
+      d.address,
+      d.permanent_address,
+      d.temporary_province_name,
+      d.temporary_district_name,
+      d.temporary_municipality_name,
+      d.temporary_address,
+      d.description,
+      d.availability,
+      d.availability?.replace(/_/g, ' '),
+      d.age ? `${d.age}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
   });
   const totalPages = Math.max(1, Math.ceil(filteredDonors.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -1949,29 +2039,23 @@ export function AdminAmbulancesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AmbulanceService | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    service_name: '',
-    provider_name: '',
-    contact_number: '',
-    province_id: '',
-    district_id: '',
-    municipality_id: '',
-    service_details: '',
-    availability_status: 'available',
-    is_published: true,
-  });
-
   const emptyForm = {
     service_name: '',
     provider_name: '',
+    authorized_person: '',
+    vehicle_number: '',
     contact_number: '',
     province_id: '',
     district_id: '',
     municipality_id: '',
+    address: '',
     service_details: '',
     availability_status: 'available',
+    verification_status: 'approved' as 'pending' | 'approved' | 'rejected',
+    admin_notes: '',
     is_published: true,
   };
+  const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
   const load = async () => {
@@ -1987,21 +2071,67 @@ export function AdminAmbulancesPage() {
     load();
   }, []);
 
-  const filteredItems = items.filter((a) => {
+  const matchesSearch = (a: AmbulanceService) => {
     const needle = q.trim().toLowerCase();
     if (!needle) return true;
     return [
       a.service_name,
       a.provider_name,
+      a.authorized_person,
+      a.vehicle_number,
       a.contact_number,
+      a.address,
       a.availability_status,
+      a.verification_status,
       a.service_details,
+      a.province_name,
       a.district_name,
       a.municipality_name,
     ]
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(needle));
-  });
+  };
+
+  const pendingItems = items.filter((a) => a.verification_status === 'pending' && matchesSearch(a));
+  const verifiedItems = items.filter((a) => a.verification_status !== 'pending' && matchesSearch(a));
+
+  const openEdit = (a: AmbulanceService) => {
+    setEditing(a);
+    setForm({
+      service_name: a.service_name,
+      provider_name: a.provider_name,
+      authorized_person: a.authorized_person || '',
+      vehicle_number: a.vehicle_number || '',
+      contact_number: a.contact_number,
+      province_id: a.province_id || '',
+      district_id: a.district_id || '',
+      municipality_id: a.municipality_id || '',
+      address: a.address || '',
+      service_details: a.service_details || '',
+      availability_status: a.availability_status,
+      verification_status: a.verification_status || (a.is_published ? 'approved' : 'pending'),
+      admin_notes: a.admin_notes || '',
+      is_published: a.is_published,
+    });
+    setModalOpen(true);
+  };
+
+  const handleModerate = async (a: AmbulanceService, nextStatus: 'approved' | 'rejected') => {
+    try {
+      await lbcApi.updateAdminAmbulance(a.id, {
+        verification_status: nextStatus,
+        is_published: nextStatus === 'approved',
+      });
+      toast.success(
+        nextStatus === 'approved'
+          ? 'Ambulance approved and published to the public directory.'
+          : 'Ambulance submission rejected.'
+      );
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update verification status');
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2009,7 +2139,6 @@ export function AdminAmbulancesPage() {
     try {
       const payload = {
         ...form,
-        address: '',
         google_maps_url: '',
         latitude: null,
         longitude: null,
@@ -2029,6 +2158,9 @@ export function AdminAmbulancesPage() {
     }
   };
 
+  const renderLocation = (a: AmbulanceService) =>
+    [a.address, a.municipality_name, a.district_name, a.province_name].filter(Boolean).join(', ') || '—';
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2038,7 +2170,7 @@ export function AdminAmbulancesPage() {
             <Search className="h-4 w-4 text-gray-400 absolute left-3 top-2.5" />
             <Input
               className="pl-9 h-9 w-64"
-              placeholder="Search service, provider, phone..."
+              placeholder="Search service, authorized person, location..."
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -2056,52 +2188,103 @@ export function AdminAmbulancesPage() {
         </div>
       </div>
 
+      {/* Pending User-Submitted Ambulances Queue */}
+      {pendingItems.length > 0 && (
+        <Card className="border-amber-300 bg-amber-50/40">
+          <CardContent className="pt-5 space-y-3 overflow-x-auto">
+            <h2 className="font-display text-base font-bold text-amber-900">
+              Pending User Submissions ({pendingItems.length}) — Awaiting Verification
+            </h2>
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-amber-200 text-amber-900/80">
+                  <th className="py-2 pr-4">Service / Provider</th>
+                  <th className="py-2 pr-4">Authorized Person</th>
+                  <th className="py-2 pr-4">Location (Full)</th>
+                  <th className="py-2 pr-4">Contact</th>
+                  <th className="py-2">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-amber-200/70">
+                {pendingItems.map((a) => (
+                  <tr key={a.id}>
+                    <td className="py-3 pr-4">
+                      <p className="font-semibold text-[#252525]">{a.service_name}</p>
+                      <p className="text-[11px] text-gray-600">{a.provider_name}</p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <p>{a.authorized_person || '—'}</p>
+                      {a.vehicle_number && <p className="text-[11px] font-mono-num text-gray-500">{a.vehicle_number}</p>}
+                    </td>
+                    <td className="py-3 pr-4 max-w-[240px]">{renderLocation(a)}</td>
+                    <td className="py-3 pr-4 font-mono-num">{a.contact_number}</td>
+                    <td className="py-3 flex flex-wrap gap-1.5">
+                      <Button size="sm" onClick={() => handleModerate(a, 'approved')}>
+                        Approve &amp; Publish
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => handleModerate(a, 'rejected')}>
+                        Reject
+                      </Button>
+                      <Button size="sm" variant="ghost" aria-label="Edit ambulance" onClick={() => openEdit(a)}>
+                        <Edit2 className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="ghost" aria-label="Delete ambulance" onClick={() => setDeleteId(a.id)}>
+                        <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardContent className="pt-6 overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-gray-200 text-gray-500">
-                <th className="py-2 pr-4">Service Name</th>
-                <th className="py-2 pr-4">Provider</th>
+                <th className="py-2 pr-4">Service / Provider</th>
+                <th className="py-2 pr-4">Authorized Person</th>
+                <th className="py-2 pr-4">Location (Full)</th>
                 <th className="py-2 pr-4">Contact</th>
                 <th className="py-2 pr-4">Status</th>
                 <th className="py-2">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {filteredItems.length === 0 ? (
+              {verifiedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-gray-500">
+                  <td colSpan={6} className="py-6 text-center text-gray-500">
                     No ambulance records match your search.
                   </td>
                 </tr>
               ) : (
-                filteredItems.map((a) => (
+                verifiedItems.map((a) => (
                   <tr key={a.id}>
-                    <td className="py-3 pr-4 font-semibold">{a.service_name}</td>
-                    <td className="py-3 pr-4">{a.provider_name}</td>
+                    <td className="py-3 pr-4">
+                      <p className="font-semibold">{a.service_name}</p>
+                      <p className="text-[11px] text-gray-500">{a.provider_name}</p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <p>{a.authorized_person || '—'}</p>
+                      {a.vehicle_number && <p className="text-[11px] font-mono-num text-gray-500">{a.vehicle_number}</p>}
+                    </td>
+                    <td className="py-3 pr-4 max-w-[240px]">{renderLocation(a)}</td>
                     <td className="py-3 pr-4 font-mono-num">{a.contact_number}</td>
-                    <td className="py-3 pr-4"><StatusTag status={a.availability_status} /></td>
+                    <td className="py-3 pr-4 space-y-1">
+                      <StatusTag status={a.availability_status} />
+                      {a.verification_status === 'rejected' && (
+                        <div><StatusTag status="rejected" /></div>
+                      )}
+                    </td>
                     <td className="py-3 flex gap-1">
                       <Button
                         size="sm"
                         variant="ghost"
                         aria-label="Edit ambulance"
-                        onClick={() => {
-                          setEditing(a);
-                          setForm({
-                            service_name: a.service_name,
-                            provider_name: a.provider_name,
-                            contact_number: a.contact_number,
-                            province_id: a.province_id || '',
-                            district_id: a.district_id || '',
-                            municipality_id: a.municipality_id || '',
-                            service_details: a.service_details || '',
-                            availability_status: a.availability_status,
-                            is_published: a.is_published,
-                          });
-                          setModalOpen(true);
-                        }}
+                        onClick={() => openEdit(a)}
                       >
                         <Edit2 className="h-4 w-4" />
                       </Button>
@@ -2118,17 +2301,21 @@ export function AdminAmbulancesPage() {
       </Card>
 
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Ambulance Service' : 'Add Ambulance Service'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input required placeholder="Ambulance Service Name" value={form.service_name} onChange={(e) => setForm((f) => ({ ...f, service_name: e.target.value }))} />
-              <Input required placeholder="Provider Organization" value={form.provider_name} onChange={(e) => setForm((f) => ({ ...f, provider_name: e.target.value }))} />
+              <Input required placeholder="Ambulance Service Name *" value={form.service_name} onChange={(e) => setForm((f) => ({ ...f, service_name: e.target.value }))} />
+              <Input required placeholder="Provider Organization *" value={form.provider_name} onChange={(e) => setForm((f) => ({ ...f, provider_name: e.target.value }))} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Input required placeholder="Emergency Contact Number" value={form.contact_number} onChange={(e) => setForm((f) => ({ ...f, contact_number: e.target.value }))} />
+              <Input placeholder="Authorized Person / Driver Name" value={form.authorized_person} onChange={(e) => setForm((f) => ({ ...f, authorized_person: e.target.value }))} />
+              <Input placeholder="Vehicle / Registration Number" value={form.vehicle_number} onChange={(e) => setForm((f) => ({ ...f, vehicle_number: e.target.value }))} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input required placeholder="Emergency Contact Number *" value={form.contact_number} onChange={(e) => setForm((f) => ({ ...f, contact_number: e.target.value }))} />
               <SelectField value={form.availability_status} onChange={(e) => setForm((f) => ({ ...f, availability_status: e.target.value }))}>
                 <option value="available">Available</option>
                 <option value="on_call">On Call</option>
@@ -2141,14 +2328,35 @@ export function AdminAmbulancesPage() {
               municipalityId={form.municipality_id}
               onChange={(next) => setForm((f) => ({ ...f, province_id: next.provinceId, district_id: next.districtId, municipality_id: next.municipalityId }))}
             />
+            <Input placeholder="Place / Station Area (Ward, Tole, Town)" value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
             <Textarea rows={2} placeholder="Vehicle capabilities (ALS, oxygen, blood cooler)..." value={form.service_details} onChange={(e) => setForm((f) => ({ ...f, service_details: e.target.value }))} />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <SelectField
+                value={form.verification_status}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    verification_status: e.target.value as 'pending' | 'approved' | 'rejected',
+                  }))
+                }
+              >
+                <option value="approved">Approved</option>
+                <option value="pending">Pending Review</option>
+                <option value="rejected">Rejected</option>
+              </SelectField>
+              <Input
+                placeholder="Admin note (optional, visible to submitter)"
+                value={form.admin_notes}
+                onChange={(e) => setForm((f) => ({ ...f, admin_notes: e.target.value }))}
+              />
+            </div>
             <label className="inline-flex items-center gap-2 text-xs text-gray-700 cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.is_published}
                 onChange={(e) => setForm((f) => ({ ...f, is_published: e.target.checked }))}
               />
-              Show in public ambulance directory
+              Show in public ambulance directory (requires Approved status)
             </label>
             <div className="flex justify-end">
               <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save Ambulance'}</Button>

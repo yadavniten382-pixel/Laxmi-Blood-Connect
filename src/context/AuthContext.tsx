@@ -41,8 +41,8 @@ interface AuthContextValue {
   isSuperAdmin: boolean;
   isPasswordRecovery: boolean;
   clearPasswordRecovery: () => void;
-  login: (email: string, password: string) => Promise<void>;
-  developerLogin: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<Profile | null>;
+  developerLogin: (email: string, password: string) => Promise<Profile>;
   register: (payload: RegisterPayload) => Promise<void>;
   claimInitialAdmin: (payload: { full_name: string; email: string; password: string; passcode?: string }) => Promise<void>;
   logout: () => Promise<void>;
@@ -228,7 +228,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshAdminStatus, refreshUser]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<Profile | null> => {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
@@ -249,10 +249,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           throw new Error('This account has been deactivated by an administrator.');
         }
         setUser(profile);
+        return profile;
       } else {
         await refreshUser();
       }
-      return;
+      return null;
     }
     const res = await fetch('/api/auth/login', {
       method: 'POST',
@@ -263,9 +264,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok) throw new Error(data.error || 'Login failed');
     setMemoryAuthToken(data.token);
     setUser(data.user);
+    return data.user || null;
   }, [loadSupabaseProfile, refreshUser]);
 
-  const developerLogin = useCallback(async (email: string, password: string) => {
+  const developerLogin = useCallback(async (email: string, password: string): Promise<Profile> => {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw new Error(error.message);
@@ -290,12 +292,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setMemoryAuthToken(null);
         setUser(null);
         throw new Error(
-          `Signed in as ${profile.email}, but this account does not have Admin access yet (current role: ${profile.role}). Assign the 'super_admin' role to this email in Supabase SQL Editor and sign in again.`
+          `Signed in as ${profile.email}, but this account does not have Admin access yet (current role: ${profile.role}). Ask a Super Admin to assign the 'admin' or 'super_admin' role in User Management.`
         );
       }
       setMemoryAuthToken(data.session.access_token);
       setUser(profile);
-      return;
+      return profile;
     }
     const res = await fetch('/api/auth/developer-login', {
       method: 'POST',
@@ -303,9 +305,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ email, password }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Developer sign in failed');
+    if (!res.ok) throw new Error(data.error || 'Admin sign in failed');
     setMemoryAuthToken(data.token);
     setUser(data.user);
+    return data.user;
   }, [loadSupabaseProfile]);
 
   const register = useCallback(

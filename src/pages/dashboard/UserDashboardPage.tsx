@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Check, FileText, HeartHandshake, Lock, MessageCircle, MessageSquare, Phone, User, Droplet, Upload } from 'lucide-react';
+import { Ambulance, Bell, Check, FileText, HeartHandshake, Lock, MessageCircle, MessageSquare, Phone, User, Droplet, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -11,6 +11,7 @@ import { useAuth } from '@/src/context/AuthContext';
 import { getMemoryAuthToken, lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { BLOOD_GROUPS, formatCurrencyNPR, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type {
+  AmbulanceService,
   AppNotification,
   BeneficiaryApplication,
   BlogPost,
@@ -25,6 +26,7 @@ type UserTab =
   | 'profile'
   | 'donor'
   | 'requests'
+  | 'ambulances'
   | 'blogs'
   | 'donations'
   | 'beneficiaries'
@@ -43,12 +45,28 @@ export function UserDashboardPage() {
     blogs: BlogPost[];
     donations: OrganizationDonation[];
     beneficiary_applications: BeneficiaryApplication[];
+    ambulance_submissions: AmbulanceService[];
     feedback: FeedbackItem[];
     notifications: AppNotification[];
   } | null>(null);
 
   const [profileForm, setProfileForm] = useState<Partial<Profile>>({});
   const [pwdForm, setPwdForm] = useState({ current_password: '', new_password: '' });
+  const emptyAmbForm = {
+    service_name: '',
+    provider_name: '',
+    authorized_person: '',
+    vehicle_number: '',
+    contact_number: '',
+    province_id: '',
+    district_id: '',
+    municipality_id: '',
+    address: '',
+    service_details: '',
+    availability_status: 'available',
+  };
+  const [ambForm, setAmbForm] = useState(emptyAmbForm);
+  const [ambSubmitting, setAmbSubmitting] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -114,10 +132,26 @@ export function UserDashboardPage() {
 
   const unreadCount = dashboard?.notifications.filter((n) => !n.is_read).length || 0;
 
+  const handleSubmitAmbulance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAmbSubmitting(true);
+    try {
+      await lbcApi.submitUserAmbulance(ambForm);
+      setAmbForm(emptyAmbForm);
+      toast.success('Ambulance details submitted for admin verification. It will appear publicly once approved.');
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to submit ambulance details');
+    } finally {
+      setAmbSubmitting(false);
+    }
+  };
+
   const navItems: Array<{ id: UserTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'profile', label: 'My Profile', icon: User },
     { id: 'donor', label: 'My Donor Application', icon: Droplet },
     { id: 'requests', label: 'My Blood Requests', icon: HeartHandshake },
+    { id: 'ambulances', label: 'My Ambulances', icon: Ambulance },
     { id: 'blogs', label: 'My Blogs', icon: FileText },
     { id: 'donations', label: 'My Donations', icon: HeartHandshake },
     { id: 'beneficiaries', label: 'My Beneficiary Cases', icon: FileText },
@@ -137,7 +171,14 @@ export function UserDashboardPage() {
             Personal LBC portal · Private records visible only to your account.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {(user?.role === 'admin' || user?.role === 'super_admin') && (
+            <Button asChild size="sm" variant="secondary">
+              <Link to="/admin">
+                {user.role === 'super_admin' ? 'Open Super Admin' : 'Open Admin Panel'}
+              </Link>
+            </Button>
+          )}
           <Button asChild size="sm" variant="default">
             <Link to="/donor-register">Donate Blood (Auto-Filled)</Link>
           </Button>
@@ -499,6 +540,162 @@ export function UserDashboardPage() {
                     )}
                   </CardContent>
                 </Card>
+              )}
+
+              {tab === 'ambulances' && (
+                <div className="space-y-6">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Submit Ambulance Service for Verification</CardTitle>
+                      <p className="text-xs text-gray-600 mt-1">
+                        Submitted ambulances are reviewed by an administrator first and will only appear in the public Ambulance Directory after approval.
+                      </p>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleSubmitAmbulance} className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-gray-700">Ambulance Service Name *</label>
+                            <Input
+                              required
+                              placeholder="e.g., Malangwa Red Cross Ambulance"
+                              value={ambForm.service_name}
+                              onChange={(e) => setAmbForm((f) => ({ ...f, service_name: e.target.value }))}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-gray-700">Provider Organization *</label>
+                            <Input
+                              required
+                              placeholder="Hospital / Club / Red Cross / Private"
+                              value={ambForm.provider_name}
+                              onChange={(e) => setAmbForm((f) => ({ ...f, provider_name: e.target.value }))}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-gray-700">Authorized Person / Driver Name *</label>
+                            <Input
+                              required
+                              placeholder="Full name of responsible person"
+                              value={ambForm.authorized_person}
+                              onChange={(e) => setAmbForm((f) => ({ ...f, authorized_person: e.target.value }))}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-gray-700">Contact Phone Number *</label>
+                            <Input
+                              required
+                              placeholder="+977-98..."
+                              value={ambForm.contact_number}
+                              onChange={(e) => setAmbForm((f) => ({ ...f, contact_number: e.target.value }))}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-gray-700">Vehicle / Registration Number (Optional)</label>
+                            <Input
+                              placeholder="e.g., Ba 2 Ja 1234"
+                              value={ambForm.vehicle_number}
+                              onChange={(e) => setAmbForm((f) => ({ ...f, vehicle_number: e.target.value }))}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-gray-700">Availability Status</label>
+                            <SelectField
+                              value={ambForm.availability_status}
+                              onChange={(e) => setAmbForm((f) => ({ ...f, availability_status: e.target.value }))}
+                            >
+                              <option value="available">Available</option>
+                              <option value="on_call">On Call</option>
+                              <option value="unavailable">Unavailable</option>
+                            </SelectField>
+                          </div>
+                        </div>
+
+                        <LocationSelector
+                          provinceId={ambForm.province_id}
+                          districtId={ambForm.district_id}
+                          municipalityId={ambForm.municipality_id}
+                          onChange={(next) =>
+                            setAmbForm((f) => ({
+                              ...f,
+                              province_id: next.provinceId,
+                              district_id: next.districtId,
+                              municipality_id: next.municipalityId,
+                            }))
+                          }
+                        />
+
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Place / Station Area Address *</label>
+                          <Input
+                            required
+                            placeholder="Ward, Tole, Hospital Gate, or Town name"
+                            value={ambForm.address}
+                            onChange={(e) => setAmbForm((f) => ({ ...f, address: e.target.value }))}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-700">Service Details / Facilities (Optional)</label>
+                          <Textarea
+                            rows={2}
+                            placeholder="Oxygen support, ALS/BLS equipment, 24/7 availability, service area notes..."
+                            value={ambForm.service_details}
+                            onChange={(e) => setAmbForm((f) => ({ ...f, service_details: e.target.value }))}
+                          />
+                        </div>
+
+                        <div className="flex justify-end">
+                          <Button type="submit" disabled={ambSubmitting}>
+                            {ambSubmitting ? 'Submitting...' : 'Submit Ambulance for Verification'}
+                          </Button>
+                        </div>
+                      </form>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>My Submitted Ambulances</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {!dashboard?.ambulance_submissions || dashboard.ambulance_submissions.length === 0 ? (
+                        <p className="text-sm text-gray-600 py-6 text-center">
+                          You have not submitted any ambulance details yet.
+                        </p>
+                      ) : (
+                        dashboard.ambulance_submissions.map((amb) => {
+                          const locLabel = [amb.address, amb.municipality_name, amb.district_name, amb.province_name]
+                            .filter(Boolean)
+                            .join(', ');
+                          return (
+                            <div
+                              key={amb.id}
+                              className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                            >
+                              <div className="space-y-0.5">
+                                <p className="font-semibold text-[#252525]">
+                                  {amb.service_name}{' '}
+                                  <span className="text-xs font-normal text-gray-500">· {amb.provider_name}</span>
+                                </p>
+                                <p className="text-xs text-gray-600">
+                                  {amb.authorized_person ? `Authorized: ${amb.authorized_person} · ` : ''}
+                                  <span className="font-mono-num">{amb.contact_number}</span>
+                                  {amb.vehicle_number ? ` · Vehicle: ${amb.vehicle_number}` : ''}
+                                </p>
+                                {locLabel && <p className="text-xs text-gray-500">{locLabel}</p>}
+                                {amb.admin_notes && (
+                                  <p className="text-xs text-[#A4161A] mt-1">Admin note: {amb.admin_notes}</p>
+                                )}
+                              </div>
+                              <StatusTag status={amb.verification_status || (amb.is_published ? 'approved' : 'pending')} />
+                            </div>
+                          );
+                        })
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
               )}
 
               {tab === 'blogs' && (

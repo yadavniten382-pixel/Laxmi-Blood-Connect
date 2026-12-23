@@ -3,12 +3,14 @@ import { useAuth } from '@/src/context/AuthContext';
 
 export function ProtectedRoute({
   requireAdmin = false,
+  requireSuperAdmin = false,
   redirectTo,
 }: {
   requireAdmin?: boolean;
+  requireSuperAdmin?: boolean;
   redirectTo?: string;
 }) {
-  const { user, loading, isAdmin } = useAuth();
+  const { user, loading, isAdmin, isSuperAdmin } = useAuth();
 
   if (loading) {
     return (
@@ -18,14 +20,19 @@ export function ProtectedRoute({
     );
   }
 
-  const targetRedirect = redirectTo || (requireAdmin ? '/lbc/developer/login' : '/login');
+  const targetRedirect =
+    redirectTo || (requireAdmin || requireSuperAdmin ? '/admin/login' : '/login');
 
   if (!user) {
     return <Navigate to={targetRedirect} replace />;
   }
 
+  if (requireSuperAdmin && !isSuperAdmin) {
+    return <Navigate to={isAdmin ? '/admin' : '/admin/login'} replace />;
+  }
+
   if (requireAdmin && !isAdmin) {
-    return <Navigate to="/lbc/developer/login" replace />;
+    return <Navigate to="/admin/login" replace />;
   }
 
   return <Outlet />;

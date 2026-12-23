@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MapPin, PhoneCall, Search } from 'lucide-react';
+import { Ambulance, Building2, MapPin, PhoneCall, Search, User } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { Input } from '@/src/components/ui/input';
@@ -41,6 +41,8 @@ export function AmbulancesPage() {
       [
         a.service_name,
         a.provider_name,
+        a.authorized_person,
+        a.vehicle_number,
         a.contact_number,
         a.address,
         a.district_name,
@@ -89,7 +91,7 @@ export function AmbulancesPage() {
               <Search className="h-4 w-4 text-gray-400 absolute left-3 top-3" />
               <Input
                 className="pl-9"
-                placeholder="Search ambulance name, provider, phone, or area..."
+                placeholder="Search service, provider, authorized person, vehicle no., phone, or location..."
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && load()}
@@ -126,28 +128,76 @@ export function AmbulancesPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredAmbulances.map((amb) => {
             const safePhone = sanitizeDisplayPhone(amb.contact_number, PRIMARY_PHONE);
-            const locationLabel = [amb.municipality_name, amb.district_name, amb.province_name]
-              .filter(Boolean)
-              .join(', ');
+            const fullLocationParts = [
+              amb.address,
+              amb.municipality_name,
+              amb.district_name,
+              amb.province_name,
+            ].filter(Boolean);
             return (
-              <Card key={amb.id}>
-                <CardContent className="pt-6 space-y-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-medium text-gray-500">{amb.provider_name}</p>
-                      <h2 className="font-display text-lg font-bold text-[#252525] mt-0.5">{amb.service_name}</h2>
+              <Card key={amb.id} className="flex flex-col">
+                <CardContent className="pt-6 flex-1 flex flex-col justify-between gap-4">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="font-display text-lg font-bold text-[#252525] leading-snug">
+                          {amb.service_name}
+                        </h2>
+                        {amb.provider_name && (
+                          <p className="text-xs font-medium text-gray-600 flex items-center gap-1.5 mt-1">
+                            <Building2 className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                            <span>{amb.provider_name}</span>
+                          </p>
+                        )}
+                      </div>
+                      <StatusTag status={amb.availability_status} />
                     </div>
-                    <StatusTag status={amb.availability_status} />
+
+                    <div className="space-y-2 rounded-lg bg-[#F8F9FA] border border-gray-200/80 p-3 text-xs text-gray-700">
+                      {amb.authorized_person && (
+                        <p className="flex items-start gap-2">
+                          <User className="h-3.5 w-3.5 shrink-0 text-[#D62828] mt-0.5" />
+                          <span>
+                            <strong className="text-gray-900">Authorized Person:</strong> {amb.authorized_person}
+                          </span>
+                        </p>
+                      )}
+                      {amb.vehicle_number && (
+                        <p className="flex items-start gap-2">
+                          <Ambulance className="h-3.5 w-3.5 shrink-0 text-[#D62828] mt-0.5" />
+                          <span>
+                            <strong className="text-gray-900">Vehicle No.:</strong>{' '}
+                            <span className="font-mono-num">{amb.vehicle_number}</span>
+                          </span>
+                        </p>
+                      )}
+                      {fullLocationParts.length > 0 && (
+                        <div className="flex items-start gap-2">
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-[#D62828] mt-0.5" />
+                          <div className="space-y-0.5">
+                            {amb.address && (
+                              <p><strong className="text-gray-900">Place / Area:</strong> {amb.address}</p>
+                            )}
+                            {amb.municipality_name && (
+                              <p><strong className="text-gray-900">Municipality:</strong> {amb.municipality_name}</p>
+                            )}
+                            {amb.district_name && (
+                              <p><strong className="text-gray-900">District:</strong> {amb.district_name}</p>
+                            )}
+                            {amb.province_name && (
+                              <p><strong className="text-gray-900">Province:</strong> {amb.province_name}</p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {amb.service_details && (
+                      <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line">
+                        {amb.service_details}
+                      </p>
+                    )}
                   </div>
-
-                  {(locationLabel || amb.address) && (
-                    <p className="text-sm text-gray-600 flex items-start gap-2">
-                      <MapPin className="h-4 w-4 shrink-0 text-[#D62828] mt-0.5" />
-                      <span>{locationLabel || amb.address}</span>
-                    </p>
-                  )}
-
-                  {amb.service_details && <p className="text-sm text-gray-600">{amb.service_details}</p>}
 
                   <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-3">
                     <p className="font-mono-num text-sm font-bold text-[#252525]">{safePhone}</p>

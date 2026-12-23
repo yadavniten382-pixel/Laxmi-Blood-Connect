@@ -548,6 +548,15 @@ export const lbcApi = {
             province_name: d.province_name || (d.province_id ? provMap.get(d.province_id) : undefined),
             district_name: d.district_name || (d.district_id ? distMap.get(d.district_id) : undefined),
             municipality_name: d.municipality_name || (d.municipality_id ? munMap.get(d.municipality_id) : undefined),
+            temporary_province_name:
+              d.temporary_province_name ||
+              (d.temporary_province_id ? provMap.get(d.temporary_province_id) : undefined),
+            temporary_district_name:
+              d.temporary_district_name ||
+              (d.temporary_district_id ? distMap.get(d.temporary_district_id) : undefined),
+            temporary_municipality_name:
+              d.temporary_municipality_name ||
+              (d.temporary_municipality_id ? munMap.get(d.temporary_municipality_id) : undefined),
           }));
 
           if (needle) {
@@ -556,14 +565,23 @@ export const lbcApi = {
               const haystack = [
                 d.full_name,
                 d.blood_group,
+                d.age ? `${d.age}` : '',
                 d.address,
+                d.permanent_address,
                 d.province_name,
                 d.district_name,
                 d.municipality_name,
+                d.temporary_address,
+                d.temporary_province_name,
+                d.temporary_district_name,
+                d.temporary_municipality_name,
                 d.phone,
                 d.email,
                 d.description,
                 d.availability,
+                d.availability?.replace(/_/g, ' '),
+                d.last_donation_date,
+                d.total_donations ? `${d.total_donations}` : '',
               ]
                 .filter(Boolean)
                 .join(' ')
@@ -855,19 +873,50 @@ export const lbcApi = {
   },
 
   async getAmbulances(params?: Record<string, string>): Promise<{ ambulances: AmbulanceService[] }> {
+    const filterAndEnrich = (
+      list: AmbulanceService[],
+      locs: { provinces: Province[]; districts: District[]; municipalities: Municipality[] }
+    ) => {
+      const pMap = new Map(locs.provinces.map((p) => [p.id, p.name]));
+      const dMap = new Map(locs.districts.map((d) => [d.id, d.name]));
+      const mMap = new Map(locs.municipalities.map((m) => [m.id, m.name]));
+      return list
+        .filter((a) => a.is_published && (!a.verification_status || a.verification_status === 'approved'))
+        .filter((a) => {
+          if (params?.province_id && a.province_id !== params.province_id) return false;
+          if (params?.district_id && a.district_id !== params.district_id) return false;
+          if (params?.municipality_id && a.municipality_id !== params.municipality_id) return false;
+          return true;
+        })
+        .map((a) => ({
+          ...a,
+          province_name: a.province_name || (a.province_id ? pMap.get(a.province_id) || '' : ''),
+          district_name: a.district_name || (a.district_id ? dMap.get(a.district_id) || '' : ''),
+          municipality_name: a.municipality_name || (a.municipality_id ? mMap.get(a.municipality_id) || '' : ''),
+        }));
+    };
     if (isSupabaseConfigured && supabase) {
       const client = supabase;
-      return cachedQuery(
-        'ambulances:public',
-        async () => {
-          const { data } = await client.from('ambulance_services').select('*').eq('is_published', true);
-          return { ambulances: (data || []) as AmbulanceService[] };
-        },
-        60 * 1000
-      );
+      const [ambData, locs] = await Promise.all([
+        cachedQuery(
+          'ambulances:public',
+          async () => {
+            const { data } = await client
+              .from('ambulance_services')
+              .select('*')
+              .eq('is_published', true)
+              .order('created_at', { ascending: false });
+            return (data || []) as AmbulanceService[];
+          },
+          60 * 1000
+        ),
+        this.getLocations().catch(() => ({ provinces: [], districts: [], municipalities: [], wards: [] })),
+      ]);
+      return { ambulances: filterAndEnrich(ambData, locs) };
     }
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v))).toString() : '';
-    return cachedApiFetch(`/api/ambulances${qs}`, 60 * 1000);
+    const res = await cachedApiFetch<{ ambulances: AmbulanceService[] }>(`/api/ambulances${qs}`, 60 * 1000);
+    return { ambulances: res?.ambulances || [] };
   },
 
   // Campaigns
@@ -1159,6 +1208,7 @@ export const lbcApi = {
     blogs: BlogPost[];
     donations: OrganizationDonation[];
     beneficiary_applications: BeneficiaryApplication[];
+    ambulance_submissions: AmbulanceService[];
     feedback: FeedbackItem[];
     notifications: AppNotification[];
   }> {
@@ -1177,8 +1227,10 @@ export const lbcApi = {
         blogsRes,
         donationsRes,
         benAppsRes,
+        ambAppsRes,
         feedbackRes,
         notifsRes,
+        locs,
       ] = await Promise.all([
         supabase.from('profiles').select('*').eq('id', uid).maybeSingle(),
         supabase.from('user_roles').select('role').eq('user_id', uid).maybeSingle(),
@@ -1187,9 +1239,21 @@ export const lbcApi = {
         supabase.from('blogs').select('*').eq('author_id', uid).order('created_at', { ascending: false }),
         supabase.from('donations').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
         supabase.from('beneficiary_applications').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+        supabase.from('ambulance_services').select('*').eq('submitted_by', uid).order('created_at', { ascending: false }),
         supabase.from('feedback').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
         supabase.from('notifications').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
+        this.getLocations().catch(() => ({ provinces: [], districts: [], municipalities: [], wards: [] })),
       ]);
+
+      const pMap = new Map(locs.provinces.map((p) => [p.id, p.name]));
+      const dMap = new Map(locs.districts.map((d) => [d.id, d.name]));
+      const mMap = new Map(locs.municipalities.map((m) => [m.id, m.name]));
+      const ambulance_submissions: AmbulanceService[] = (ambAppsRes.error ? [] : (ambAppsRes.data || [])).map((a: any) => ({
+        ...a,
+        province_name: a.province_name || (a.province_id ? pMap.get(a.province_id) || '' : ''),
+        district_name: a.district_name || (a.district_id ? dMap.get(a.district_id) || '' : ''),
+        municipality_name: a.municipality_name || (a.municipality_id ? mMap.get(a.municipality_id) || '' : ''),
+      }));
 
       const meta = sbUser.user_metadata || {};
       const rawRow = (profileRes.data || {}) as Record<string, any>;
@@ -1239,11 +1303,65 @@ export const lbcApi = {
         blogs: (blogsRes.data || []) as BlogPost[],
         donations: (donationsRes.data || []) as OrganizationDonation[],
         beneficiary_applications: (benAppsRes.data || []) as BeneficiaryApplication[],
+        ambulance_submissions,
         feedback: (feedbackRes.data || []) as FeedbackItem[],
         notifications: (notifsRes.data || []) as AppNotification[],
       };
     }
-    return apiFetch('/api/me/dashboard');
+    const res = await apiFetch<{
+      profile: Profile;
+      donor_applications: DonorApplication[];
+      blood_requests: BloodRequest[];
+      blogs: BlogPost[];
+      donations: OrganizationDonation[];
+      beneficiary_applications: BeneficiaryApplication[];
+      ambulance_submissions?: AmbulanceService[];
+      feedback: FeedbackItem[];
+      notifications: AppNotification[];
+    }>('/api/me/dashboard');
+    return {
+      ...res,
+      ambulance_submissions: Array.isArray(res?.ambulance_submissions) ? res.ambulance_submissions : [],
+    };
+  },
+
+  async submitUserAmbulance(body: Record<string, any>): Promise<{ ambulance: AmbulanceService }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data: userRes, error: userErr } = await supabase.auth.getUser();
+      if (userErr || !userRes.user) throw new Error('Please sign in to submit an ambulance.');
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const toUuid = (v: unknown) => (typeof v === 'string' && uuidRe.test(v) ? v : null);
+      const row = {
+        service_name: String(body.service_name || '').trim(),
+        provider_name: String(body.provider_name || '').trim(),
+        authorized_person: body.authorized_person ? String(body.authorized_person).trim() : null,
+        vehicle_number: body.vehicle_number ? String(body.vehicle_number).trim() : null,
+        contact_number: String(body.contact_number || '').trim(),
+        province_id: toUuid(body.province_id),
+        district_id: toUuid(body.district_id),
+        municipality_id: toUuid(body.municipality_id),
+        address: String(body.address || '').trim(),
+        service_details: body.service_details ? String(body.service_details).trim() : null,
+        availability_status: ['available', 'on_call', 'unavailable'].includes(body.availability_status)
+          ? body.availability_status
+          : 'available',
+        submitted_by: userRes.user.id,
+        verification_status: 'pending',
+        is_published: false,
+      };
+      if (!row.service_name || !row.provider_name || !row.contact_number) {
+        throw new Error('Service name, provider organization, and contact number are required.');
+      }
+      const { data, error } = await supabase.from('ambulance_services').insert(row).select('*').single();
+      if (error) {
+        if (/column .* does not exist/i.test(error.message)) {
+          throw new Error('Please run supabase/migrations/030_user_ambulance_submissions.sql in your Supabase SQL Editor to enable user ambulance submissions.');
+        }
+        throw new Error(error.message);
+      }
+      return { ambulance: data as AmbulanceService };
+    }
+    return apiFetch('/api/me/ambulances', { method: 'POST', body: JSON.stringify(body) });
   },
 
   async markNotificationRead(id: string): Promise<void> {
@@ -1911,9 +2029,21 @@ export const lbcApi = {
 
   async getAdminAmbulances(): Promise<{ ambulances: AmbulanceService[] }> {
     if (isSupabaseConfigured && supabase) {
-      const { data, error } = await supabase.from('ambulance_services').select('*').order('created_at', { ascending: false });
+      const [{ data, error }, locs] = await Promise.all([
+        supabase.from('ambulance_services').select('*').order('created_at', { ascending: false }),
+        this.getLocations().catch(() => ({ provinces: [], districts: [], municipalities: [], wards: [] })),
+      ]);
       if (error) throw new Error(error.message);
-      return { ambulances: (data || []) as AmbulanceService[] };
+      const pMap = new Map(locs.provinces.map((p) => [p.id, p.name]));
+      const dMap = new Map(locs.districts.map((d) => [d.id, d.name]));
+      const mMap = new Map(locs.municipalities.map((m) => [m.id, m.name]));
+      const ambulances = (data || []).map((a: any) => ({
+        ...a,
+        province_name: a.province_name || (a.province_id ? pMap.get(a.province_id) || '' : ''),
+        district_name: a.district_name || (a.district_id ? dMap.get(a.district_id) || '' : ''),
+        municipality_name: a.municipality_name || (a.municipality_id ? mMap.get(a.municipality_id) || '' : ''),
+      })) as AmbulanceService[];
+      return { ambulances };
     }
     return apiFetch('/api/admin/ambulances');
   },
@@ -1921,9 +2051,11 @@ export const lbcApi = {
     if (isSupabaseConfigured && supabase) {
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const toUuid = (v: unknown) => (typeof v === 'string' && uuidRe.test(v) ? v : null);
-      const row = {
+      const row: Record<string, any> = {
         service_name: String(body.service_name || '').trim(),
         provider_name: String(body.provider_name || '').trim(),
+        authorized_person: body.authorized_person ? String(body.authorized_person).trim() : null,
+        vehicle_number: body.vehicle_number ? String(body.vehicle_number).trim() : null,
         contact_number: String(body.contact_number || '').trim(),
         province_id: toUuid(body.province_id),
         district_id: toUuid(body.district_id),
@@ -1933,9 +2065,21 @@ export const lbcApi = {
         availability_status: ['available', 'on_call', 'unavailable'].includes(body.availability_status) ? body.availability_status : 'available',
         latitude: body.latitude != null && body.latitude !== '' ? Number(body.latitude) : null,
         longitude: body.longitude != null && body.longitude !== '' ? Number(body.longitude) : null,
+        verification_status: body.verification_status || 'approved',
+        admin_notes: body.admin_notes ? String(body.admin_notes).trim() : null,
         is_published: body.is_published ?? true,
       };
-      const { data, error } = await supabase.from('ambulance_services').insert(row).select('*').single();
+      let { data, error } = await supabase.from('ambulance_services').insert(row).select('*').single();
+      if (error && /column .* does not exist/i.test(error.message)) {
+        const legacy = { ...row };
+        delete legacy.authorized_person;
+        delete legacy.vehicle_number;
+        delete legacy.verification_status;
+        delete legacy.admin_notes;
+        const retry = await supabase.from('ambulance_services').insert(legacy).select('*').single();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw new Error(error.message);
       invalidatePublicCache();
       return { ambulance: data as AmbulanceService };
@@ -1949,21 +2093,36 @@ export const lbcApi = {
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const toUuid = (v: unknown) => (typeof v === 'string' && uuidRe.test(v) ? v : null);
       const patch: Record<string, any> = {
-        service_name: String(body.service_name || '').trim(),
-        provider_name: String(body.provider_name || '').trim(),
-        contact_number: String(body.contact_number || '').trim(),
-        province_id: toUuid(body.province_id),
-        district_id: toUuid(body.district_id),
-        municipality_id: toUuid(body.municipality_id),
-        address: String(body.address || '').trim(),
-        service_details: body.service_details ? String(body.service_details).trim() : null,
-        availability_status: ['available', 'on_call', 'unavailable'].includes(body.availability_status) ? body.availability_status : 'available',
-        latitude: body.latitude != null && body.latitude !== '' ? Number(body.latitude) : null,
-        longitude: body.longitude != null && body.longitude !== '' ? Number(body.longitude) : null,
-        is_published: body.is_published ?? true,
         updated_at: new Date().toISOString(),
       };
-      const { data, error } = await supabase.from('ambulance_services').update(patch).eq('id', id).select('*').single();
+      if (body.service_name !== undefined) patch.service_name = String(body.service_name || '').trim();
+      if (body.provider_name !== undefined) patch.provider_name = String(body.provider_name || '').trim();
+      if (body.authorized_person !== undefined) patch.authorized_person = body.authorized_person ? String(body.authorized_person).trim() : null;
+      if (body.vehicle_number !== undefined) patch.vehicle_number = body.vehicle_number ? String(body.vehicle_number).trim() : null;
+      if (body.contact_number !== undefined) patch.contact_number = String(body.contact_number || '').trim();
+      if (body.province_id !== undefined) patch.province_id = toUuid(body.province_id);
+      if (body.district_id !== undefined) patch.district_id = toUuid(body.district_id);
+      if (body.municipality_id !== undefined) patch.municipality_id = toUuid(body.municipality_id);
+      if (body.address !== undefined) patch.address = String(body.address || '').trim();
+      if (body.service_details !== undefined) patch.service_details = body.service_details ? String(body.service_details).trim() : null;
+      if (body.availability_status !== undefined) patch.availability_status = ['available', 'on_call', 'unavailable'].includes(body.availability_status) ? body.availability_status : 'available';
+      if (body.latitude !== undefined) patch.latitude = body.latitude != null && body.latitude !== '' ? Number(body.latitude) : null;
+      if (body.longitude !== undefined) patch.longitude = body.longitude != null && body.longitude !== '' ? Number(body.longitude) : null;
+      if (body.verification_status !== undefined) patch.verification_status = body.verification_status;
+      if (body.admin_notes !== undefined) patch.admin_notes = body.admin_notes ? String(body.admin_notes).trim() : null;
+      if (body.is_published !== undefined) patch.is_published = Boolean(body.is_published);
+
+      let { data, error } = await supabase.from('ambulance_services').update(patch).eq('id', id).select('*').single();
+      if (error && /column .* does not exist/i.test(error.message)) {
+        const legacy = { ...patch };
+        delete legacy.authorized_person;
+        delete legacy.vehicle_number;
+        delete legacy.verification_status;
+        delete legacy.admin_notes;
+        const retry = await supabase.from('ambulance_services').update(legacy).eq('id', id).select('*').single();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw new Error(error.message);
       invalidatePublicCache();
       return { ambulance: data as AmbulanceService };
@@ -2972,6 +3131,21 @@ export const lbcApi = {
   },
   async updateTermsSettings(body: TermsSettings): Promise<{ terms: TermsSettings }> {
     invalidatePublicCache();
+    const normalizedClauses = Array.isArray(body.clauses)
+      ? body.clauses
+          .map((c, idx) => ({
+            id: String(c?.id || `clause-${idx + 1}`).trim(),
+            enTitle: String(c?.enTitle || '').trim(),
+            neTitle: String(c?.neTitle || '').trim(),
+            enBody: Array.isArray(c?.enBody)
+              ? c.enBody.map((p) => String(p ?? '').trim()).filter(Boolean)
+              : [],
+            neBody: Array.isArray(c?.neBody)
+              ? c.neBody.map((p) => String(p ?? '').trim()).filter(Boolean)
+              : [],
+          }))
+          .filter((c) => c.enTitle || c.neTitle || c.enBody.length > 0 || c.neBody.length > 0)
+      : undefined;
     const payload: TermsSettings = {
       title: String(body.title || 'Terms, Conditions & Official Regulations').trim(),
       summary: String(body.summary || '').trim(),
@@ -2980,6 +3154,11 @@ export const lbcApi = {
       pdf_file_name: String(body.pdf_file_name || '').trim(),
       effective_date: String(body.effective_date || '').trim(),
       custom_notes: String(body.custom_notes || '').trim(),
+      ...(normalizedClauses !== undefined ? { clauses: normalizedClauses } : {}),
+      contact_heading: String(body.contact_heading || '').trim(),
+      contact_heading_ne: String(body.contact_heading_ne || '').trim(),
+      contact_description: String(body.contact_description || '').trim(),
+      contact_description_ne: String(body.contact_description_ne || '').trim(),
       updated_at: new Date().toISOString(),
     };
     if (isSupabaseConfigured && supabase) {

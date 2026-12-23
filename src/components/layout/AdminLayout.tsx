@@ -15,47 +15,59 @@ import {
   Images,
   LayoutDashboard,
   Mail,
-  MapPin,
   Menu,
   MessageSquare,
   Presentation,
   QrCode,
   ScrollText,
   Settings,
+  ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { useAuth } from '@/src/context/AuthContext';
 
-const ADMIN_NAV = [
-  { to: '/lbc/developer', label: '1. Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/lbc/developer/users', label: '2. User Management', icon: Users },
-  { to: '/lbc/developer/donors', label: '3. Donor Management', icon: Droplet },
-  { to: '/lbc/developer/blood-requests', label: '4. Blood Requests', icon: HeartPulse },
-  { to: '/lbc/developer/hospitals', label: '5. Hospitals & Blood Banks', icon: Building2 },
-  { to: '/lbc/developer/ambulances', label: '6. Ambulances', icon: Ambulance },
-  { to: '/lbc/developer/campaigns', label: '7. Campaigns', icon: Calendar },
-  { to: '/lbc/developer/blogs', label: '8. Blogs', icon: FileText },
-  { to: '/lbc/developer/donations', label: '9. Fundraising', icon: HandHeart },
-  { to: '/lbc/developer/beneficiaries', label: '10. Beneficiaries', icon: HandHeart },
-  { to: '/lbc/developer/partners', label: '11. Partners', icon: Handshake },
-  { to: '/lbc/developer/team', label: '12. Team Management', icon: Users },
-  { to: '/lbc/developer/feedback', label: '13. Feedback', icon: MessageSquare },
-  { to: '/lbc/developer/content', label: '14. Website Content', icon: FileText },
-  { to: '/lbc/developer/qr-settings', label: '15. Organization QR', icon: QrCode },
-  { to: '/lbc/developer/reports', label: '16. Reports & Analytics', icon: BarChart3 },
-  { to: '/lbc/developer/settings', label: '17. Locations & Logs', icon: Settings },
-  { to: '/lbc/developer/email-logs', label: '18. Email Alerts', icon: Mail },
-  { to: '/lbc/developer/hero-slides', label: '19. Hero Slideshow', icon: Presentation },
-  { to: '/lbc/developer/gallery', label: '20. Photo Gallery', icon: Images },
-  { to: '/lbc/developer/terms', label: '21. Terms & Policies', icon: ScrollText },
-  { to: '/lbc/developer/portal-images', label: '22. Explore Portal Photos', icon: ImageIcon },
+interface AdminNavItem {
+  to: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  end?: boolean;
+  superAdminOnly?: boolean;
+}
+
+const ADMIN_NAV: AdminNavItem[] = [
+  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin/users', label: 'Users & Roles', icon: Users, superAdminOnly: true },
+  { to: '/admin/donors', label: 'Donor Management', icon: Droplet },
+  { to: '/admin/blood-requests', label: 'Blood Requests', icon: HeartPulse },
+  { to: '/admin/hospitals', label: 'Hospitals & Blood Banks', icon: Building2 },
+  { to: '/admin/ambulances', label: 'Ambulances', icon: Ambulance },
+  { to: '/admin/campaigns', label: 'Campaigns', icon: Calendar },
+  { to: '/admin/blogs', label: 'Blogs', icon: FileText },
+  { to: '/admin/donations', label: 'Fundraising', icon: HandHeart, superAdminOnly: true },
+  { to: '/admin/beneficiaries', label: 'Beneficiaries', icon: HandHeart },
+  { to: '/admin/partners', label: 'Partners', icon: Handshake, superAdminOnly: true },
+  { to: '/admin/team', label: 'Team Management', icon: Users, superAdminOnly: true },
+  { to: '/admin/feedback', label: 'Feedback', icon: MessageSquare },
+  { to: '/admin/content', label: 'Website Content', icon: FileText, superAdminOnly: true },
+  { to: '/admin/qr-settings', label: 'Organization QR', icon: QrCode, superAdminOnly: true },
+  { to: '/admin/reports', label: 'Reports & Analytics', icon: BarChart3, superAdminOnly: true },
+  { to: '/admin/settings', label: 'Locations & Logs', icon: Settings, superAdminOnly: true },
+  { to: '/admin/email-logs', label: 'Email Alerts', icon: Mail, superAdminOnly: true },
+  { to: '/admin/hero-slides', label: 'Hero Slideshow', icon: Presentation, superAdminOnly: true },
+  { to: '/admin/gallery', label: 'Photo Gallery', icon: Images, superAdminOnly: true },
+  { to: '/admin/terms', label: 'Terms & Policies', icon: ScrollText, superAdminOnly: true },
+  { to: '/admin/portal-images', label: 'Explore Portal Photos', icon: ImageIcon, superAdminOnly: true },
 ];
 
 export function AdminLayout() {
-  const { user, logout } = useAuth();
+  const { user, isSuperAdmin, logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const visibleNav = ADMIN_NAV.filter((item) => !item.superAdminOnly || isSuperAdmin);
+  const roleLabel = isSuperAdmin ? 'Super Admin' : 'Admin (Limited Access)';
+  const consoleTitle = isSuperAdmin ? 'LBC Super Admin' : 'LBC Admin Panel';
 
   return (
     <div className="min-h-screen flex bg-[#F8F9FA] text-[#252525]">
@@ -67,14 +79,14 @@ export function AdminLayout() {
             alt="Laxmi Blood Connects logo"
             className="h-9 w-9 rounded-lg border border-gray-200 bg-white p-1 object-contain"
           />
-          <div>
-            <p className="font-display font-bold text-sm leading-tight">LBC Developer Console</p>
-            <p className="text-[11px] text-gray-500 capitalize">{user?.role?.replace('_', ' ')}</p>
+          <div className="min-w-0">
+            <p className="font-display font-bold text-sm leading-tight truncate">{consoleTitle}</p>
+            <p className="text-[11px] font-semibold text-[#A4161A] truncate">{roleLabel}</p>
           </div>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
-          {ADMIN_NAV.map((item) => {
+          {visibleNav.map((item, idx) => {
             const Icon = item.icon;
             return (
               <NavLink
@@ -90,7 +102,9 @@ export function AdminLayout() {
                 }
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">
+                  {idx + 1}. {item.label}
+                </span>
               </NavLink>
             );
           })}
@@ -112,20 +126,23 @@ export function AdminLayout() {
           <div className="fixed inset-0 bg-black/40" onClick={() => setSidebarOpen(false)} />
           <aside className="relative w-72 bg-white h-full flex flex-col border-r border-gray-200 z-10">
             <div className="h-16 px-4 border-b border-gray-200 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <img
                   src="/assets/lbc-logo-mark.png"
                   alt="Laxmi Blood Connects logo"
                   className="h-8 w-8 rounded-md border border-gray-200 bg-white p-1 object-contain"
                 />
-                <span className="font-display font-bold text-sm">LBC Developer Console</span>
+                <div className="min-w-0">
+                  <span className="font-display font-bold text-sm block truncate">{consoleTitle}</span>
+                  <span className="text-[11px] font-semibold text-[#A4161A] block truncate">{roleLabel}</span>
+                </div>
               </div>
               <button type="button" onClick={() => setSidebarOpen(false)} className="p-1.5 cursor-pointer">
                 <X className="h-5 w-5" />
               </button>
             </div>
             <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
-              {ADMIN_NAV.map((item) => {
+              {visibleNav.map((item, idx) => {
                 const Icon = item.icon;
                 return (
                   <NavLink
@@ -140,11 +157,21 @@ export function AdminLayout() {
                     }
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span>
+                      {idx + 1}. {item.label}
+                    </span>
                   </NavLink>
                 );
               })}
             </nav>
+            <div className="p-3 border-t border-gray-200 space-y-2">
+              <Button asChild size="sm" variant="outline" className="w-full">
+                <Link to="/">View Public Site</Link>
+              </Button>
+              <Button size="sm" variant="ghost" className="w-full" onClick={() => logout()}>
+                Sign Out
+              </Button>
+            </div>
           </aside>
         </div>
       )}
@@ -152,7 +179,7 @@ export function AdminLayout() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-16 border-b border-gray-200 bg-white px-4 sm:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
@@ -161,13 +188,21 @@ export function AdminLayout() {
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <Activity className="h-4 w-4 text-[#D62828]" />
-              <span>Laxmi Blood Connect Operations Console</span>
+            <div className="flex items-center gap-2 text-xs text-gray-600 min-w-0">
+              {isSuperAdmin ? (
+                <ShieldCheck className="h-4 w-4 text-[#D62828] shrink-0" />
+              ) : (
+                <Activity className="h-4 w-4 text-[#D62828] shrink-0" />
+              )}
+              <span className="truncate font-medium">
+                {isSuperAdmin
+                  ? 'Laxmi Blood Connects — Super Admin Console'
+                  : 'Laxmi Blood Connects — Operations Admin Panel'}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <span className="hidden sm:inline text-xs font-medium text-gray-600">{user?.email}</span>
             <Button asChild size="sm" variant="outline">
               <Link to="/dashboard">User View</Link>

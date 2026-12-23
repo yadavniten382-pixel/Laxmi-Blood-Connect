@@ -7,6 +7,7 @@ import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
+import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi, resolvePrivateDocumentUrl, uploadImageWithFallback, getMemoryAuthToken } from '@/src/services/api';
 import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
 import { formatCurrencyNPR, formatDate, getVideoEmbedInfo } from '@/src/lib/utils';
@@ -1087,6 +1088,7 @@ export function AdminDonationsPage() {
 // 11. BENEFICIARY MANAGEMENT
 // ============================================================================
 export function AdminBeneficiariesPage() {
+  const { isSuperAdmin } = useAuth();
   const [beneficiaries, setBeneficiaries] = useState<BeneficiaryApplication[]>([]);
   const [pledges, setPledges] = useState<BeneficiaryDonation[]>([]);
   const [q, setQ] = useState('');
@@ -1350,67 +1352,69 @@ export function AdminBeneficiariesPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <CardTitle className="text-base">Beneficiary Support Receipts ({filteredPledges.length})</CardTitle>
-          <div className="relative">
-            <Search className="h-4 w-4 text-gray-400 absolute left-3 top-2.5" />
-            <Input
-              className="pl-9 h-9 w-64"
-              placeholder="Search donor, case, ref..."
-              value={pledgeQ}
-              onChange={(e) => setPledgeQ(e.target.value)}
-            />
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {filteredPledges.length === 0 ? (
-            <p className="text-sm text-gray-500">No beneficiary-specific support receipts match your search.</p>
-          ) : (
-            filteredPledges.map((p) => (
-              <div key={p.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-sm">{p.donor_name} → {p.beneficiary_title}</p>
-                  <p className="text-xs font-mono-num text-gray-600">
-                    {formatCurrencyNPR(p.amount)} · Ref: {p.transaction_reference} · {formatDate(p.payment_date)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <StatusTag status={p.status} />
-                  {p.receipt_url && (
-                    <Button size="sm" variant="outline" onClick={() => openPrivateDocument(p.receipt_url)}>
-                      Receipt
+      {isSuperAdmin && (
+        <Card>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <CardTitle className="text-base">Beneficiary Support Receipts ({filteredPledges.length})</CardTitle>
+            <div className="relative">
+              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-2.5" />
+              <Input
+                className="pl-9 h-9 w-64"
+                placeholder="Search donor, case, ref..."
+                value={pledgeQ}
+                onChange={(e) => setPledgeQ(e.target.value)}
+              />
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {filteredPledges.length === 0 ? (
+              <p className="text-sm text-gray-500">No beneficiary-specific support receipts match your search.</p>
+            ) : (
+              filteredPledges.map((p) => (
+                <div key={p.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-sm">{p.donor_name} → {p.beneficiary_title}</p>
+                    <p className="text-xs font-mono-num text-gray-600">
+                      {formatCurrencyNPR(p.amount)} · Ref: {p.transaction_reference} · {formatDate(p.payment_date)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusTag status={p.status} />
+                    {p.receipt_url && (
+                      <Button size="sm" variant="outline" onClick={() => openPrivateDocument(p.receipt_url)}>
+                        Receipt
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      disabled={p.status === 'verified'}
+                      onClick={async () => {
+                        try {
+                          await lbcApi.reviewBeneficiaryDonation(p.id, 'verified');
+                          toast.success('Verified & added to beneficiary collected amount');
+                          await load();
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Failed to verify support receipt');
+                        }
+                      }}
+                    >
+                      Verify & Credit
                     </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    disabled={p.status === 'verified'}
-                    onClick={async () => {
-                      try {
-                        await lbcApi.reviewBeneficiaryDonation(p.id, 'verified');
-                        toast.success('Verified & added to beneficiary collected amount');
-                        await load();
-                      } catch (err: any) {
-                        toast.error(err?.message || 'Failed to verify support receipt');
-                      }
-                    }}
-                  >
-                    Verify & Credit
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Delete pledge from ${p.donor_name}`}
-                    onClick={() => setDeletePledgeTarget(p)}
-                  >
-                    <Trash2 className="h-4 w-4 text-[#A4161A]" />
-                  </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete pledge from ${p.donor_name}`}
+                      onClick={() => setDeletePledgeTarget(p)}
+                    >
+                      <Trash2 className="h-4 w-4 text-[#A4161A]" />
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Admin Full Beneficiary Profile Pop-Up Modal */}
       <Dialog open={Boolean(profileTarget)} onOpenChange={(open) => !open && setProfileTarget(null)}>

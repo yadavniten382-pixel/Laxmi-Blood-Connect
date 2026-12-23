@@ -210,38 +210,45 @@ export default function App() {
                 </Route>
               </Route>
 
-              {/* Dedicated Admin / Developer Console */}
-              <Route path="/lbc/developer/login" element={<DeveloperLoginPage />} />
-              <Route element={<ProtectedRoute requireAdmin redirectTo="/lbc/developer/login" />}>
-                <Route path="/lbc/developer" element={<AdminLayout />}>
+              {/* Unified Admin & Super Admin Console */}
+              <Route path="/admin/login" element={<DeveloperLoginPage />} />
+              <Route element={<ProtectedRoute requireAdmin redirectTo="/admin/login" />}>
+                <Route path="/admin" element={<AdminLayout />}>
+                  {/* Accessible by both Admin (limited) and Super Admin */}
                   <Route index element={<AdminOverviewPage />} />
-                  <Route path="users" element={<AdminUsersPage />} />
                   <Route path="donors" element={<AdminDonorsPage />} />
                   <Route path="blood-requests" element={<AdminBloodRequestsPage />} />
                   <Route path="hospitals" element={<AdminFacilitiesPage />} />
-                  <Route path="blood-banks" element={<Navigate to="/lbc/developer/hospitals" replace />} />
+                  <Route path="blood-banks" element={<Navigate to="/admin/hospitals" replace />} />
                   <Route path="ambulances" element={<AdminAmbulancesPage />} />
                   <Route path="campaigns" element={<AdminCampaignsPage />} />
                   <Route path="blogs" element={<AdminBlogsPage />} />
-                  <Route path="donations" element={<AdminDonationsPage />} />
                   <Route path="beneficiaries" element={<AdminBeneficiariesPage />} />
-                  <Route path="partners" element={<AdminPartnersPage />} />
-                  <Route path="team" element={<AdminTeamPage />} />
                   <Route path="feedback" element={<AdminFeedbackPage />} />
-                  <Route path="content" element={<AdminContentSettingsPage />} />
-                  <Route path="qr-settings" element={<AdminQrSettingsPage />} />
-                  <Route path="reports" element={<AdminReportsPage />} />
-                  <Route path="settings" element={<AdminSettingsPage />} />
-                  <Route path="email-logs" element={<AdminEmailNotificationsPage />} />
-                  <Route path="hero-slides" element={<AdminHeroSlidesPage />} />
-                  <Route path="gallery" element={<AdminGalleryPage />} />
-                  <Route path="portal-images" element={<AdminPortalImagesPage />} />
-                  <Route path="terms" element={<AdminTermsPage />} />
+
+                  {/* Super Admin ONLY routes */}
+                  <Route element={<ProtectedRoute requireSuperAdmin redirectTo="/admin" />}>
+                    <Route path="users" element={<AdminUsersPage />} />
+                    <Route path="donations" element={<AdminDonationsPage />} />
+                    <Route path="partners" element={<AdminPartnersPage />} />
+                    <Route path="team" element={<AdminTeamPage />} />
+                    <Route path="content" element={<AdminContentSettingsPage />} />
+                    <Route path="qr-settings" element={<AdminQrSettingsPage />} />
+                    <Route path="reports" element={<AdminReportsPage />} />
+                    <Route path="settings" element={<AdminSettingsPage />} />
+                    <Route path="email-logs" element={<AdminEmailNotificationsPage />} />
+                    <Route path="hero-slides" element={<AdminHeroSlidesPage />} />
+                    <Route path="gallery" element={<AdminGalleryPage />} />
+                    <Route path="portal-images" element={<AdminPortalImagesPage />} />
+                    <Route path="terms" element={<AdminTermsPage />} />
+                  </Route>
                 </Route>
               </Route>
 
-              <Route path="/admin" element={<Navigate to="/" replace />} />
-              <Route path="/admin/*" element={<Navigate to="/" replace />} />
+              {/* Legacy developer console links seamlessly route to unified /admin */}
+              <Route path="/lbc/developer/login" element={<Navigate to="/admin/login" replace />} />
+              <Route path="/lbc/developer" element={<Navigate to="/admin" replace />} />
+              <Route path="/lbc/developer/*" element={<Navigate to="/admin" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
