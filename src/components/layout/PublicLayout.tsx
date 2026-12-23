@@ -401,6 +401,13 @@ export function PublicLayout() {
               <div className="pt-3 border-t border-gray-100 flex flex-wrap gap-2">
                 {user ? (
                   <>
+                    {(user.role === 'admin' || user.role === 'super_admin') && (
+                      <Button asChild size="sm" variant="secondary" className="w-full">
+                        <Link to="/admin">
+                          {user.role === 'super_admin' ? 'Super Admin' : 'Admin Panel'}
+                        </Link>
+                      </Button>
+                    )}
                     <Button asChild size="sm" className="flex-1">
                       <Link to="/dashboard">
                         {t('nav.myAccount')}

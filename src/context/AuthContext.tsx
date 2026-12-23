@@ -155,6 +155,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const syncServerSession = useCallback(async (accessToken: string | null): Promise<Profile | null> => {
+    if (!accessToken) {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'LBC-Portal' },
+        credentials: 'include',
+      }).catch(() => {});
+      return null;
+    }
+    try {
+      const res = await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'X-Requested-With': 'LBC-Portal',
+        },
+        credentials: 'include',
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => ({}));
+      return (data?.user as Profile) || null;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const refreshUser = useCallback(async () => {
     if (isSupabaseConfigured && supabase) {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -162,27 +188,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMemoryAuthToken(session?.access_token || null);
       const sbUser = session?.user;
       if (!sbUser) {
+        await syncServerSession(null);
         setUser(null);
         return;
       }
-      const { profile } = await loadSupabaseProfile(sbUser);
+      const [{ profile }, serverUser] = await Promise.all([
+        loadSupabaseProfile(sbUser),
+        syncServerSession(session?.access_token || null),
+      ]);
       if (profile.is_active === false) {
         await supabase.auth.signOut();
+        await syncServerSession(null);
         setMemoryAuthToken(null);
         setUser(null);
         return;
       }
-      setUser(profile);
+      setUser(serverUser ? { ...profile, role: serverUser.role } : profile);
       return;
     }
 
     const token = getMemoryAuthToken();
-    if (!token) {
-      setUser(null);
-      return;
-    }
     const res = await fetch('/api/auth/me', {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'X-Requested-With': 'LBC-Portal',
+      },
+      credentials: 'include',
     });
     if (res.ok) {
       const data = await res.json();
@@ -191,7 +222,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMemoryAuthToken(null);
       setUser(null);
     }
-  }, [loadSupabaseProfile]);
+  }, [loadSupabaseProfile, syncServerSession]);
 
   useEffect(() => {
     let active = true;
@@ -212,9 +243,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               })
               .catch(() => {});
           }
+        } else if (event === 'TOKEN_REFRESHED' && session?.access_token) {
+          void syncServerSession(session.access_token).catch(() => {});
         } else if (event === 'SIGNED_OUT') {
           setIsPasswordRecovery(false);
           setUser(null);
+          void syncServerSession(null).catch(() => {});
         }
       });
       return () => {
@@ -226,7 +260,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [refreshAdminStatus, refreshUser]);
+  }, [refreshAdminStatus, refreshUser, loadSupabaseProfile, syncServerSession]);
 
   const login = useCallback(async (email: string, password: string): Promise<Profile | null> => {
     if (isSupabaseConfigured && supabase) {
@@ -241,15 +275,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setMemoryAuthToken(data.session?.access_token || null);
       if (data.user) {
-        const { profile } = await loadSupabaseProfile(data.user);
+        const [{ profile }, serverUser] = await Promise.all([
+          loadSupabaseProfile(data.user),
+          syncServerSession(data.session?.access_token || null),
+        ]);
         if (profile.is_active === false) {
           await supabase.auth.signOut();
+          await syncServerSession(null);
           setMemoryAuthToken(null);
           setUser(null);
           throw new Error('This account has been deactivated by an administrator.');
         }
-        setUser(profile);
-        return profile;
+        const verifiedProfile = serverUser ? { ...profile, role: serverUser.role } : profile;
+        setUser(verifiedProfile);
+        return verifiedProfile;
       } else {
         await refreshUser();
       }
@@ -257,7 +296,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const res = await fetch('/api/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LBC-Portal' },
+      credentials: 'include',
       body: JSON.stringify({ email, password }),
     });
     const data = await res.json();
@@ -265,7 +305,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setMemoryAuthToken(data.token);
     setUser(data.user);
     return data.user || null;
-  }, [loadSupabaseProfile, refreshUser]);
+  }, [loadSupabaseProfile, refreshUser, syncServerSession]);
 
   const developerLogin = useCallback(async (email: string, password: string): Promise<Profile> => {
     if (isSupabaseConfigured && supabase) {
@@ -274,34 +314,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!data.user || !data.session?.access_token) {
         throw new Error('Sign in succeeded but no active session was returned.');
       }
-      const { profile, roleError } = await loadSupabaseProfile(data.user);
+      const [{ profile, roleError }, serverUser] = await Promise.all([
+        loadSupabaseProfile(data.user),
+        syncServerSession(data.session.access_token),
+      ]);
       if (roleError) {
         await supabase.auth.signOut();
+        await syncServerSession(null);
         setMemoryAuthToken(null);
         setUser(null);
         throw new Error(`Could not verify your role in Supabase (public.user_roles): ${roleError}`);
       }
+      const verifiedRole = serverUser?.role || profile.role;
       if (profile.is_active === false) {
         await supabase.auth.signOut();
+        await syncServerSession(null);
         setMemoryAuthToken(null);
         setUser(null);
         throw new Error('This administrator account has been deactivated.');
       }
-      if (profile.role !== 'admin' && profile.role !== 'super_admin') {
+      if (verifiedRole !== 'admin' && verifiedRole !== 'super_admin') {
         await supabase.auth.signOut();
+        await syncServerSession(null);
         setMemoryAuthToken(null);
         setUser(null);
         throw new Error(
-          `Signed in as ${profile.email}, but this account does not have Admin access yet (current role: ${profile.role}). Ask a Super Admin to assign the 'admin' or 'super_admin' role in User Management.`
+          `Signed in as ${profile.email}, but this account does not have Admin access yet (current role: ${verifiedRole}). Ask a Super Admin to assign the 'admin' or 'super_admin' role in User Management.`
         );
       }
+      const verifiedProfile = { ...profile, role: verifiedRole };
       setMemoryAuthToken(data.session.access_token);
-      setUser(profile);
-      return profile;
+      setUser(verifiedProfile);
+      return verifiedProfile;
     }
     const res = await fetch('/api/auth/developer-login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LBC-Portal' },
+      credentials: 'include',
       body: JSON.stringify({ email, password }),
     });
     const data = await res.json();
@@ -309,7 +358,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setMemoryAuthToken(data.token);
     setUser(data.user);
     return data.user;
-  }, [loadSupabaseProfile]);
+  }, [loadSupabaseProfile, syncServerSession]);
 
   const register = useCallback(
     async (payload: RegisterPayload) => {
@@ -390,7 +439,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const res = await fetch('/api/auth/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LBC-Portal' },
+        credentials: 'include',
         body: JSON.stringify(payload),
       });
       const data = await res.json();
@@ -405,7 +455,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (payload: { full_name: string; email: string; password: string; passcode?: string }) => {
       const res = await fetch('/api/auth/claim-admin', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LBC-Portal' },
+        credentials: 'include',
         body: JSON.stringify(payload),
       });
       const data = await res.json();
@@ -421,9 +472,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
     }
+    await syncServerSession(null);
     setMemoryAuthToken(null);
     setUser(null);
-  }, []);
+  }, [syncServerSession]);
 
   const updateProfile = useCallback(async (patch: Partial<Profile>) => {
     if (isSupabaseConfigured && supabase && user) {
@@ -438,8 +490,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
+        'X-Requested-With': 'LBC-Portal',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
+      credentials: 'include',
       body: JSON.stringify(patch),
     });
     const data = await res.json();

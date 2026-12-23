@@ -135,17 +135,54 @@ async function cachedApiFetch<T>(path: string, ttlMs: number, persistKey?: strin
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'LBC-Portal',
     ...((init?.headers as Record<string, string>) || {}),
   };
   if (memoryBearerToken) {
     headers.Authorization = `Bearer ${memoryBearerToken}`;
   }
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, headers, credentials: 'include' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data as T;
+}
+
+export async function verifyServerAdminAccess(targetPath: string): Promise<{
+  allowed: boolean;
+  reason?: string;
+  role?: Profile['role'];
+  error?: string;
+}> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'LBC-Portal',
+  };
+  if (memoryBearerToken) {
+    headers.Authorization = `Bearer ${memoryBearerToken}`;
+  }
+  try {
+    const res = await fetch(
+      `/api/auth/verify-admin?path=${encodeURIComponent(targetPath)}`,
+      { headers, credentials: 'include' }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.allowed) {
+      return { allowed: true, role: data.role };
+    }
+    return {
+      allowed: false,
+      reason: data.reason || (res.status === 401 ? 'unauthenticated' : 'forbidden'),
+      role: data.role,
+      error: data.error || 'Access denied by server.',
+    };
+  } catch {
+    return {
+      allowed: false,
+      reason: 'server_error',
+      error: 'Unable to verify access with the server.',
+    };
+  }
 }
 
 export async function uploadFileToStorage(
@@ -1507,6 +1544,10 @@ export const lbcApi = {
           .eq('id', id);
         if (profileErr) throw new Error(profileErr.message);
       }
+      // Immediately clear any server-cached session/role for this user.
+      await apiFetch(`/api/admin/users/${encodeURIComponent(id)}/invalidate-session`, {
+        method: 'POST',
+      }).catch(() => {});
       const [profileRes, roleRes] = await Promise.all([
         supabase.from('profiles').select('*').eq('id', id).single(),
         supabase.from('user_roles').select('role').eq('user_id', id).maybeSingle(),
@@ -1541,6 +1582,9 @@ export const lbcApi = {
           );
         }
       }
+      await apiFetch(`/api/admin/users/${encodeURIComponent(id)}/invalidate-session`, {
+        method: 'POST',
+      }).catch(() => {});
       invalidatePublicCache();
       return { ok: true };
     }

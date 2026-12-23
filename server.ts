@@ -173,13 +173,49 @@ function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(derived, keyBuf);
 }
 
-function signToken(payload: { sub: string; exp: number }): string {
-  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+const SESSION_COOKIE_NAME = 'lbc_session';
+const SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 7;
+
+interface SignedTokenPayload {
+  sub: string;
+  exp: number;
+  iat?: number;
+  src?: 'local' | 'supabase';
+  role?: UserRole;
+  email?: string;
+  full_name?: string;
+  sid?: string;
+}
+
+const revokedAfterByUserId = new Map<string, number>();
+const supabaseTokenCache = new Map<string, { user: StoredUser; expiresAt: number }>();
+const supabaseSessionTokens = new Map<string, { sbToken: string; userId: string; expiresAt: number }>();
+
+function invalidateUserSessions(userId: string) {
+  revokedAfterByUserId.set(userId, Date.now());
+  for (const [key, entry] of supabaseTokenCache.entries()) {
+    if (entry.user.id === userId) {
+      supabaseTokenCache.delete(key);
+    }
+  }
+  for (const [sid, entry] of supabaseSessionTokens.entries()) {
+    if (entry.userId === userId) {
+      supabaseSessionTokens.delete(sid);
+    }
+  }
+}
+
+function signToken(payload: SignedTokenPayload): string {
+  const fullPayload: SignedTokenPayload = {
+    ...payload,
+    iat: typeof payload.iat === 'number' ? payload.iat : Date.now(),
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
   return `${encoded}.${sig}`;
 }
 
-function verifyToken(token: string): { sub: string; exp: number } | null {
+function verifyToken(token: string): SignedTokenPayload | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
@@ -190,14 +226,152 @@ function verifyToken(token: string): { sub: string; exp: number } | null {
     return null;
   }
   try {
-    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as { sub: string; exp: number };
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SignedTokenPayload;
     if (!parsed.sub || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+      return null;
+    }
+    const revokedAt = revokedAfterByUserId.get(parsed.sub);
+    if (revokedAt && (!parsed.iat || parsed.iat <= revokedAt)) {
       return null;
     }
     return parsed;
   } catch {
     return null;
   }
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+function setSessionCookie(res: Response, token: string) {
+  const maxAgeSec = Math.floor(SESSION_MAX_AGE_MS / 1000);
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${maxAgeSec}`
+  );
+}
+
+function clearSessionCookie(res: Response) {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`
+  );
+}
+
+function issueLocalSession(res: Response, user: StoredUser): string {
+  const token = signToken({
+    sub: user.id,
+    src: 'local',
+    role: user.role,
+    iat: Date.now(),
+    exp: Date.now() + SESSION_MAX_AGE_MS,
+  });
+  setSessionCookie(res, token);
+  return token;
+}
+
+function isSameOriginOrCustomHeader(req: Request): boolean {
+  const requestedWith = String(req.headers['x-requested-with'] || '').trim();
+  if (requestedWith === 'LBC-Portal') return true;
+  const originHeader = String(req.headers.origin || '').trim();
+  if (!originHeader) return false;
+  try {
+    const originHost = new URL(originHeader).host.toLowerCase();
+    const expectedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    return Boolean(originHost && expectedHost && originHost === expectedHost);
+  } catch {
+    return false;
+  }
+}
+
+const SHARED_ADMIN_PATHS = new Set<string>([
+  '/admin',
+  '/admin/donors',
+  '/admin/blood-requests',
+  '/admin/hospitals',
+  '/admin/ambulances',
+  '/admin/campaigns',
+  '/admin/blogs',
+  '/admin/beneficiaries',
+  '/admin/feedback',
+]);
+
+const SUPER_ADMIN_ONLY_PATHS = new Set<string>([
+  '/admin/users',
+  '/admin/donations',
+  '/admin/partners',
+  '/admin/team',
+  '/admin/content',
+  '/admin/qr-settings',
+  '/admin/reports',
+  '/admin/settings',
+  '/admin/email-logs',
+  '/admin/hero-slides',
+  '/admin/gallery',
+  '/admin/portal-images',
+  '/admin/terms',
+]);
+
+const BLOCKED_ALT_ADMIN_PREFIXES = [
+  '/lbc/developer',
+  '/superadmin',
+  '/super-admin',
+  '/super_admin',
+  '/admin-panel',
+  '/adminpanel',
+  '/administrator',
+  '/wp-admin',
+  '/backend',
+  '/cpanel',
+  '/console',
+];
+
+function renderAccessBlockedHtml(title: string, message: string, backHref: string, backLabel: string): string {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>${escapeHtml(title)} — Laxmi Blood Connects</title>
+    <style>
+      body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F8F9FA;color:#1F242D;font-family:system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box}
+      .card{max-width:440px;width:100%;background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:32px;box-shadow:0 8px 30px rgba(0,0,0,.06);text-align:center}
+      .badge{display:inline-block;background:#FEE2E2;color:#A4161A;font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px;letter-spacing:.04em;text-transform:uppercase;margin-bottom:14px}
+      h1{font-size:22px;margin:0 0 10px;color:#1F242D}
+      p{font-size:14px;line-height:1.6;color:#4B5563;margin:0 0 22px}
+      a{display:inline-block;background:#A4161A;color:#fff;text-decoration:none;font-size:13px;font-weight:700;padding:10px 18px;border-radius:8px}
+      a:hover{background:#8A1216}
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">403 · Access Blocked</div>
+      <h1>${escapeHtml(title)}</h1>
+      <p>${escapeHtml(message)}</p>
+      <a href="${escapeHtml(backHref)}">${escapeHtml(backLabel)}</a>
+    </main>
+  </body>
+</html>`;
 }
 
 function stripDangerousHtml(input: string): string {
@@ -1428,9 +1602,8 @@ async function dispatchEmailNotification(opts: {
 
 interface AuthedRequest extends Request {
   currentUser?: StoredUser;
+  authSource?: 'bearer' | 'cookie';
 }
-
-const supabaseTokenCache = new Map<string, { user: StoredUser; expiresAt: number }>();
 
 function getSupabaseServerConfig(): { url: string; anonKey: string } | null {
   const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
@@ -1527,13 +1700,57 @@ async function verifySupabaseAccessToken(token: string): Promise<StoredUser | nu
       if (supabaseTokenCache.size > 500) supabaseTokenCache.clear();
     }
 
-    // Keep short TTL for non-admin tokens so role promotions take effect quickly.
-    const ttlMs = resolvedRole === 'admin' || resolvedRole === 'super_admin' ? 60_000 : 10_000;
+    // Keep short TTL (10s) so role changes and revocations propagate quickly.
+    const ttlMs = 10_000;
     supabaseTokenCache.set(cacheKey, { user: verifiedUser, expiresAt: now + ttlMs });
     return verifiedUser;
   } catch {
     return null;
   }
+}
+
+async function resolveUserFromSignedToken(payload: SignedTokenPayload): Promise<StoredUser | null> {
+  if (payload.src === 'supabase') {
+    if (payload.sid) {
+      const sbEntry = supabaseSessionTokens.get(payload.sid);
+      if (sbEntry && sbEntry.expiresAt > Date.now() && sbEntry.userId === payload.sub) {
+        const fresh = await verifySupabaseAccessToken(sbEntry.sbToken);
+        if (fresh) return fresh;
+      }
+      if (sbEntry && sbEntry.expiresAt <= Date.now()) {
+        supabaseSessionTokens.delete(payload.sid);
+      }
+    }
+    const revokedAt = revokedAfterByUserId.get(payload.sub);
+    if (revokedAt && (!payload.iat || payload.iat <= revokedAt)) {
+      return null;
+    }
+    // Only honor signed Supabase cookie payload within short window (30 min) if server restarted.
+    if (payload.iat && Date.now() - payload.iat > 1000 * 60 * 30) {
+      return null;
+    }
+    if (
+      payload.role === 'super_admin' ||
+      payload.role === 'admin' ||
+      payload.role === 'registered_user'
+    ) {
+      return {
+        id: payload.sub,
+        full_name: payload.full_name || 'User',
+        email: payload.email || '',
+        phone: '',
+        role: payload.role,
+        is_active: true,
+        password_hash: '',
+        created_at: nowIso(),
+        updated_at: nowIso(),
+      };
+    }
+    return null;
+  }
+
+  const user = db.users.find((u) => u.id === payload.sub && u.is_active);
+  return user || null;
 }
 
 async function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunction) {
@@ -1543,11 +1760,30 @@ async function optionalAuth(req: AuthedRequest, _res: Response, next: NextFuncti
       const token = header.slice(7).trim();
       const payload = verifyToken(token);
       if (payload) {
-        const user = db.users.find((u) => u.id === payload.sub && u.is_active);
-        if (user) req.currentUser = user;
+        const user = await resolveUserFromSignedToken(payload);
+        if (user) {
+          req.currentUser = user;
+          req.authSource = 'bearer';
+        }
       } else if (token.includes('.')) {
         const sbUser = await verifySupabaseAccessToken(token);
-        if (sbUser) req.currentUser = sbUser;
+        if (sbUser) {
+          req.currentUser = sbUser;
+          req.authSource = 'bearer';
+        }
+      }
+    } else {
+      const cookies = parseCookies(req.headers.cookie);
+      const cookieToken = cookies[SESSION_COOKIE_NAME];
+      if (cookieToken) {
+        const payload = verifyToken(cookieToken);
+        if (payload) {
+          const user = await resolveUserFromSignedToken(payload);
+          if (user) {
+            req.currentUser = user;
+            req.authSource = 'cookie';
+          }
+        }
       }
     }
   } catch {
@@ -1555,6 +1791,18 @@ async function optionalAuth(req: AuthedRequest, _res: Response, next: NextFuncti
   } finally {
     next();
   }
+}
+
+function enforceCookieCsrf(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (
+    req.authSource === 'cookie' &&
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase()) &&
+    !isSameOriginOrCustomHeader(req)
+  ) {
+    res.status(403).json({ error: 'Cross-site request blocked.' });
+    return;
+  }
+  next();
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -1578,7 +1826,11 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
 }
 
 function requireSuperAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
-  if (!req.currentUser || req.currentUser.role !== 'super_admin') {
+  if (!req.currentUser) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  if (req.currentUser.role !== 'super_admin') {
     res.status(403).json({ error: 'Super Admin privileges required' });
     return;
   }
@@ -1669,6 +1921,7 @@ async function startServer() {
   });
   app.use(express.json({ limit: '12mb' }));
   app.use(optionalAuth);
+  app.use('/api', enforceCookieCsrf);
 
   // ==========================================================================
   // AUTHENTICATION & ADMIN BOOTSTRAP
@@ -1716,7 +1969,7 @@ async function startServer() {
     db.users.push(adminUser);
     logAdminAction(adminUser, 'Claimed initial Super Admin account', 'user', adminUser.id);
     saveDb();
-    const token = signToken({ sub: adminUser.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });
+    const token = issueLocalSession(res, adminUser);
     res.status(201).json({ token, user: publicUserShape(adminUser) });
   });
 
@@ -1792,7 +2045,7 @@ async function startServer() {
     db.users.push(newUser);
     notifyUser(newUser.id, 'Welcome to Laxmi Blood Connect', 'Your profile is saved. Whenever you click Donate Blood, your details will auto-fill automatically.');
     saveDb();
-    const token = signToken({ sub: newUser.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });
+    const token = issueLocalSession(res, newUser);
     res.status(201).json({ token, user: publicUserShape(newUser) });
   });
 
@@ -1813,7 +2066,7 @@ async function startServer() {
       res.status(403).json({ error: 'This account has been deactivated by an administrator.' });
       return;
     }
-    const token = signToken({ sub: user.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });
+    const token = issueLocalSession(res, user);
     res.json({ token, user: publicUserShape(user) });
   });
 
@@ -1835,11 +2088,161 @@ async function startServer() {
       return;
     }
     if (user.role !== 'admin' && user.role !== 'super_admin') {
-      res.status(403).json({ error: 'Access denied. Public user accounts cannot access the Developer/Admin Console.' });
+      res.status(403).json({ error: 'Access denied. Public user accounts cannot access /admin.' });
       return;
     }
-    const token = signToken({ sub: user.id, exp: Date.now() + 1000 * 60 * 60 * 24 * 7 });
+    const token = issueLocalSession(res, user);
     res.json({ token, user: publicUserShape(user) });
+  });
+
+  // Exchanges a verified Supabase access token for a server-signed HttpOnly session cookie
+  app.post('/api/auth/session', async (req: AuthedRequest, res) => {
+    const header = req.headers.authorization;
+    const rawToken =
+      header && header.startsWith('Bearer ')
+        ? header.slice(7).trim()
+        : '';
+    if (!rawToken || rawToken.length < 20) {
+      clearSessionCookie(res);
+      res.status(401).json({ error: 'Valid bearer token required.' });
+      return;
+    }
+
+    const localPayload = verifyToken(rawToken);
+    if (localPayload && localPayload.src !== 'supabase') {
+      const user = db.users.find((u) => u.id === localPayload.sub && u.is_active);
+      if (!user) {
+        clearSessionCookie(res);
+        res.status(401).json({ error: 'Session invalid.' });
+        return;
+      }
+      setSessionCookie(res, rawToken);
+      res.json({ user: publicUserShape(user) });
+      return;
+    }
+
+    // Force fresh verification against Supabase on session sync
+    const cacheKey = crypto.createHash('sha256').update(rawToken).digest('hex');
+    supabaseTokenCache.delete(cacheKey);
+    const verifiedUser = await verifySupabaseAccessToken(rawToken);
+    if (!verifiedUser) {
+      clearSessionCookie(res);
+      res.status(401).json({ error: 'Unable to verify session token.' });
+      return;
+    }
+
+    const sid = crypto.randomBytes(24).toString('base64url');
+    if (supabaseSessionTokens.size > 500) {
+      const now = Date.now();
+      for (const [k, v] of supabaseSessionTokens.entries()) {
+        if (v.expiresAt <= now) supabaseSessionTokens.delete(k);
+      }
+      if (supabaseSessionTokens.size > 500) supabaseSessionTokens.clear();
+    }
+    supabaseSessionTokens.set(sid, {
+      sbToken: rawToken,
+      userId: verifiedUser.id,
+      expiresAt: Date.now() + SESSION_MAX_AGE_MS,
+    });
+
+    const cookieToken = signToken({
+      sub: verifiedUser.id,
+      src: 'supabase',
+      sid,
+      role: verifiedUser.role,
+      email: verifiedUser.email,
+      full_name: verifiedUser.full_name,
+      iat: Date.now(),
+      exp: Date.now() + SESSION_MAX_AGE_MS,
+    });
+    setSessionCookie(res, cookieToken);
+    res.json({ user: publicUserShape(verifiedUser) });
+  });
+
+  app.post('/api/auth/logout', (req: AuthedRequest, res) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const cookieToken = cookies[SESSION_COOKIE_NAME];
+    if (cookieToken) {
+      const payload = verifyToken(cookieToken);
+      if (payload?.sid) {
+        supabaseSessionTokens.delete(payload.sid);
+      }
+    }
+    if (req.currentUser) {
+      for (const [key, entry] of supabaseTokenCache.entries()) {
+        if (entry.user.id === req.currentUser.id) {
+          supabaseTokenCache.delete(key);
+        }
+      }
+    }
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  // Server-authoritative admin path check
+  app.get('/api/auth/verify-admin', (req: AuthedRequest, res) => {
+    const requestedPathRaw = String(req.query.path || '/admin');
+    const normalizedPath = requestedPathRaw.split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
+    const lowerPath = normalizedPath.toLowerCase();
+
+    const isBlockedAlt = BLOCKED_ALT_ADMIN_PREFIXES.some(
+      (prefix) => lowerPath === prefix || lowerPath.startsWith(`${prefix}/`)
+    );
+    if (isBlockedAlt) {
+      res.status(403).json({
+        allowed: false,
+        reason: 'blocked_url',
+        error: 'This URL is permanently blocked. Use /admin only.',
+      });
+      return;
+    }
+
+    if (lowerPath !== '/admin' && lowerPath.startsWith('/admin/')) {
+      if (!SHARED_ADMIN_PATHS.has(lowerPath) && !SUPER_ADMIN_ONLY_PATHS.has(lowerPath)) {
+        res.status(403).json({
+          allowed: false,
+          reason: 'blocked_url',
+          error: 'This admin URL is not allowed. Use /admin only.',
+        });
+        return;
+      }
+    }
+
+    if (!req.currentUser) {
+      res.status(401).json({
+        allowed: false,
+        reason: 'unauthenticated',
+        error: 'Authentication required.',
+      });
+      return;
+    }
+
+    const role = req.currentUser.role;
+    if (role !== 'admin' && role !== 'super_admin') {
+      res.status(403).json({
+        allowed: false,
+        reason: 'forbidden',
+        role,
+        error: 'Administrator privileges required.',
+      });
+      return;
+    }
+
+    if (SUPER_ADMIN_ONLY_PATHS.has(lowerPath) && role !== 'super_admin') {
+      res.status(403).json({
+        allowed: false,
+        reason: 'super_admin_only',
+        role,
+        error: 'Only Super Admins can access this section.',
+      });
+      return;
+    }
+
+    res.json({
+      allowed: true,
+      role,
+      user: publicUserShape(req.currentUser),
+    });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
@@ -2933,17 +3336,46 @@ async function startServer() {
       res.status(404).json({ error: 'User not found' });
       return;
     }
+    if (target.id === req.currentUser?.id) {
+      res.status(400).json({ error: 'You cannot modify your own role or deactivate your active Super Admin account.' });
+      return;
+    }
     const { role, is_active } = req.body || {};
-    if (role && ['super_admin', 'admin', 'registered_user'].includes(role)) {
+    if (role !== undefined && !['super_admin', 'admin', 'registered_user'].includes(role)) {
+      res.status(400).json({ error: 'Invalid role. Allowed roles: super_admin, admin, registered_user.' });
+      return;
+    }
+    const activeSuperAdmins = db.users.filter((u) => u.role === 'super_admin' && u.is_active);
+    const demotingLastSuper =
+      target.role === 'super_admin' &&
+      target.is_active &&
+      activeSuperAdmins.length <= 1 &&
+      ((role !== undefined && role !== 'super_admin') || is_active === false);
+    if (demotingLastSuper) {
+      res.status(400).json({ error: 'Cannot demote or deactivate the last active Super Admin.' });
+      return;
+    }
+    if (role !== undefined) {
       target.role = role;
     }
     if (typeof is_active === 'boolean') {
       target.is_active = is_active;
     }
     target.updated_at = nowIso();
+    invalidateUserSessions(target.id);
     logAdminAction(req.currentUser!, `Updated user role/status (${target.role})`, 'user', target.id);
     saveDb();
     res.json({ user: publicUserShape(target) });
+  });
+
+  app.post('/api/admin/users/:id/invalidate-session', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'User ID required.' });
+      return;
+    }
+    invalidateUserSessions(targetId);
+    res.json({ ok: true });
   });
 
   app.delete('/api/admin/users/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
@@ -2961,6 +3393,7 @@ async function startServer() {
       return;
     }
     db.users = db.users.filter((u) => u.id !== target.id);
+    invalidateUserSessions(target.id);
     logAdminAction(req.currentUser!, `Deleted user account (${target.email})`, 'user', target.id);
     saveDb();
     res.json({ ok: true });
@@ -4106,6 +4539,119 @@ async function startServer() {
     } finally {
       clearTimeout(timeoutId);
     }
+  });
+
+  // ==========================================================================
+  // SERVER-SIDE ADMIN URL ALLOWLIST & ACCESS ENFORCEMENT
+  // ==========================================================================
+  // Single canonical admin URL is /admin (and /admin/login for sign-in).
+  // All legacy/alternate admin paths and unknown /admin/* paths are blocked (403).
+  app.use((req: AuthedRequest, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    if (req.path.startsWith('/api/')) {
+      next();
+      return;
+    }
+    // Ignore Vite internals and static asset files
+    if (
+      req.path.startsWith('/@') ||
+      req.path.startsWith('/src/') ||
+      req.path.startsWith('/node_modules/') ||
+      /\.(js|mjs|css|map|png|jpe?g|webp|svg|ico|woff2?|ttf|json|webmanifest|txt|xml)$/i.test(req.path)
+    ) {
+      next();
+      return;
+    }
+
+    const normalizedPath = req.path.replace(/\/+$/, '') || '/';
+    const lowerPath = normalizedPath.toLowerCase();
+
+    const isBlockedAlt = BLOCKED_ALT_ADMIN_PREFIXES.some(
+      (prefix) => lowerPath === prefix || lowerPath.startsWith(`${prefix}/`)
+    );
+    if (isBlockedAlt) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res
+        .status(403)
+        .type('html')
+        .send(
+          renderAccessBlockedHtml(
+            'URL Permanently Blocked',
+            'Alternate and legacy administrator URLs are disabled for security. Both Admins and Super Admins must use /admin only.',
+            '/',
+            'Return to Public Portal'
+          )
+        );
+      return;
+    }
+
+    if (lowerPath === '/admin' || lowerPath.startsWith('/admin/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+
+      if (lowerPath === '/admin/login') {
+        next();
+        return;
+      }
+
+      const isShared = SHARED_ADMIN_PATHS.has(lowerPath);
+      const isSuperOnly = SUPER_ADMIN_ONLY_PATHS.has(lowerPath);
+      if (!isShared && !isSuperOnly) {
+        res
+          .status(403)
+          .type('html')
+          .send(
+            renderAccessBlockedHtml(
+              'Admin Route Blocked',
+              'This path is not an authorized /admin page. Please use the navigation menu inside /admin.',
+              '/admin',
+              'Go to /admin'
+            )
+          );
+        return;
+      }
+
+      if (!req.currentUser) {
+        res.redirect(302, '/admin/login');
+        return;
+      }
+
+      if (req.currentUser.role !== 'admin' && req.currentUser.role !== 'super_admin') {
+        res
+          .status(403)
+          .type('html')
+          .send(
+            renderAccessBlockedHtml(
+              'Administrator Access Required',
+              'Your account does not have permission to open /admin. Please sign in with an authorized Admin or Super Admin account.',
+              '/',
+              'Return to Public Portal'
+            )
+          );
+        return;
+      }
+
+      if (isSuperOnly && req.currentUser.role !== 'super_admin') {
+        res
+          .status(403)
+          .type('html')
+          .send(
+            renderAccessBlockedHtml(
+              'Super Admin Access Required',
+              'Your Admin account has limited operational access. This /admin section is restricted to Super Admins only.',
+              '/admin',
+              'Back to Admin Dashboard'
+            )
+          );
+        return;
+      }
+    }
+
+    next();
   });
 
   // ==========================================================================
