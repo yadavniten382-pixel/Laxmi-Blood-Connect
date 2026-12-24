@@ -500,7 +500,26 @@ export interface SiteSettings {
     base_campaigns: number;
     base_cases_solved: number;
   };
-  community_voices?: CommunityVoiceItem[];
+  community_voices?: CommunityVoiceItem[] | { config?: CommunityVoiceConfig; voices?: CommunityVoiceItem[] };
+}
+
+export interface CommunityVoiceConfig {
+  show_section: boolean;
+  eyebrow_en: string;
+  eyebrow_ne: string;
+  heading_en: string;
+  heading_ne: string;
+  subheading_en: string;
+  subheading_ne: string;
+  empty_title_en: string;
+  empty_title_ne: string;
+  empty_desc_en: string;
+  empty_desc_ne: string;
+  layout_style: 'grid' | 'spotlight' | 'list';
+  columns: 2 | 3;
+  card_theme: 'classic' | 'warm' | 'crimson';
+  show_share_buttons: boolean;
+  show_photos: boolean;
 }
 
 export interface CommunityVoiceItem {

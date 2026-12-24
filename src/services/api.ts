@@ -12,6 +12,7 @@ import type {
   BloodRequest,
   BloodRequestSummary,
   Campaign,
+  CommunityVoiceConfig,
   CommunityVoiceItem,
   District,
   Donor,
@@ -3213,9 +3214,50 @@ export const lbcApi = {
     return res;
   },
 
-  // Community Voice (Public Figure & Celebrity Endorsements stored in site_settings)
-  async getCommunityVoices(): Promise<{ voices: CommunityVoiceItem[] }> {
-    const normalize = (raw: unknown): CommunityVoiceItem[] => {
+  // Community Voice (Admin-Curated Section Config & Voices stored in site_settings.community_voices)
+  async getCommunityVoices(): Promise<{ config: CommunityVoiceConfig; voices: CommunityVoiceItem[] }> {
+    const defaultConfig: CommunityVoiceConfig = {
+      show_section: true,
+      eyebrow_en: 'Community Voice',
+      eyebrow_ne: 'समुदायको आवाज',
+      heading_en: 'What People Say About Us',
+      heading_ne: 'लक्ष्मी ब्लड कनेक्ट्सबारे सकारात्मक विचारहरू',
+      subheading_en: 'Positive words and encouragement shared about Laxmi Blood Connects.',
+      subheading_ne: 'लक्ष्मी ब्लड कनेक्ट्सको मानवीय सेवाबारे व्यक्त गरिएका सकारात्मक विचार र शुभेच्छाहरू।',
+      empty_title_en: 'Community Voices Coming Soon',
+      empty_title_ne: 'समुदायको आवाज चाँडै थपिँदैछ',
+      empty_desc_en: 'Positive messages and endorsements published by our team will be featured here.',
+      empty_desc_ne: 'प्रशासक प्यानलबाट प्रकाशित गरिएका सकारात्मक सन्देशहरू यहाँ देखिनेछन्।',
+      layout_style: 'grid',
+      columns: 3,
+      card_theme: 'classic',
+      show_share_buttons: true,
+      show_photos: true,
+    };
+
+    const normalizeConfig = (raw: unknown): CommunityVoiceConfig => {
+      const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<CommunityVoiceConfig>;
+      return {
+        show_section: src.show_section !== false,
+        eyebrow_en: typeof src.eyebrow_en === 'string' ? src.eyebrow_en.trim() : defaultConfig.eyebrow_en,
+        eyebrow_ne: typeof src.eyebrow_ne === 'string' ? src.eyebrow_ne.trim() : defaultConfig.eyebrow_ne,
+        heading_en: typeof src.heading_en === 'string' ? src.heading_en.trim() : defaultConfig.heading_en,
+        heading_ne: typeof src.heading_ne === 'string' ? src.heading_ne.trim() : defaultConfig.heading_ne,
+        subheading_en: typeof src.subheading_en === 'string' ? src.subheading_en.trim() : defaultConfig.subheading_en,
+        subheading_ne: typeof src.subheading_ne === 'string' ? src.subheading_ne.trim() : defaultConfig.subheading_ne,
+        empty_title_en: typeof src.empty_title_en === 'string' ? src.empty_title_en.trim() : defaultConfig.empty_title_en,
+        empty_title_ne: typeof src.empty_title_ne === 'string' ? src.empty_title_ne.trim() : defaultConfig.empty_title_ne,
+        empty_desc_en: typeof src.empty_desc_en === 'string' ? src.empty_desc_en.trim() : defaultConfig.empty_desc_en,
+        empty_desc_ne: typeof src.empty_desc_ne === 'string' ? src.empty_desc_ne.trim() : defaultConfig.empty_desc_ne,
+        layout_style: src.layout_style === 'list' || src.layout_style === 'spotlight' ? src.layout_style : 'grid',
+        columns: Number(src.columns) === 2 ? 2 : 3,
+        card_theme: src.card_theme === 'warm' || src.card_theme === 'crimson' ? src.card_theme : 'classic',
+        show_share_buttons: src.show_share_buttons !== false,
+        show_photos: src.show_photos !== false,
+      };
+    };
+
+    const normalizeVoices = (raw: unknown): CommunityVoiceItem[] => {
       if (!Array.isArray(raw)) return [];
       return raw
         .map((item, idx) => {
@@ -3251,16 +3293,71 @@ export const lbcApi = {
             .select('value')
             .eq('key', 'community_voices')
             .maybeSingle();
-          if (error || !data?.value) return { voices: [] };
-          return { voices: normalize(data.value) };
+          if (error || !data?.value) return { config: defaultConfig, voices: [] };
+          if (Array.isArray(data.value)) {
+            return { config: defaultConfig, voices: normalizeVoices(data.value) };
+          }
+          const obj = data.value as { config?: unknown; voices?: unknown };
+          return {
+            config: normalizeConfig(obj.config),
+            voices: normalizeVoices(obj.voices),
+          };
         },
         60 * 1000
       );
     }
-    return cachedApiFetch('/api/community-voices', 60 * 1000);
+    const res = await cachedApiFetch<{ config?: Partial<CommunityVoiceConfig>; voices?: CommunityVoiceItem[] }>(
+      '/api/community-voices',
+      60 * 1000
+    );
+    return {
+      config: normalizeConfig(res?.config),
+      voices: normalizeVoices(res?.voices),
+    };
   },
-  async getAdminCommunityVoices(): Promise<{ voices: CommunityVoiceItem[] }> {
-    const normalize = (raw: unknown): CommunityVoiceItem[] => {
+  async getAdminCommunityVoices(): Promise<{ config: CommunityVoiceConfig; voices: CommunityVoiceItem[] }> {
+    const defaultConfig: CommunityVoiceConfig = {
+      show_section: true,
+      eyebrow_en: 'Community Voice',
+      eyebrow_ne: 'समुदायको आवाज',
+      heading_en: 'What People Say About Us',
+      heading_ne: 'लक्ष्मी ब्लड कनेक्ट्सबारे सकारात्मक विचारहरू',
+      subheading_en: 'Positive words and encouragement shared about Laxmi Blood Connects.',
+      subheading_ne: 'लक्ष्मी ब्लड कनेक्ट्सको मानवीय सेवाबारे व्यक्त गरिएका सकारात्मक विचार र शुभेच्छाहरू।',
+      empty_title_en: 'Community Voices Coming Soon',
+      empty_title_ne: 'समुदायको आवाज चाँडै थपिँदैछ',
+      empty_desc_en: 'Positive messages and endorsements published by our team will be featured here.',
+      empty_desc_ne: 'प्रशासक प्यानलबाट प्रकाशित गरिएका सकारात्मक सन्देशहरू यहाँ देखिनेछन्।',
+      layout_style: 'grid',
+      columns: 3,
+      card_theme: 'classic',
+      show_share_buttons: true,
+      show_photos: true,
+    };
+
+    const normalizeConfig = (raw: unknown): CommunityVoiceConfig => {
+      const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<CommunityVoiceConfig>;
+      return {
+        show_section: src.show_section !== false,
+        eyebrow_en: typeof src.eyebrow_en === 'string' ? src.eyebrow_en.trim() : defaultConfig.eyebrow_en,
+        eyebrow_ne: typeof src.eyebrow_ne === 'string' ? src.eyebrow_ne.trim() : defaultConfig.eyebrow_ne,
+        heading_en: typeof src.heading_en === 'string' ? src.heading_en.trim() : defaultConfig.heading_en,
+        heading_ne: typeof src.heading_ne === 'string' ? src.heading_ne.trim() : defaultConfig.heading_ne,
+        subheading_en: typeof src.subheading_en === 'string' ? src.subheading_en.trim() : defaultConfig.subheading_en,
+        subheading_ne: typeof src.subheading_ne === 'string' ? src.subheading_ne.trim() : defaultConfig.subheading_ne,
+        empty_title_en: typeof src.empty_title_en === 'string' ? src.empty_title_en.trim() : defaultConfig.empty_title_en,
+        empty_title_ne: typeof src.empty_title_ne === 'string' ? src.empty_title_ne.trim() : defaultConfig.empty_title_ne,
+        empty_desc_en: typeof src.empty_desc_en === 'string' ? src.empty_desc_en.trim() : defaultConfig.empty_desc_en,
+        empty_desc_ne: typeof src.empty_desc_ne === 'string' ? src.empty_desc_ne.trim() : defaultConfig.empty_desc_ne,
+        layout_style: src.layout_style === 'list' || src.layout_style === 'spotlight' ? src.layout_style : 'grid',
+        columns: Number(src.columns) === 2 ? 2 : 3,
+        card_theme: src.card_theme === 'warm' || src.card_theme === 'crimson' ? src.card_theme : 'classic',
+        show_share_buttons: src.show_share_buttons !== false,
+        show_photos: src.show_photos !== false,
+      };
+    };
+
+    const normalizeVoices = (raw: unknown): CommunityVoiceItem[] => {
       if (!Array.isArray(raw)) return [];
       return raw
         .map((item, idx) => {
@@ -3292,15 +3389,31 @@ export const lbcApi = {
         .select('value')
         .eq('key', 'community_voices')
         .maybeSingle();
-      if (error || !data?.value) return { voices: [] };
-      return { voices: normalize(data.value) };
+      if (error || !data?.value) return { config: defaultConfig, voices: [] };
+      if (Array.isArray(data.value)) {
+        return { config: defaultConfig, voices: normalizeVoices(data.value) };
+      }
+      const obj = data.value as { config?: unknown; voices?: unknown };
+      return {
+        config: normalizeConfig(obj.config),
+        voices: normalizeVoices(obj.voices),
+      };
     }
-    return apiFetch('/api/admin/community-voices');
+    const res = await apiFetch<{ config?: Partial<CommunityVoiceConfig>; voices?: CommunityVoiceItem[] }>(
+      '/api/admin/community-voices'
+    );
+    return {
+      config: normalizeConfig(res?.config),
+      voices: normalizeVoices(res?.voices),
+    };
   },
-  async updateCommunityVoices(voices: CommunityVoiceItem[]): Promise<{ voices: CommunityVoiceItem[] }> {
+  async updateCommunityVoices(
+    voices: CommunityVoiceItem[],
+    config?: CommunityVoiceConfig
+  ): Promise<{ config: CommunityVoiceConfig; voices: CommunityVoiceItem[] }> {
     invalidatePublicCache();
     const now = new Date().toISOString();
-    const payload: CommunityVoiceItem[] = voices
+    const payloadVoices: CommunityVoiceItem[] = voices
       .map((entry, idx) => ({
         id: String(entry.id || `voice-${Date.now()}-${idx}`).trim(),
         name: String(entry.name || '').trim(),
@@ -3320,17 +3433,75 @@ export const lbcApi = {
       .filter((v) => v.name && v.quote)
       .sort((a, b) => a.display_order - b.display_order || b.created_at.localeCompare(a.created_at));
 
+    const defaultConfig: CommunityVoiceConfig = {
+      show_section: true,
+      eyebrow_en: 'Community Voice',
+      eyebrow_ne: 'समुदायको आवाज',
+      heading_en: 'What People Say About Us',
+      heading_ne: 'लक्ष्मी ब्लड कनेक्ट्सबारे सकारात्मक विचारहरू',
+      subheading_en: 'Positive words and encouragement shared about Laxmi Blood Connects.',
+      subheading_ne: 'लक्ष्मी ब्लड कनेक्ट्सको मानवीय सेवाबारे व्यक्त गरिएका सकारात्मक विचार र शुभेच्छाहरू।',
+      empty_title_en: 'Community Voices Coming Soon',
+      empty_title_ne: 'समुदायको आवाज चाँडै थपिँदैछ',
+      empty_desc_en: 'Positive messages and endorsements published by our team will be featured here.',
+      empty_desc_ne: 'प्रशासक प्यानलबाट प्रकाशित गरिएका सकारात्मक सन्देशहरू यहाँ देखिनेछन्।',
+      layout_style: 'grid',
+      columns: 3,
+      card_theme: 'classic',
+      show_share_buttons: true,
+      show_photos: true,
+    };
+
+    const payloadConfig: CommunityVoiceConfig = config
+      ? {
+          show_section: config.show_section !== false,
+          eyebrow_en: String(config.eyebrow_en ?? defaultConfig.eyebrow_en).trim(),
+          eyebrow_ne: String(config.eyebrow_ne ?? defaultConfig.eyebrow_ne).trim(),
+          heading_en: String(config.heading_en ?? defaultConfig.heading_en).trim(),
+          heading_ne: String(config.heading_ne ?? defaultConfig.heading_ne).trim(),
+          subheading_en: String(config.subheading_en ?? defaultConfig.subheading_en).trim(),
+          subheading_ne: String(config.subheading_ne ?? defaultConfig.subheading_ne).trim(),
+          empty_title_en: String(config.empty_title_en ?? defaultConfig.empty_title_en).trim(),
+          empty_title_ne: String(config.empty_title_ne ?? defaultConfig.empty_title_ne).trim(),
+          empty_desc_en: String(config.empty_desc_en ?? defaultConfig.empty_desc_en).trim(),
+          empty_desc_ne: String(config.empty_desc_ne ?? defaultConfig.empty_desc_ne).trim(),
+          layout_style:
+            config.layout_style === 'list' || config.layout_style === 'spotlight'
+              ? config.layout_style
+              : 'grid',
+          columns: Number(config.columns) === 2 ? 2 : 3,
+          card_theme:
+            config.card_theme === 'warm' || config.card_theme === 'crimson'
+              ? config.card_theme
+              : 'classic',
+          show_share_buttons: config.show_share_buttons !== false,
+          show_photos: config.show_photos !== false,
+        }
+      : defaultConfig;
+
     if (isSupabaseConfigured && supabase) {
+      let nextConfig = payloadConfig;
+      if (!config) {
+        const existing = await this.getAdminCommunityVoices();
+        nextConfig = existing.config;
+      }
       const { error } = await supabase
         .from('site_settings')
-        .upsert({ key: 'community_voices', value: payload }, { onConflict: 'key' });
+        .upsert(
+          { key: 'community_voices', value: { config: nextConfig, voices: payloadVoices } },
+          { onConflict: 'key' }
+        );
       if (error) throw new Error(error.message);
-      return { voices: payload };
+      return { config: nextConfig, voices: payloadVoices };
     }
-    return apiFetch('/api/admin/community-voices', {
-      method: 'PUT',
-      body: JSON.stringify({ voices: payload }),
-    });
+    const res = await apiFetch<{ config: CommunityVoiceConfig; voices: CommunityVoiceItem[] }>(
+      '/api/admin/community-voices',
+      {
+        method: 'PUT',
+        body: JSON.stringify(config ? { config: payloadConfig, voices: payloadVoices } : { voices: payloadVoices }),
+      }
+    );
+    return { config: res.config || payloadConfig, voices: res.voices || payloadVoices };
   },
 
   // AI Portal Assistant (Server-side Groq API Proxy)

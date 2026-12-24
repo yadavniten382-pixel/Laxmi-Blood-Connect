@@ -27,6 +27,21 @@ import { lbcApi } from '@/src/services/api';
 import { getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type { SiteSettings } from '@/src/types/lbc';
 
+const WHATSAPP_CHANNEL_URL = 'https://whatsapp.com/channel/0029VbCfZl5IyPtcAfwCig2f';
+
+function WhatsAppIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.79 14.01c-.24.68-1.42 1.3-1.95 1.38-.5.07-1.13.1-1.82-.11-.42-.13-.96-.31-1.65-.61-2.91-1.25-4.81-4.18-4.96-4.38-.15-.2-1.18-1.57-1.18-3s.75-2.13 1.02-2.42c.27-.29.59-.36.79-.36.2 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.83 2.02.9 2.17.07.15.12.32.02.52-.1.2-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.6.17.29.76 1.25 1.63 2.03 1.12 1 2.07 1.31 2.36 1.46.29.15.46.12.63-.07.17-.2.73-.85.92-1.14.2-.29.39-.24.66-.15.27.1 1.71.81 2 .95.29.15.49.22.56.34.07.12.07.7-.17 1.38z" />
+    </svg>
+  );
+}
+
 let visitTrackedThisLoad = false;
 
 export function PublicLayout() {
@@ -187,27 +202,25 @@ export function PublicLayout() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Laxmi Blood Connects on Facebook"
-                  className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
+                  title="Facebook"
+                  className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#1877F2] transition-colors"
                 >
                   <Facebook className="h-3.5 w-3.5" />
                 </a>
-                <Link
-                  to="/#contact"
-                  aria-label="Laxmi Blood Connects on X"
-                  className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
+                <a
+                  href={WHATSAPP_CHANNEL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Join Laxmi Blood Connects WhatsApp Community Channel"
+                  title="WhatsApp Channel"
+                  className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#16A34A] transition-colors"
                 >
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="h-3.5 w-3.5"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                  </svg>
-                </Link>
+                  <WhatsAppIcon className="h-3.5 w-3.5" />
+                </a>
                 <a
                   href="mailto:laxmibloodconnects@gmail.com"
                   aria-label="Email Laxmi Blood Connects at laxmibloodconnects@gmail.com"
+                  title="Email"
                   className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
                 >
                   <Mail className="h-3.5 w-3.5" />
@@ -217,14 +230,16 @@ export function PublicLayout() {
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label="Laxmi Blood Connects on Instagram"
-                  className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
+                  title="Instagram"
+                  className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#E1306C] transition-colors"
                 >
                   <Instagram className="h-3.5 w-3.5" />
                 </a>
                 <Link
                   to="/blogs"
                   aria-label="Laxmi Blood Connects community stories"
-                  className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#A4161A] transition-colors"
+                  title="YouTube / Stories"
+                  className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#FF0000] transition-colors"
                 >
                   <Youtube className="h-3.5 w-3.5" />
                 </Link>
@@ -490,6 +505,57 @@ export function PublicLayout() {
                 {t('footer.termsBtn')}
               </Link>
               <PWAInstallButton variant="footer" />
+            </div>
+            {/* Social Media Buttons */}
+            <div className="pt-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href="https://www.facebook.com/LBC.nepal"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Laxmi Blood Connects on Facebook"
+                  title="Facebook"
+                  className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-[#555555] hover:text-[#1877F2] shadow-xs transition-colors"
+                >
+                  <Facebook className="h-4 w-4" />
+                </a>
+                <a
+                  href={WHATSAPP_CHANNEL_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Join Laxmi Blood Connects WhatsApp Community Channel"
+                  title="WhatsApp Channel"
+                  className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-[#555555] hover:text-[#16A34A] shadow-xs transition-colors"
+                >
+                  <WhatsAppIcon className="h-4 w-4" />
+                </a>
+                <a
+                  href="mailto:laxmibloodconnects@gmail.com"
+                  aria-label="Email Laxmi Blood Connects at laxmibloodconnects@gmail.com"
+                  title="Email"
+                  className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-[#555555] hover:text-[#A4161A] shadow-xs transition-colors"
+                >
+                  <Mail className="h-4 w-4" />
+                </a>
+                <a
+                  href="https://www.instagram.com/lbc.nepal?dmpr=eHk3MmRhNHpidWl3"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Laxmi Blood Connects on Instagram"
+                  title="Instagram"
+                  className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-[#555555] hover:text-[#E1306C] shadow-xs transition-colors"
+                >
+                  <Instagram className="h-4 w-4" />
+                </a>
+                <Link
+                  to="/blogs"
+                  aria-label="Laxmi Blood Connects community stories"
+                  title="YouTube / Stories"
+                  className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-[#555555] hover:text-[#FF0000] shadow-xs transition-colors"
+                >
+                  <Youtube className="h-4 w-4" />
+                </Link>
+              </div>
             </div>
           </div>
 

@@ -3877,7 +3877,56 @@ async function startServer() {
     res.json({ images: cleaned });
   });
 
-  // 23b. Community Voice (Admin-Curated Public Figure & Celebrity Voices)
+  // 23b. Community Voice (Admin-Curated Section Settings & Voices)
+  const DEFAULT_COMMUNITY_VOICE_CONFIG = {
+    show_section: true,
+    eyebrow_en: 'Community Voice',
+    eyebrow_ne: 'समुदायको आवाज',
+    heading_en: 'What People Say About Us',
+    heading_ne: 'लक्ष्मी ब्लड कनेक्ट्सबारे सकारात्मक विचारहरू',
+    subheading_en: 'Positive words and encouragement shared about Laxmi Blood Connects.',
+    subheading_ne: 'लक्ष्मी ब्लड कनेक्ट्सको मानवीय सेवाबारे व्यक्त गरिएका सकारात्मक विचार र शुभेच्छाहरू।',
+    empty_title_en: 'Community Voices Coming Soon',
+    empty_title_ne: 'समुदायको आवाज चाँडै थपिँदैछ',
+    empty_desc_en: 'Positive messages and endorsements published by our team will be featured here.',
+    empty_desc_ne: 'प्रशासक प्यानलबाट प्रकाशित गरिएका सकारात्मक सन्देशहरू यहाँ देखिनेछन्।',
+    layout_style: 'grid' as const,
+    columns: 3 as const,
+    card_theme: 'classic' as const,
+    show_share_buttons: true,
+    show_photos: true,
+  };
+
+  const normalizeCommunityVoiceConfig = (raw: unknown) => {
+    const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const pickStr = (key: keyof typeof DEFAULT_COMMUNITY_VOICE_CONFIG, max = 500) => {
+      const val = src[key];
+      if (typeof val === 'string') return val.trim().slice(0, max);
+      return String(DEFAULT_COMMUNITY_VOICE_CONFIG[key]);
+    };
+    const layout = src.layout_style === 'list' || src.layout_style === 'spotlight' ? src.layout_style : 'grid';
+    const columns = Number(src.columns) === 2 ? 2 : 3;
+    const card_theme = src.card_theme === 'warm' || src.card_theme === 'crimson' ? src.card_theme : 'classic';
+    return {
+      show_section: src.show_section !== false,
+      eyebrow_en: pickStr('eyebrow_en', 80),
+      eyebrow_ne: pickStr('eyebrow_ne', 80),
+      heading_en: pickStr('heading_en', 160),
+      heading_ne: pickStr('heading_ne', 160),
+      subheading_en: pickStr('subheading_en', 500),
+      subheading_ne: pickStr('subheading_ne', 500),
+      empty_title_en: pickStr('empty_title_en', 140),
+      empty_title_ne: pickStr('empty_title_ne', 140),
+      empty_desc_en: pickStr('empty_desc_en', 400),
+      empty_desc_ne: pickStr('empty_desc_ne', 400),
+      layout_style: layout,
+      columns,
+      card_theme,
+      show_share_buttons: src.show_share_buttons !== false,
+      show_photos: src.show_photos !== false,
+    };
+  };
+
   const normalizeCommunityVoicesList = (rawList: unknown): Array<Record<string, any>> => {
     if (!Array.isArray(rawList)) return [];
     const now = new Date().toISOString();
@@ -3924,31 +3973,56 @@ async function startServer() {
       .sort((a, b) => a.display_order - b.display_order || b.created_at.localeCompare(a.created_at));
   };
 
+  const unpackCommunityVoiceStore = (stored: unknown) => {
+    if (Array.isArray(stored)) {
+      return {
+        config: { ...DEFAULT_COMMUNITY_VOICE_CONFIG },
+        voices: normalizeCommunityVoicesList(stored),
+      };
+    }
+    if (stored && typeof stored === 'object') {
+      const obj = stored as Record<string, unknown>;
+      return {
+        config: normalizeCommunityVoiceConfig(obj.config),
+        voices: normalizeCommunityVoicesList(obj.voices),
+      };
+    }
+    return {
+      config: { ...DEFAULT_COMMUNITY_VOICE_CONFIG },
+      voices: [] as Array<Record<string, any>>,
+    };
+  };
+
   app.get('/api/community-voices', (_req, res) => {
-    const raw = Array.isArray(db.site_settings?.community_voices)
-      ? db.site_settings.community_voices
-      : [];
-    const voices = normalizeCommunityVoicesList(raw).filter((v) => v.is_published !== false);
-    res.json({ voices });
+    const { config, voices } = unpackCommunityVoiceStore(db.site_settings?.community_voices);
+    res.json({
+      config,
+      voices: voices.filter((v) => v.is_published !== false),
+    });
   });
 
   app.get('/api/admin/community-voices', requireAdmin, (_req, res) => {
-    const raw = Array.isArray(db.site_settings?.community_voices)
-      ? db.site_settings.community_voices
-      : [];
-    res.json({ voices: normalizeCommunityVoicesList(raw) });
+    const { config, voices } = unpackCommunityVoiceStore(db.site_settings?.community_voices);
+    res.json({ config, voices });
   });
 
   app.put('/api/admin/community-voices', requireAdmin, (req: AuthedRequest, res) => {
-    if (!Array.isArray(req.body?.voices)) {
+    const current = unpackCommunityVoiceStore(db.site_settings?.community_voices);
+    const hasVoices = Array.isArray(req.body?.voices);
+    const hasConfig = req.body?.config && typeof req.body.config === 'object';
+    if (!hasVoices && !hasConfig) {
       res.status(400).json({ error: 'Invalid community voices payload.' });
       return;
     }
-    const cleaned = normalizeCommunityVoicesList(req.body.voices);
-    db.site_settings = { ...db.site_settings, community_voices: cleaned };
-    logAdminAction(req.currentUser!, 'Updated Community Voice entries', 'site_settings', 'community_voices');
+    const cleanedVoices = hasVoices ? normalizeCommunityVoicesList(req.body.voices) : current.voices;
+    const cleanedConfig = hasConfig ? normalizeCommunityVoiceConfig(req.body.config) : current.config;
+    db.site_settings = {
+      ...db.site_settings,
+      community_voices: { config: cleanedConfig, voices: cleanedVoices },
+    };
+    logAdminAction(req.currentUser!, 'Updated Community Voice section', 'site_settings', 'community_voices');
     saveDb();
-    res.json({ voices: cleaned });
+    res.json({ config: cleanedConfig, voices: cleanedVoices });
   });
 
   // 24. Portal Assistant Chatbot (Server-side Groq API Proxy)

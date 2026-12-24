@@ -8,7 +8,10 @@ import {
   Pencil,
   Plus,
   Quote,
+  RotateCcw,
+  Save,
   Search,
+  SlidersHorizontal,
   Star,
   Trash2,
   Upload,
@@ -16,11 +19,30 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
-import { Input, Textarea } from '@/src/components/ui/input';
+import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { getInitials, isSafeHttpUrl, isSafeImageUrl } from '@/src/lib/utils';
-import type { CommunityVoiceItem } from '@/src/types/lbc';
+import type { CommunityVoiceConfig, CommunityVoiceItem } from '@/src/types/lbc';
+
+const DEFAULT_CONFIG: CommunityVoiceConfig = {
+  show_section: true,
+  eyebrow_en: 'Community Voice',
+  eyebrow_ne: 'समुदायको आवाज',
+  heading_en: 'What People Say About Us',
+  heading_ne: 'लक्ष्मी ब्लड कनेक्ट्सबारे सकारात्मक विचारहरू',
+  subheading_en: 'Positive words and encouragement shared about Laxmi Blood Connects.',
+  subheading_ne: 'लक्ष्मी ब्लड कनेक्ट्सको मानवीय सेवाबारे व्यक्त गरिएका सकारात्मक विचार र शुभेच्छाहरू।',
+  empty_title_en: 'Community Voices Coming Soon',
+  empty_title_ne: 'समुदायको आवाज चाँडै थपिँदैछ',
+  empty_desc_en: 'Positive messages and endorsements published by our team will be featured here.',
+  empty_desc_ne: 'प्रशासक प्यानलबाट प्रकाशित गरिएका सकारात्मक सन्देशहरू यहाँ देखिनेछन्।',
+  layout_style: 'grid',
+  columns: 3,
+  card_theme: 'classic',
+  show_share_buttons: true,
+  show_photos: true,
+};
 
 interface VoiceFormState {
   id: string;
@@ -51,6 +73,9 @@ const makeEmptyForm = (nextOrder = 1): VoiceFormState => ({
 });
 
 export function AdminCommunityVoicePage() {
+  const [config, setConfig] = useState<CommunityVoiceConfig>(DEFAULT_CONFIG);
+  const [showSettings, setShowSettings] = useState(true);
+  const [savingConfig, setSavingConfig] = useState(false);
   const [voices, setVoices] = useState<CommunityVoiceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -64,6 +89,7 @@ export function AdminCommunityVoicePage() {
     setLoading(true);
     try {
       const res = await lbcApi.getAdminCommunityVoices();
+      setConfig(res.config || DEFAULT_CONFIG);
       setVoices(res.voices || []);
       if (!editingId) {
         setForm(makeEmptyForm((res.voices?.length || 0) + 1));
@@ -101,7 +127,8 @@ export function AdminCommunityVoicePage() {
         ...item,
         display_order: idx + 1,
       }));
-      const res = await lbcApi.updateCommunityVoices(reindexed);
+      const res = await lbcApi.updateCommunityVoices(reindexed, config);
+      setConfig(res.config);
       setVoices(res.voices);
       toast.success(successMessage);
       return res.voices;
@@ -110,6 +137,21 @@ export function AdminCommunityVoicePage() {
       return null;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveConfig = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setSavingConfig(true);
+    try {
+      const res = await lbcApi.updateCommunityVoices(voices, config);
+      setConfig(res.config);
+      setVoices(res.voices);
+      toast.success('Section appearance & text settings saved');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save section settings');
+    } finally {
+      setSavingConfig(false);
     }
   };
 
@@ -262,6 +304,240 @@ export function AdminCommunityVoicePage() {
         </div>
       </div>
 
+      {/* Section Appearance & Text Customization */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-[#D62828]" />
+              Customize Section Heading, Layout & Controls
+            </CardTitle>
+            <p className="text-xs text-gray-500 mt-1">
+              Edit the title, subtitle, language text, layout style, color theme, visibility, and share button options shown on the public portal.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowSettings((v) => !v)}
+          >
+            {showSettings ? 'Hide Settings' : 'Customize'}
+          </Button>
+        </CardHeader>
+        {showSettings && (
+          <CardContent>
+            <form onSubmit={handleSaveConfig} className="space-y-4">
+              <div className="flex flex-wrap items-center gap-6 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-xs font-medium text-gray-800">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="accent-[#D62828]"
+                    checked={config.show_section}
+                    onChange={(e) => setConfig((c) => ({ ...c, show_section: e.target.checked }))}
+                  />
+                  Show Community Voice section publicly
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="accent-[#D62828]"
+                    checked={config.show_share_buttons}
+                    onChange={(e) =>
+                      setConfig((c) => ({ ...c, show_share_buttons: e.target.checked }))
+                    }
+                  />
+                  Show social media share button on cards
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="accent-[#D62828]"
+                    checked={config.show_photos}
+                    onChange={(e) => setConfig((c) => ({ ...c, show_photos: e.target.checked }))}
+                  />
+                  Show portrait photos / initials
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Layout Style
+                  </label>
+                  <SelectField
+                    value={config.layout_style}
+                    onChange={(e) =>
+                      setConfig((c) => ({
+                        ...c,
+                        layout_style: e.target.value as CommunityVoiceConfig['layout_style'],
+                      }))
+                    }
+                  >
+                    <option value="grid">Grid Cards</option>
+                    <option value="spotlight">Spotlight (First Voice Highlighted Wide)</option>
+                    <option value="list">Single-Column Editorial List</option>
+                  </SelectField>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Desktop Columns
+                  </label>
+                  <SelectField
+                    value={String(config.columns)}
+                    disabled={config.layout_style === 'list'}
+                    onChange={(e) =>
+                      setConfig((c) => ({
+                        ...c,
+                        columns: Number(e.target.value) === 2 ? 2 : 3,
+                      }))
+                    }
+                  >
+                    <option value="3">3 Columns</option>
+                    <option value="2">2 Columns</option>
+                  </SelectField>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Section Background Theme
+                  </label>
+                  <SelectField
+                    value={config.card_theme}
+                    onChange={(e) =>
+                      setConfig((c) => ({
+                        ...c,
+                        card_theme: e.target.value as CommunityVoiceConfig['card_theme'],
+                      }))
+                    }
+                  >
+                    <option value="classic">Classic Soft Gray</option>
+                    <option value="warm">Warm Ivory</option>
+                    <option value="crimson">Soft Crimson Tint</option>
+                  </SelectField>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Eyebrow Label (English)
+                  </label>
+                  <Input
+                    placeholder="Community Voice"
+                    value={config.eyebrow_en}
+                    onChange={(e) => setConfig((c) => ({ ...c, eyebrow_en: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Eyebrow Label (Nepali)
+                  </label>
+                  <Input
+                    placeholder="समुदायको आवाज"
+                    value={config.eyebrow_ne}
+                    onChange={(e) => setConfig((c) => ({ ...c, eyebrow_ne: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Section Heading (English)
+                  </label>
+                  <Input
+                    placeholder="What People Say About Us"
+                    value={config.heading_en}
+                    onChange={(e) => setConfig((c) => ({ ...c, heading_en: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Section Heading (Nepali)
+                  </label>
+                  <Input
+                    placeholder="लक्ष्मी ब्लड कनेक्ट्सबारे सकारात्मक विचारहरू"
+                    value={config.heading_ne}
+                    onChange={(e) => setConfig((c) => ({ ...c, heading_ne: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Section Description (English)
+                  </label>
+                  <Textarea
+                    rows={2}
+                    placeholder="Positive words and encouragement shared about Laxmi Blood Connects."
+                    value={config.subheading_en}
+                    onChange={(e) => setConfig((c) => ({ ...c, subheading_en: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Section Description (Nepali)
+                  </label>
+                  <Textarea
+                    rows={2}
+                    placeholder="लक्ष्मी ब्लड कनेक्ट्सको मानवीय सेवाबारे व्यक्त गरिएका सकारात्मक विचार र शुभेच्छाहरू।"
+                    value={config.subheading_ne}
+                    onChange={(e) => setConfig((c) => ({ ...c, subheading_ne: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Empty State Title (English)
+                  </label>
+                  <Input
+                    value={config.empty_title_en}
+                    onChange={(e) => setConfig((c) => ({ ...c, empty_title_en: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Empty State Title (Nepali)
+                  </label>
+                  <Input
+                    value={config.empty_title_ne}
+                    onChange={(e) => setConfig((c) => ({ ...c, empty_title_ne: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Empty State Message (English)
+                  </label>
+                  <Input
+                    value={config.empty_desc_en}
+                    onChange={(e) => setConfig((c) => ({ ...c, empty_desc_en: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Empty State Message (Nepali)
+                  </label>
+                  <Input
+                    value={config.empty_desc_ne}
+                    onChange={(e) => setConfig((c) => ({ ...c, empty_desc_ne: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfig(DEFAULT_CONFIG)}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset Defaults
+                </Button>
+                <Button type="submit" size="sm" disabled={savingConfig}>
+                  <Save className="h-3.5 w-3.5" />
+                  {savingConfig ? 'Saving...' : 'Save Section Settings'}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        )}
+      </Card>
+
       {/* Add / Edit Form */}
       <Card>
         <CardHeader>
@@ -285,10 +561,10 @@ export function AdminCommunityVoicePage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-700">
-                  Title / Public Role (Optional)
+                  Role / Title (Optional)
                 </label>
                 <Input
-                  placeholder="e.g., Actor, Mayor, Senior Physician"
+                  placeholder="e.g., Actor, Doctor, Supporter"
                   value={form.role_title}
                   onChange={(e) => setForm((f) => ({ ...f, role_title: e.target.value }))}
                 />
