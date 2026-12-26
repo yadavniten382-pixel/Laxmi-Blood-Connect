@@ -18,11 +18,13 @@ import {
   Phone,
   ShieldCheck,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { Reveal, useCountUp } from '@/src/components/common/Reveal';
 import { PartnerMarquee } from '@/src/components/common/PartnerMarquee';
+import { CommunityVoiceSection } from '@/src/components/common/CommunityVoiceSection';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { getCachedHomepageSnapshot, lbcApi } from '@/src/services/api';
 import { getTelHref, getWhatsAppUrl, isSafeHttpUrl, isSafeImageUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
@@ -43,6 +45,7 @@ interface HomepagePayload {
     blood_requests_fulfilled: number;
     blood_requests_total: number;
     total_campaigns?: number;
+    total_mobilized?: number;
   };
   partners: PartnerOrganization[];
   team_members?: TeamMember[];
@@ -124,11 +127,26 @@ export function HomePage() {
   const totalRequestsHandled = requestSummary?.total_handled ?? stats?.blood_requests_total ?? 0;
   const verifiedDonors = stats?.verified_donors ?? 0;
   const totalCampaigns = requestSummary?.total_campaigns ?? stats?.total_campaigns ?? 0;
+  const rawMobilizedSetting = data?.site_settings?.total_mobilized;
+  const totalMobilized =
+    requestSummary?.total_mobilized ??
+    stats?.total_mobilized ??
+    Math.max(
+      0,
+      Math.floor(
+        Number(
+          typeof rawMobilizedSetting === 'object' && rawMobilizedSetting !== null
+            ? rawMobilizedSetting.count
+            : rawMobilizedSetting
+        ) || 0
+      )
+    );
   const pendingCount = useCountUp(pendingRequests, !loading, 750);
   const fulfilledCount = useCountUp(fulfilledRequests, !loading, 850);
   const totalCount = useCountUp(totalRequestsHandled, !loading, 900);
   const donorsCount = useCountUp(verifiedDonors, !loading, 950);
   const campaignsCount = useCountUp(totalCampaigns, !loading, 1000);
+  const mobilizedCount = useCountUp(totalMobilized, !loading, 1000);
   const partners = data?.partners || [];
 
   const teamMembers = (data?.team_members || []).filter((m) => m.is_active !== false);
@@ -343,7 +361,24 @@ export function HomePage() {
             {/* Right Half: Simple, Energetic Blood-Themed Live Request Tracker */}
             {(() => {
               const resolvedBase = pendingRequests + fulfilledRequests;
-              const fulfillmentPct = resolvedBase > 0 ? Math.round((fulfilledRequests / resolvedBase) * 100) : 0;
+              const isAllFulfilled = resolvedBase > 0 && pendingRequests === 0;
+              const fulfillmentPct = (() => {
+                if (resolvedBase <= 0) return 0;
+                if (pendingRequests === 0) return 100;
+                const exactPct = (fulfilledRequests / resolvedBase) * 100;
+                const floored = Math.floor(exactPct * 10) / 10;
+                return Math.min(floored, 99.9);
+              })();
+              const barWidthPct = (() => {
+                if (loading || resolvedBase <= 0) return 0;
+                if (pendingRequests === 0) return 100;
+                if (fulfillmentPct <= 0) return 0;
+                // Keep a visible gap whenever even 1 pending request remains
+                return Math.min(Math.max(fulfillmentPct, 5), 95);
+              })();
+              const formattedPct = Number.isInteger(fulfillmentPct)
+                ? `${fulfillmentPct}%`
+                : `${fulfillmentPct.toFixed(1)}%`;
               return (
                 <div className="flex flex-col overflow-hidden rounded-2xl border border-[#D62828]/25 bg-white shadow-sm">
                   {/* Bold Blood-Red Header with subtle heartbeat & drop motif */}
@@ -490,34 +525,80 @@ export function HomePage() {
                       </Link>
                     </div>
 
-                    {/* Cumulative Campaigns Done Strip */}
-                    <Link
-                      to="/campaigns"
-                      className="flex items-center justify-between gap-3 rounded-xl border border-[#D62828]/20 bg-[#FEF2F2]/70 px-4 py-2.5 hover:bg-[#FEE2E2]/70 transition-colors"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Calendar className="h-4 w-4 text-[#B91C1C] shrink-0" aria-hidden="true" />
-                        <span className="text-xs sm:text-sm font-bold text-[#7F1D1D] truncate">
-                          Total Campaigns Done Till Now
+                    {/* Highlighted Campaigns & Total Donors Mobilized Strips */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <Link
+                        to="/campaigns"
+                        className="flex items-center justify-between gap-2.5 rounded-xl border border-[#D62828]/20 bg-[#FEF2F2]/75 px-3.5 py-2.5 hover:bg-[#FEE2E2]/80 transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Calendar className="h-4 w-4 text-[#B91C1C] shrink-0" aria-hidden="true" />
+                          <span className="text-xs font-bold text-[#7F1D1D] leading-tight">
+                            {t('status.campaigns')}
+                          </span>
+                        </div>
+                        <span className="font-mono-num text-xl sm:text-2xl font-extrabold text-[#B91C1C] shrink-0">
+                          {loading ? '—' : campaignsCount}
                         </span>
-                      </div>
-                      <span className="font-mono-num text-xl sm:text-2xl font-extrabold text-[#B91C1C] shrink-0">
-                        {loading ? '—' : campaignsCount}
-                      </span>
-                    </Link>
+                      </Link>
 
-                    {/* Simple Blood Fulfillment Track Bar */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs font-semibold text-gray-600">
-                        <span>Request Response Progress</span>
-                        <span className="font-mono-num text-[#A4161A]">
-                          {loading ? '—' : `${fulfillmentPct}% fulfilled`}
+                      <div className="flex items-center justify-between gap-2.5 rounded-xl border-2 border-[#D97706]/50 bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7]/75 to-[#FFF7ED] px-3.5 py-2.5 shadow-2xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#D97706]/15 text-[#B45309]">
+                            <Users className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[#78350F] leading-tight">
+                              {t('status.mobilized')}
+                            </p>
+                            <p className="text-[10.5px] text-[#92400E]/85 leading-snug line-clamp-1">
+                              {t('status.mobilizedNote')}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="font-mono-num text-xl sm:text-2xl font-extrabold text-[#B45309] shrink-0">
+                          {loading ? '—' : mobilizedCount.toLocaleString()}
                         </span>
                       </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#FEE2E2]">
+                    </div>
+
+                    {/* Real Blood Request Response Progress Bar */}
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs font-semibold text-gray-600">
+                        <span>Request Response Progress</span>
+                        <span
+                          className={`font-mono-num ${
+                            isAllFulfilled
+                              ? 'text-emerald-700'
+                              : pendingRequests > 0
+                                ? 'text-[#B91C1C]'
+                                : 'text-gray-600'
+                          }`}
+                        >
+                          {loading
+                            ? '—'
+                            : isAllFulfilled
+                              ? '100% fulfilled · All clear'
+                              : `${formattedPct} fulfilled${
+                                  pendingRequests > 0 ? ` · ${pendingRequests} pending` : ''
+                                }`}
+                        </span>
+                      </div>
+                      <div
+                        className="h-2.5 w-full overflow-hidden rounded-full bg-[#FEE2E2]"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={loading ? 0 : Math.round(fulfillmentPct)}
+                        aria-label="Request response progress"
+                      >
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#D62828] via-[#B91C1C] to-emerald-600 transition-all duration-700"
-                          style={{ width: `${loading ? 0 : Math.min(Math.max(fulfillmentPct, resolvedBase > 0 ? 6 : 0), 100)}%` }}
+                          className={`h-full rounded-full transition-all duration-700 ${
+                            isAllFulfilled
+                              ? 'bg-emerald-600'
+                              : 'bg-gradient-to-r from-[#D62828] via-[#DC2626] to-[#F59E0B]'
+                          }`}
+                          style={{ width: `${barWidthPct}%` }}
                         />
                       </div>
                     </div>
@@ -684,6 +765,9 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* 5b. Community Voice — Publicly Displayed on Main Portal (Admin-Managed & Customizable) */}
+      <CommunityVoiceSection id="community-voice" shareBasePath="/" />
 
       {/* 6. Team Members Slideshow, Supporting Organizations RTL Circular Slideshow & Direct Contact Desk */}
       <section id="partners" className="lbc-section-defer scroll-mt-28 py-14 sm:py-20 px-4 sm:px-6 lg:px-8 mx-auto max-w-7xl space-y-14 sm:space-y-16">

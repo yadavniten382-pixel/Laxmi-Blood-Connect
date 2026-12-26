@@ -1199,6 +1199,7 @@ export function AdminContentSettingsPage() {
   const [uploadingRoute, setUploadingRoute] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [liveCounts, setLiveCounts] = useState({ rawCampaigns: 0, rawFulfilled: 0 });
+  const [totalMobilizedInput, setTotalMobilizedInput] = useState<number>(0);
 
   useEffect(() => {
     lbcApi
@@ -1232,6 +1233,18 @@ export function AdminContentSettingsPage() {
           rawCampaigns: Number(res.stats?.raw_campaigns ?? (res.campaigns || []).length),
           rawFulfilled: Number(res.blood_request_summary?.raw_fulfilled ?? 0),
         });
+        const rawMob = s.total_mobilized;
+        const mobVal = Math.max(
+          0,
+          Math.floor(
+            Number(
+              typeof rawMob === 'object' && rawMob !== null
+                ? rawMob.count
+                : rawMob ?? res.blood_request_summary?.total_mobilized
+            ) || 0
+          )
+        );
+        setTotalMobilizedInput(mobVal);
       })
       .catch((err: any) => {
         setLoadError(err?.message || 'Failed to load website settings');
@@ -1318,6 +1331,7 @@ export function AdminContentSettingsPage() {
         },
       };
       await lbcApi.updateSiteSettings(payload);
+      await lbcApi.updateTotalMobilized(Math.max(0, Math.floor(Number(totalMobilizedInput) || 0)));
       setTextOverrides(cleanedOverrides);
       setExploreCards(cleanedExplore);
       applyTextOverrides(cleanedOverrides);
@@ -1387,7 +1401,7 @@ export function AdminContentSettingsPage() {
                 Set the starting numbers for campaigns completed and blood donations / cases solved before launching this portal. New campaigns and fulfilled requests added here will count upward automatically from these totals.
               </p>
             </CardHeader>
-            <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-gray-700">
                   Initial Campaigns Done Before Portal
@@ -1442,6 +1456,24 @@ export function AdminContentSettingsPage() {
                     {(settings.impact_counters?.base_cases_solved ?? 0) + liveCounts.rawFulfilled} total cases solved
                   </strong>{' '}
                   shown in the Live Request Tracker.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#78350F]">
+                  Total Donors Mobilized (Manual Counter)
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  className="border-[#D97706]/50 bg-[#FFFBEB] font-mono-num font-bold text-[#78350F]"
+                  value={totalMobilizedInput}
+                  onChange={(e) =>
+                    setTotalMobilizedInput(Math.max(0, Math.floor(Number(e.target.value || 0) || 0)))
+                  }
+                />
+                <p className="text-[11px] text-[#92400E]">
+                  Manually set total donors mobilized across requests. Shown in the highlighted box on the Live Request Tracker (also editable from Blood Requests).
                 </p>
               </div>
             </CardContent>

@@ -9,8 +9,10 @@ import {
   ImageIcon,
   MapPin,
   Plus,
+  Save,
   Search,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
@@ -1113,12 +1115,20 @@ export function AdminBloodRequestsPage() {
   const [selectedPhotoError, setSelectedPhotoError] = useState<string | null>(null);
   const [adminNotesDraft, setAdminNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [mobilizedCount, setMobilizedCount] = useState<number>(0);
+  const [mobilizedDraft, setMobilizedDraft] = useState<string>('0');
+  const [savingMobilized, setSavingMobilized] = useState(false);
 
   const load = async () => {
     try {
-      const res = await lbcApi.getAdminBloodRequests();
+      const [res, mobRes] = await Promise.all([
+        lbcApi.getAdminBloodRequests(),
+        lbcApi.getTotalMobilized().catch(() => ({ count: 0 })),
+      ]);
       setRequests(res.requests);
       if (res.summary) setSummary(res.summary);
+      setMobilizedCount(mobRes.count);
+      setMobilizedDraft(String(mobRes.count));
       setSelectedRequest((prev) => {
         if (!prev) return null;
         return res.requests.find((x) => x.id === prev.id) || null;
@@ -1131,6 +1141,26 @@ export function AdminBloodRequestsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  const handleSaveMobilized = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const parsed = Number(mobilizedDraft);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      toast.error('Please enter a valid number (0 or higher).');
+      return;
+    }
+    setSavingMobilized(true);
+    try {
+      const res = await lbcApi.updateTotalMobilized(Math.floor(parsed));
+      setMobilizedCount(res.count);
+      setMobilizedDraft(String(res.count));
+      toast.success(`Total Donors Mobilized updated to ${res.count.toLocaleString()} on the public portal.`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update Total Donors Mobilized');
+    } finally {
+      setSavingMobilized(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -1235,8 +1265,8 @@ export function AdminBloodRequestsPage() {
         </div>
       </div>
 
-      {/* Live Public Counter Preview */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* Live Public Counter Preview + Manual Total Donors Mobilized Control */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardContent className="pt-5">
             <p className="text-xs font-medium text-gray-500">Pending Requests (Open)</p>
@@ -1253,6 +1283,37 @@ export function AdminBloodRequestsPage() {
           <CardContent className="pt-5">
             <p className="text-xs font-medium text-gray-500">Total Requests Handled</p>
             <p className="font-mono-num text-3xl font-bold text-[#252525] mt-1">{summary.total_handled}</p>
+          </CardContent>
+        </Card>
+        <Card className="border-2 border-[#D97706]/50 bg-gradient-to-br from-[#FFFBEB] to-[#FEF3C7]/60">
+          <CardContent className="pt-5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-[#78350F] flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5 text-[#B45309]" />
+                Total Donors Mobilized
+              </p>
+              <span className="font-mono-num text-xs font-bold text-[#92400E]">
+                Live: {mobilizedCount.toLocaleString()}
+              </span>
+            </div>
+            <form onSubmit={handleSaveMobilized} className="flex items-center gap-2">
+              <Input
+                type="number"
+                min={0}
+                step={1}
+                aria-label="Total Donors Mobilized"
+                className="h-9 bg-white font-mono-num font-bold text-[#78350F]"
+                value={mobilizedDraft}
+                onChange={(e) => setMobilizedDraft(e.target.value)}
+              />
+              <Button type="submit" size="sm" disabled={savingMobilized} className="shrink-0 bg-[#B45309] hover:bg-[#92400E] text-white">
+                <Save className="h-3.5 w-3.5" />
+                {savingMobilized ? '...' : 'Save'}
+              </Button>
+            </form>
+            <p className="text-[11px] text-[#92400E]/90 leading-snug">
+              Manually set the total donors mobilized across all requests. Updates live on the public portal.
+            </p>
           </CardContent>
         </Card>
       </div>

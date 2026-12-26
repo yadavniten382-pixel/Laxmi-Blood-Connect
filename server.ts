@@ -941,6 +941,17 @@ function computeBloodRequestSummary() {
   const base_cases_solved = Math.max(0, Number(cfg.base_cases_solved || 0) || 0);
   const base_campaigns = Math.max(0, Number(cfg.base_campaigns || 0) || 0);
   const raw_campaigns = db.campaigns.filter((c) => c.is_published).length;
+  const rawMobilized = (db.site_settings as any)?.total_mobilized;
+  const total_mobilized = Math.max(
+    0,
+    Math.floor(
+      Number(
+        typeof rawMobilized === 'object' && rawMobilized !== null
+          ? rawMobilized.count
+          : rawMobilized
+      ) || 0
+    )
+  );
   const fulfilled = base_cases_solved + raw_fulfilled;
   return {
     pending,
@@ -954,6 +965,7 @@ function computeBloodRequestSummary() {
     total_campaigns: base_campaigns + raw_campaigns,
     base_campaigns,
     base_cases_solved,
+    total_mobilized,
   };
 }
 
@@ -2094,6 +2106,7 @@ async function startServer() {
           raw_campaigns: requestSummary.raw_campaigns,
           base_campaigns: requestSummary.base_campaigns,
           base_cases_solved: requestSummary.base_cases_solved,
+          total_mobilized: requestSummary.total_mobilized,
           verified_donations_npr: stats.totalVerifiedDonationsAmount,
         },
         featured_donors: db.donors.filter((d) => d.public_display_consent && d.is_featured).slice(0, 6).map(sanitizePublicDonor),
@@ -4023,6 +4036,39 @@ async function startServer() {
     logAdminAction(req.currentUser!, 'Updated Community Voice section', 'site_settings', 'community_voices');
     saveDb();
     res.json({ config: cleanedConfig, voices: cleanedVoices });
+  });
+
+  // 23c. Total Donors Mobilized (Admin-Controlled Live Counter)
+  const readTotalMobilized = (): number => {
+    const raw = (db.site_settings as any)?.total_mobilized;
+    const val = typeof raw === 'object' && raw !== null ? raw.count : raw;
+    return Math.max(0, Math.floor(Number(val) || 0));
+  };
+
+  app.get('/api/total-mobilized', (_req, res) => {
+    res.json({ count: readTotalMobilized() });
+  });
+
+  app.put('/api/admin/total-mobilized', requireAdmin, (req: AuthedRequest, res) => {
+    const raw = req.body?.count;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      res.status(400).json({ error: 'Please provide a valid non-negative number.' });
+      return;
+    }
+    const count = Math.floor(parsed);
+    db.site_settings = {
+      ...db.site_settings,
+      total_mobilized: { count, updated_at: new Date().toISOString() },
+    };
+    logAdminAction(
+      req.currentUser!,
+      `Updated Total Donors Mobilized counter to ${count}`,
+      'site_settings',
+      'total_mobilized'
+    );
+    saveDb();
+    res.json({ count });
   });
 
   // 24. Portal Assistant Chatbot (Server-side Groq API Proxy)

@@ -290,7 +290,7 @@ export function AdminCommunityVoicePage() {
             Community Voice
           </h1>
           <p className="text-xs text-gray-500 mt-1">
-            Write and control what appears under <strong>Community Voice</strong> on the public portal. Only entries you publish here are shown publicly — normal visitor feedback remains strictly private to admins.
+            Write and control what appears under <strong>Community Voice</strong> on both the main public homepage portal and the Reviews page. Only entries you publish here are shown publicly — normal visitor feedback remains strictly private to admins.
           </p>
         </div>
         <div className="relative w-full sm:w-64">

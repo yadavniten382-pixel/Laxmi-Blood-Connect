@@ -182,6 +182,7 @@ export interface BloodRequestSummary {
   raw_campaigns?: number;
   base_campaigns?: number;
   base_cases_solved?: number;
+  total_mobilized?: number;
 }
 
 export interface MedicalFacility {
@@ -500,6 +501,7 @@ export interface SiteSettings {
     base_campaigns: number;
     base_cases_solved: number;
   };
+  total_mobilized?: number | { count: number; updated_at?: string };
   community_voices?: CommunityVoiceItem[] | { config?: CommunityVoiceConfig; voices?: CommunityVoiceItem[] };
 }
 

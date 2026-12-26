@@ -67,6 +67,9 @@ export const DEFAULT_TRANSLATIONS: Record<string, { en: string; ne: string }> = 
   'status.totalNote': { en: 'Both solved and open cases', ne: 'समाधान भएका र बाँकी दुवै' },
   'status.donors': { en: 'Approved Voluntary Donors', ne: 'प्रमाणित स्वयम्सेवी रक्तदाता' },
   'status.donorsNote': { en: 'Verified donors ready to help', ne: 'सहयोग गर्न तयार प्रमाणित रक्तदाता' },
+  'status.campaigns': { en: 'Total Campaigns Done', ne: 'सम्पन्न कुल अभियानहरू' },
+  'status.mobilized': { en: 'Total Donors Mobilized', ne: 'परिचालित कुल रक्तदाता' },
+  'status.mobilizedNote': { en: 'Multiple donors mobilized per case', ne: 'प्रत्येक केसका लागि खटिएका रक्तदाता' },
 
   // Homepage Directory Hub
   'hub.eyebrow': { en: 'Explore Portal', ne: 'सेवा निर्देशिका' },

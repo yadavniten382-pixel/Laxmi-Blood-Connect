@@ -365,6 +365,7 @@ export const lbcApi = {
       raw_campaigns?: number;
       base_campaigns?: number;
       base_cases_solved?: number;
+      total_mobilized?: number;
       verified_donations_npr: number;
     };
     featured_donors: Donor[];
@@ -404,6 +405,17 @@ export const lbcApi = {
           const impactCfg = (settingsObj.impact_counters || {}) as { base_campaigns?: number; base_cases_solved?: number };
           const baseCampaignsCfg = Math.max(0, Number(impactCfg.base_campaigns || 0) || 0);
           const baseCasesSolvedCfg = Math.max(0, Number(impactCfg.base_cases_solved || 0) || 0);
+          const rawMobilized = settingsObj.total_mobilized;
+          const totalMobilizedCfg = Math.max(
+            0,
+            Math.floor(
+              Number(
+                typeof rawMobilized === 'object' && rawMobilized !== null
+                  ? rawMobilized.count
+                  : rawMobilized
+              ) || 0
+            )
+          );
 
           const camps = (campsRes.data || []).map((c: any) => ({
             ...c,
@@ -424,6 +436,7 @@ export const lbcApi = {
             raw_campaigns: rawCampaignsCount,
             base_campaigns: baseCampaignsCfg,
             base_cases_solved: baseCasesSolvedCfg,
+            total_mobilized: totalMobilizedCfg,
           };
           let totalVerifiedDonors = (donorsRes.data || []).length;
 
@@ -455,6 +468,7 @@ export const lbcApi = {
               raw_campaigns: effectiveRawCampaigns,
               base_campaigns: effectiveBaseCampaigns,
               base_cases_solved: effectiveBaseCases,
+              total_mobilized: totalMobilizedCfg,
             };
             totalVerifiedDonors = Number(c.verified_donors ?? totalVerifiedDonors);
           } else {
@@ -481,6 +495,7 @@ export const lbcApi = {
               raw_campaigns: requestSummary.raw_campaigns ?? rawCampaignsCount,
               base_campaigns: requestSummary.base_campaigns ?? baseCampaignsCfg,
               base_cases_solved: requestSummary.base_cases_solved ?? baseCasesSolvedCfg,
+              total_mobilized: requestSummary.total_mobilized ?? totalMobilizedCfg,
               verified_donations_npr: (donRes.data || []).reduce((s, d: any) => s + Number(d.amount || 0), 0),
             },
             featured_donors: (donorsRes.data || []) as Donor[],
@@ -647,13 +662,21 @@ export const lbcApi = {
       return cachedQuery(
         'blood_requests:public',
         async () => {
-          const [countsRes, counterSettingRes] = await Promise.all([
+          const [countsRes, counterSettingRes, mobilizedRes] = await Promise.all([
             client.rpc('get_public_portal_counts'),
             client.from('site_settings').select('value').eq('key', 'impact_counters').maybeSingle(),
+            client.from('site_settings').select('value').eq('key', 'total_mobilized').maybeSingle(),
           ]);
           const cfg = (counterSettingRes.data?.value || {}) as { base_campaigns?: number; base_cases_solved?: number };
           const baseCasesCfg = Math.max(0, Number(cfg.base_cases_solved || 0) || 0);
           const baseCampaignsCfg = Math.max(0, Number(cfg.base_campaigns || 0) || 0);
+          const rawMob = mobilizedRes.data?.value;
+          const totalMobilizedCfg = Math.max(
+            0,
+            Math.floor(
+              Number(typeof rawMob === 'object' && rawMob !== null ? (rawMob as any).count : rawMob) || 0
+            )
+          );
 
           let summary: BloodRequestSummary = {
             pending: 0,
@@ -664,6 +687,7 @@ export const lbcApi = {
             total_handled: baseCasesCfg,
             base_campaigns: baseCampaignsCfg,
             base_cases_solved: baseCasesCfg,
+            total_mobilized: totalMobilizedCfg,
           };
 
           if (!countsRes.error && countsRes.data && typeof countsRes.data === 'object') {
@@ -687,6 +711,7 @@ export const lbcApi = {
               raw_campaigns: c.raw_campaigns !== undefined ? Number(c.raw_campaigns) : undefined,
               base_campaigns: c.base_campaigns !== undefined ? Number(c.base_campaigns) : baseCampaignsCfg,
               base_cases_solved: effectiveBaseCases,
+              total_mobilized: totalMobilizedCfg,
             };
           }
 
@@ -2831,6 +2856,7 @@ export const lbcApi = {
         'explore_cards',
         'text_overrides',
         'impact_counters',
+        'total_mobilized',
       ];
       const rows = allowedKeys
         .filter((k) => body[k] !== undefined)
@@ -3502,6 +3528,43 @@ export const lbcApi = {
       }
     );
     return { config: res.config || payloadConfig, voices: res.voices || payloadVoices };
+  },
+
+  // Total Donors Mobilized (Manual counter editable by Admin & Super Admin)
+  async getTotalMobilized(): Promise<{ count: number }> {
+    if (isSupabaseConfigured && supabase) {
+      const { data, error } = await supabase
+        .from('site_settings')
+        .select('value')
+        .eq('key', 'total_mobilized')
+        .maybeSingle();
+      if (error || !data?.value) return { count: 0 };
+      const raw = data.value;
+      const count = Math.max(
+        0,
+        Math.floor(Number(typeof raw === 'object' && raw !== null ? (raw as any).count : raw) || 0)
+      );
+      return { count };
+    }
+    return apiFetch('/api/total-mobilized');
+  },
+  async updateTotalMobilized(count: number): Promise<{ count: number }> {
+    const clean = Math.max(0, Math.floor(Number(count) || 0));
+    invalidatePublicCache();
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('site_settings')
+        .upsert(
+          { key: 'total_mobilized', value: { count: clean, updated_at: new Date().toISOString() } },
+          { onConflict: 'key' }
+        );
+      if (error) throw new Error(error.message);
+      return { count: clean };
+    }
+    return apiFetch('/api/admin/total-mobilized', {
+      method: 'PUT',
+      body: JSON.stringify({ count: clean }),
+    });
   },
 
   // AI Portal Assistant (Server-side Groq API Proxy)
