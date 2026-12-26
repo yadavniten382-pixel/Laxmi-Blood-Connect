@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   Facebook,
@@ -12,6 +14,13 @@ import {
   Star,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/src/components/ui/dialog';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { lbcApi } from '@/src/services/api';
 import { getInitials, isSafeHttpUrl, isSafeImageUrl } from '@/src/lib/utils';
@@ -59,42 +68,16 @@ function buildVoiceSharePayload(voice: CommunityVoiceItem, shareBasePath: string
   return { shareUrl, fullText, shareTitle };
 }
 
-function VoiceShareMenu({
+function VoiceShareActionsInline({
   voice,
   lang,
   shareBasePath,
-  isOpen,
-  onToggle,
-  onClose,
 }: {
   voice: CommunityVoiceItem;
   lang: 'en' | 'ne';
   shareBasePath: string;
-  isOpen: boolean;
-  onToggle: () => void;
-  onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
-
   const { shareUrl, fullText, shareTitle } = buildVoiceSharePayload(voice, shareBasePath);
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
@@ -113,12 +96,7 @@ function VoiceShareMenu({
 
   const handleNativeShare = async () => {
     try {
-      await navigator.share({
-        title: shareTitle,
-        text: fullText,
-        url: shareUrl,
-      });
-      onClose();
+      await navigator.share({ title: shareTitle, text: fullText, url: shareUrl });
     } catch {
       // User dismissed share sheet
     }
@@ -130,104 +108,68 @@ function VoiceShareMenu({
   const mailHref = `mailto:?subject=${encodeURIComponent(shareTitle)}&body=${encodeURIComponent(fullText)}`;
 
   return (
-    <div className="relative shrink-0" ref={menuRef}>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={isOpen}
-        aria-haspopup="menu"
-        aria-label={lang === 'ne' ? `${voice.name} को सन्देश सेयर गर्नुहोस्` : `Share ${voice.name}'s voice`}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:border-[#A4161A]/40 hover:bg-red-50 hover:text-[#A4161A] transition-colors cursor-pointer"
-      >
-        <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{lang === 'ne' ? 'सेयर' : 'Share'}</span>
-      </button>
-
-      {isOpen && (
-        <div
-          role="menu"
-          className="absolute right-0 bottom-full mb-2 w-52 rounded-xl border border-gray-200 bg-white p-1.5 shadow-lg z-30"
-        >
-          <p className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">
-            {lang === 'ne' ? 'पूरा सन्देश सेयर गर्नुहोस्' : 'Share Full Voice'}
-          </p>
-          {canNativeShare && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={handleNativeShare}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-[#1F242D] hover:bg-red-50 hover:text-[#A4161A] transition-colors cursor-pointer"
-            >
-              <Share2 className="h-3.5 w-3.5 text-[#A4161A]" />
-              <span>{lang === 'ne' ? 'थप एपहरूमा सेयर' : 'Share via Apps'}</span>
-            </button>
-          )}
-          <a
-            href={waHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            role="menuitem"
-            onClick={onClose}
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-gray-700 hover:bg-emerald-50 hover:text-[#15803D] transition-colors"
-          >
-            <WhatsAppShareIcon className="h-3.5 w-3.5 text-[#16A34A]" />
-            <span>WhatsApp</span>
-          </a>
-          <a
-            href={fbHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            role="menuitem"
-            onClick={onClose}
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-gray-700 hover:bg-blue-50 hover:text-[#1877F2] transition-colors"
-          >
-            <Facebook className="h-3.5 w-3.5 text-[#1877F2]" />
-            <span>Facebook</span>
-          </a>
-          <a
-            href={tgHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            role="menuitem"
-            onClick={onClose}
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-gray-700 hover:bg-sky-50 hover:text-[#0284C7] transition-colors"
-          >
-            <Send className="h-3.5 w-3.5 text-[#0284C7]" />
-            <span>Telegram</span>
-          </a>
-          <a
-            href={mailHref}
-            role="menuitem"
-            onClick={onClose}
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-gray-700 hover:bg-red-50 hover:text-[#A4161A] transition-colors"
-          >
-            <Mail className="h-3.5 w-3.5 text-[#A4161A]" />
-            <span>Email</span>
-          </a>
-          <div className="my-1 border-t border-gray-100" />
+    <div className="space-y-2.5">
+      <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+        {lang === 'ne' ? 'पूरा सन्देश सेयर गर्नुहोस्' : 'Share Full Message'}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {canNativeShare && (
           <button
             type="button"
-            role="menuitem"
-            onClick={handleCopy}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+            onClick={handleNativeShare}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#A4161A]/30 bg-red-50 px-3 py-1.5 text-xs font-semibold text-[#A4161A] hover:bg-[#A4161A] hover:text-white transition-colors cursor-pointer"
           >
-            {copied ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 text-gray-500" />
-            )}
-            <span>
-              {copied
-                ? lang === 'ne'
-                  ? 'कपी भयो!'
-                  : 'Copied!'
-                : lang === 'ne'
-                  ? 'पूरा सन्देश कपी'
-                  : 'Copy Full Message'}
-            </span>
+            <Share2 className="h-3.5 w-3.5" />
+            <span>{lang === 'ne' ? 'थप एपहरू' : 'More Apps'}</span>
           </button>
-        </div>
-      )}
+        )}
+        <a
+          href={waHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-[#15803D] hover:bg-emerald-600 hover:text-white hover:border-emerald-600 transition-colors"
+        >
+          <WhatsAppShareIcon className="h-3.5 w-3.5" />
+          <span>WhatsApp</span>
+        </a>
+        <a
+          href={fbHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-[#1877F2] hover:bg-[#1877F2] hover:text-white hover:border-[#1877F2] transition-colors"
+        >
+          <Facebook className="h-3.5 w-3.5" />
+          <span>Facebook</span>
+        </a>
+        <a
+          href={tgHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:bg-[#0284C7] hover:text-white hover:border-[#0284C7] transition-colors"
+        >
+          <Send className="h-3.5 w-3.5" />
+          <span>Telegram</span>
+        </a>
+        <a
+          href={mailHref}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-200 transition-colors"
+        >
+          <Mail className="h-3.5 w-3.5" />
+          <span>Email</span>
+        </a>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5 text-emerald-600" />
+          ) : (
+            <Copy className="h-3.5 w-3.5 text-gray-500" />
+          )}
+          <span>{copied ? (lang === 'ne' ? 'कपी भयो!' : 'Copied!') : lang === 'ne' ? 'कपी' : 'Copy'}</span>
+        </button>
+      </div>
     </div>
   );
 }
@@ -243,11 +185,13 @@ export function CommunityVoiceSection({
 }) {
   const { lang } = useLanguage();
   const location = useLocation();
+  const railRef = useRef<HTMLDivElement>(null);
   const [voiceConfig, setVoiceConfig] = useState<CommunityVoiceConfig>(DEFAULT_VOICE_CONFIG);
   const [voices, setVoices] = useState<CommunityVoiceItem[]>([]);
   const [voicesLoading, setVoicesLoading] = useState(true);
-  const [openShareId, setOpenShareId] = useState<string | null>(null);
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [selectedVoice, setSelectedVoice] = useState<CommunityVoiceItem | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -267,19 +211,44 @@ export function CommunityVoiceSection({
     };
   }, []);
 
+  const updateScrollButtons = () => {
+    const el = railRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+
+  useEffect(() => {
+    updateScrollButtons();
+    const timer = window.setTimeout(updateScrollButtons, 150);
+    window.addEventListener('resize', updateScrollButtons);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', updateScrollButtons);
+    };
+  }, [voices.length, voicesLoading]);
+
   useEffect(() => {
     if (voicesLoading || !location.hash.startsWith('#voice-')) return;
     const hashVoiceId = decodeURIComponent(location.hash.slice('#voice-'.length));
-    const el = document.getElementById(`voice-${hashVoiceId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setHighlightedId(hashVoiceId);
-      const timer = window.setTimeout(() => setHighlightedId(null), 3500);
-      return () => window.clearTimeout(timer);
+    const found = voices.find((v) => v.id === hashVoiceId);
+    if (found) {
+      const cardEl = document.getElementById(`voice-${found.id}`);
+      if (cardEl) {
+        cardEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+      setSelectedVoice(found);
     }
-  }, [voicesLoading, location.hash, voices.length]);
+  }, [voicesLoading, location.hash, voices]);
 
   if (!voiceConfig.show_section) return null;
+
+  const slideBy = (direction: -1 | 1) => {
+    const el = railRef.current;
+    if (!el) return;
+    const step = Math.max(260, Math.round(el.clientWidth * 0.78));
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  };
 
   const sectionBgClass =
     voiceConfig.card_theme === 'warm'
@@ -287,13 +256,6 @@ export function CommunityVoiceSection({
       : voiceConfig.card_theme === 'crimson'
         ? 'bg-gradient-to-b from-[#FDF2F2] via-[#FFF8F8] to-white'
         : 'bg-gradient-to-b from-[#FAF7F5] to-white';
-
-  const gridClass =
-    voiceConfig.layout_style === 'list'
-      ? 'grid grid-cols-1 gap-5 max-w-4xl'
-      : voiceConfig.columns === 2
-        ? 'grid grid-cols-1 md:grid-cols-2 gap-6'
-        : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6';
 
   const eyebrowText = lang === 'ne' ? voiceConfig.eyebrow_ne : voiceConfig.eyebrow_en;
   const headingText = lang === 'ne' ? voiceConfig.heading_ne : voiceConfig.heading_en;
@@ -306,150 +268,259 @@ export function CommunityVoiceSection({
       id={id}
       className={`scroll-mt-28 border-b border-gray-200 ${sectionBgClass} ${className}`}
     >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-8">
-        <div className="max-w-2xl space-y-2.5">
-          {eyebrowText && (
-            <div className="inline-flex items-center gap-2 text-sm font-bold text-[#A4161A]">
-              <Quote className="h-5 w-5" aria-hidden="true" />
-              <span>{eyebrowText}</span>
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 sm:py-11 space-y-5">
+        {/* Compact Header + Left/Right Slide Arrows */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="max-w-2xl space-y-1">
+            {eyebrowText && (
+              <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#A4161A]">
+                <Quote className="h-4 w-4" aria-hidden="true" />
+                <span>{eyebrowText}</span>
+              </div>
+            )}
+            {headingText && (
+              <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#1F242D] leading-tight text-balance">
+                {headingText}
+              </h2>
+            )}
+            {subheadingText && (
+              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed line-clamp-2">
+                {subheadingText}
+              </p>
+            )}
+          </div>
+
+          {voices.length > 1 && (
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden sm:inline text-xs font-medium text-gray-400">
+                {lang === 'ne' ? 'दायाँ-बायाँ सार्नुहोस्' : 'Slide to view all'}
+              </span>
+              <button
+                type="button"
+                onClick={() => slideBy(-1)}
+                disabled={!canScrollLeft}
+                aria-label={lang === 'ne' ? 'अघिल्लो सन्देश' : 'Slide left'}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] shadow-2xs transition-colors hover:border-[#A4161A] hover:text-[#A4161A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => slideBy(1)}
+                disabled={!canScrollRight}
+                aria-label={lang === 'ne' ? 'अर्को सन्देश' : 'Slide right'}
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-300 bg-white text-[#1F242D] shadow-2xs transition-colors hover:border-[#A4161A] hover:text-[#A4161A] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
-          )}
-          {headingText && (
-            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-[#1F242D] leading-tight text-balance">
-              {headingText}
-            </h2>
-          )}
-          {subheadingText && (
-            <p className="text-sm sm:text-base text-gray-600 leading-relaxed">
-              {subheadingText}
-            </p>
           )}
         </div>
 
         {voicesLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="flex gap-4 overflow-hidden">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-56 rounded-2xl bg-gray-100 animate-pulse" />
+              <div
+                key={i}
+                className="h-36 w-[275px] sm:w-[310px] shrink-0 rounded-xl bg-gray-100 animate-pulse"
+              />
             ))}
           </div>
         ) : voices.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-red-200 bg-white/80 px-6 py-10 text-center space-y-2">
-            <Quote className="h-8 w-8 mx-auto text-[#D62828]/45" aria-hidden="true" />
-            <p className="font-display text-lg font-bold text-[#1F242D]">
+          <div className="rounded-xl border border-dashed border-red-200 bg-white/80 px-5 py-6 text-center space-y-1">
+            <p className="font-display text-sm sm:text-base font-bold text-[#1F242D]">
               {emptyTitleText}
             </p>
-            <p className="text-sm text-gray-600 max-w-md mx-auto">
+            <p className="text-xs sm:text-sm text-gray-600 max-w-md mx-auto">
               {emptyDescText}
             </p>
           </div>
         ) : (
-          <div className={gridClass}>
-            {voices.map((voice, index) => {
-              const isSpotlightLead =
-                voiceConfig.layout_style === 'spotlight' &&
-                index === 0 &&
-                voices.length > 1;
-              const cardAccent =
-                voiceConfig.card_theme === 'crimson'
-                  ? 'border-[#A4161A]/30 bg-white'
-                  : voiceConfig.card_theme === 'warm'
-                    ? 'border-amber-200/80 bg-white'
-                    : 'border-gray-200 bg-white';
-              const isHighlighted = highlightedId === voice.id;
-              return (
-                <article
-                  key={voice.id}
-                  id={`voice-${voice.id}`}
-                  className={`flex flex-col justify-between rounded-2xl border p-6 shadow-xs transition-all hover:shadow-md scroll-mt-28 ${
-                    isSpotlightLead
-                      ? voiceConfig.columns === 2
-                        ? 'md:col-span-2'
-                        : 'md:col-span-2 lg:col-span-3'
-                      : ''
-                  } ${
-                    voice.featured
-                      ? 'border-[#D62828]/35 bg-gradient-to-b from-red-50/55 via-white to-white ring-1 ring-[#D62828]/10'
-                      : cardAccent
-                  } ${isHighlighted ? 'ring-2 ring-[#A4161A] shadow-md' : ''}`}
-                >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <Quote className="h-7 w-7 text-[#D62828]/75 shrink-0" aria-hidden="true" />
-                      {voice.featured && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#A4161A]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#A4161A]">
-                          <Star className="h-3 w-3 fill-[#D62828] text-[#D62828]" aria-hidden="true" />
-                          {lang === 'ne' ? 'प्रमुख' : 'Featured'}
-                        </span>
-                      )}
-                    </div>
-                    <p
-                      className={`text-[#1F242D] leading-relaxed whitespace-pre-line ${
-                        isSpotlightLead ? 'text-base sm:text-lg font-medium' : 'text-sm sm:text-[15px]'
-                      }`}
-                    >
-                      &ldquo;{voice.quote}&rdquo;
-                    </p>
-                  </div>
-
-                  <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      {voiceConfig.show_photos &&
-                        (voice.photo_url && isSafeImageUrl(voice.photo_url) ? (
-                          <img
-                            src={voice.photo_url}
-                            alt={voice.name}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="h-12 w-12 rounded-full object-cover object-top border-2 border-[#D62828]/30 shrink-0"
-                          />
-                        ) : (
-                          <div className="h-12 w-12 rounded-full bg-red-50 border-2 border-[#D62828]/25 flex items-center justify-center font-display text-sm font-extrabold text-[#A4161A] shrink-0">
-                            {getInitials(voice.name)}
+          <div className="space-y-1.5">
+            {/* Horizontal Manual Left-to-Right Sliding Rail */}
+            <div
+              ref={railRef}
+              onScroll={updateScrollButtons}
+              className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-3.5 sm:gap-4 pb-2 scroll-smooth"
+              style={{ scrollbarWidth: 'thin' }}
+              role="region"
+              aria-label={lang === 'ne' ? 'समुदायको आवाज सूची' : 'Community Voice slider'}
+            >
+              {voices.map((voice) => {
+                const cardAccent =
+                  voiceConfig.card_theme === 'crimson'
+                    ? 'border-[#A4161A]/25 bg-white'
+                    : voiceConfig.card_theme === 'warm'
+                      ? 'border-amber-200/80 bg-white'
+                      : 'border-gray-200 bg-white';
+                return (
+                  <article
+                    key={voice.id}
+                    id={`voice-${voice.id}`}
+                    className={`snap-start shrink-0 w-[268px] sm:w-[300px] lg:w-[320px] flex flex-col justify-between rounded-xl border p-4 shadow-2xs transition-all hover:shadow-sm ${
+                      voice.featured
+                        ? 'border-[#D62828]/40 bg-gradient-to-b from-red-50/60 to-white'
+                        : cardAccent
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {voiceConfig.show_photos &&
+                            (voice.photo_url && isSafeImageUrl(voice.photo_url) ? (
+                              <img
+                                src={voice.photo_url}
+                                alt={voice.name}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="h-9 w-9 rounded-full object-cover object-top border border-[#D62828]/30 shrink-0"
+                              />
+                            ) : (
+                              <div className="h-9 w-9 rounded-full bg-red-50 border border-[#D62828]/25 flex items-center justify-center font-display text-xs font-extrabold text-[#A4161A] shrink-0">
+                                {getInitials(voice.name)}
+                              </div>
+                            ))}
+                          <div className="min-w-0">
+                            <h3 className="font-display text-sm font-bold text-[#1F242D] leading-tight truncate">
+                              {voice.name}
+                            </h3>
+                            {(voice.role_title || voice.organization) && (
+                              <p className="text-[11px] text-gray-500 leading-tight truncate">
+                                {[voice.role_title, voice.organization].filter(Boolean).join(' · ')}
+                              </p>
+                            )}
                           </div>
-                        ))}
-                      <div className="min-w-0 flex-1">
-                        <h3 className="font-display text-sm sm:text-base font-bold text-[#1F242D] leading-snug truncate">
-                          {voice.name}
-                        </h3>
-                        {(voice.role_title || voice.organization) && (
-                          <p className="text-xs text-gray-600 leading-snug line-clamp-2">
-                            {[voice.role_title, voice.organization].filter(Boolean).join(' · ')}
-                          </p>
-                        )}
-                        {voice.profile_url && isSafeHttpUrl(voice.profile_url) && (
-                          <a
-                            href={voice.profile_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#0A66C2] hover:underline"
-                          >
-                            {lang === 'ne' ? 'प्रोफाइल हेर्नुहोस्' : 'View Profile'}
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
+                        </div>
+                        {voice.featured && (
+                          <Star
+                            className="h-3.5 w-3.5 fill-[#D62828] text-[#D62828] shrink-0"
+                            aria-label={lang === 'ne' ? 'प्रमुख' : 'Featured'}
+                          />
                         )}
                       </div>
+
+                      <p className="text-xs sm:text-[13px] text-[#2A303A] leading-relaxed line-clamp-3">
+                        &ldquo;{voice.quote}&rdquo;
+                      </p>
                     </div>
 
-                    {voiceConfig.show_share_buttons && (
-                      <VoiceShareMenu
-                        voice={voice}
-                        lang={lang}
-                        shareBasePath={shareBasePath}
-                        isOpen={openShareId === voice.id}
-                        onToggle={() =>
-                          setOpenShareId((curr) => (curr === voice.id ? null : voice.id))
-                        }
-                        onClose={() => setOpenShareId(null)}
-                      />
-                    )}
-                  </div>
-                </article>
-              );
-            })}
+                    <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedVoice(voice)}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#A4161A] hover:underline underline-offset-2 cursor-pointer"
+                      >
+                        <span>{lang === 'ne' ? 'थप हेर्नुहोस्' : 'See more'}</span>
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+
+                      {voiceConfig.show_share_buttons && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedVoice(voice)}
+                          aria-label={
+                            lang === 'ne'
+                              ? `${voice.name} को सन्देश सेयर गर्नुहोस्`
+                              : `Share ${voice.name}'s message`
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-[11px] font-semibold text-gray-600 hover:border-[#A4161A]/40 hover:bg-red-50 hover:text-[#A4161A] transition-colors cursor-pointer"
+                        >
+                          <Share2 className="h-3 w-3" aria-hidden="true" />
+                          <span>{lang === 'ne' ? 'सेयर' : 'Share'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {voices.length > 1 && (
+              <p className="sm:hidden text-center text-[11px] text-gray-400">
+                {lang === 'ne'
+                  ? 'सबै सन्देश हेर्न दायाँ-बायाँ स्वाइप गर्नुहोस्'
+                  : 'Swipe left or right to see more voices'}
+              </p>
+            )}
           </div>
         )}
       </div>
+
+      {/* Full Community Voice Detail & Direct Share Pop-up */}
+      <Dialog
+        open={Boolean(selectedVoice)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedVoice(null);
+        }}
+      >
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          {selectedVoice && (
+            <>
+              <DialogHeader>
+                <div className="flex items-center gap-3 pr-6">
+                  {voiceConfig.show_photos &&
+                    (selectedVoice.photo_url && isSafeImageUrl(selectedVoice.photo_url) ? (
+                      <img
+                        src={selectedVoice.photo_url}
+                        alt={selectedVoice.name}
+                        referrerPolicy="no-referrer"
+                        className="h-14 w-14 rounded-full object-cover object-top border-2 border-[#D62828]/30 shrink-0"
+                      />
+                    ) : (
+                      <div className="h-14 w-14 rounded-full bg-red-50 border-2 border-[#D62828]/25 flex items-center justify-center font-display text-base font-extrabold text-[#A4161A] shrink-0">
+                        {getInitials(selectedVoice.name)}
+                      </div>
+                    ))}
+                  <div className="min-w-0 text-left">
+                    <DialogTitle className="text-lg font-bold text-[#1F242D] leading-snug">
+                      {selectedVoice.name}
+                    </DialogTitle>
+                    {(selectedVoice.role_title || selectedVoice.organization) && (
+                      <DialogDescription className="text-xs sm:text-sm text-gray-600 mt-0.5">
+                        {[selectedVoice.role_title, selectedVoice.organization]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </DialogDescription>
+                    )}
+                  </div>
+                </div>
+              </DialogHeader>
+
+              <div className="space-y-5 pt-2">
+                <div className="rounded-xl border border-red-100 bg-[#FAF7F5] p-4 sm:p-5 space-y-2">
+                  <Quote className="h-5 w-5 text-[#A4161A]/70" aria-hidden="true" />
+                  <p className="text-sm sm:text-[15px] text-[#1F242D] leading-relaxed whitespace-pre-line">
+                    &ldquo;{selectedVoice.quote}&rdquo;
+                  </p>
+                </div>
+
+                {selectedVoice.profile_url && isSafeHttpUrl(selectedVoice.profile_url) && (
+                  <a
+                    href={selectedVoice.profile_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0A66C2] hover:underline"
+                  >
+                    <span>{lang === 'ne' ? 'प्रोफाइल हेर्नुहोस्' : 'View Profile'}</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+
+                {voiceConfig.show_share_buttons && (
+                  <div className="border-t border-gray-100 pt-4">
+                    <VoiceShareActionsInline
+                      voice={selectedVoice}
+                      lang={lang}
+                      shareBasePath={shareBasePath}
+                    />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
