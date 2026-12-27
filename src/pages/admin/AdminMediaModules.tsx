@@ -856,55 +856,46 @@ export function AdminGalleryPage() {
 const EXPLORE_PORTAL_CARD_DEFS: Array<{
   route: string;
   label: string;
-  defaultImage: string;
   description: string;
 }> = [
   {
     route: '/donors',
     label: 'Find Donors',
-    defaultImage: '/src/assets/images/portal_blood_donors_1797769397643.jpg',
     description: 'Primary wide card linking to the blood donor directory and emergency request form.',
   },
   {
     route: '/donor-register',
     label: 'Become a Donor',
-    defaultImage: '/src/assets/images/donor_community_avatar_1797585674080.jpg',
     description: 'Voluntary donor registration card.',
   },
   {
     route: '/hospitals',
     label: 'Hospitals, Blood Banks & Red Cross',
-    defaultImage: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
     description: 'Verified Nepal hospitals, blood banks, and NRCS Red Cross directory card.',
   },
   {
     route: '/ambulances',
     label: 'Emergency Ambulances',
-    defaultImage: '/src/assets/images/portal_ambulance_nepal_1797769399385.jpg',
     description: '24/7 ambulance contact directory card.',
   },
   {
     route: '/campaigns',
     label: 'Blood Drives & Campaigns',
-    defaultImage: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
     description: 'Upcoming and completed donation camps card.',
   },
   {
     route: '/gallery',
     label: 'Photo Gallery',
-    defaultImage: '/src/assets/images/portal_gallery_community_1797769400368.jpg',
     description: 'Community photo collection card.',
   },
   {
     route: '/fundraising',
     label: 'Fundraising & Support',
-    defaultImage: '/src/assets/images/portal_fundraising_care_1797769400587.jpg',
     description: 'Donations and verified patient assistance card.',
   },
   {
     route: '/blogs',
     label: 'Awareness & Health Blogs',
-    defaultImage: '/src/assets/images/blog_blood_science_1797585674387.jpg',
     description: 'Health articles and donation awareness card.',
   },
 ];
@@ -994,7 +985,7 @@ export function AdminPortalImagesPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {EXPLORE_PORTAL_CARD_DEFS.map((def) => {
             const customUrl = String(images[def.route] || '').trim();
-            const previewUrl = customUrl && isSafeImageUrl(customUrl) ? customUrl : def.defaultImage;
+            const previewUrl = customUrl && isSafeImageUrl(customUrl) ? customUrl : '';
             const isUploading = uploadingRoute === def.route;
             return (
               <Card key={def.route}>
@@ -1006,18 +997,27 @@ export function AdminPortalImagesPage() {
                   <p className="text-xs text-gray-500">{def.description}</p>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-100">
-                    <img
-                      src={previewUrl}
-                      alt={def.label}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
+                  <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center">
+                    {previewUrl ? (
+                      <img
+                        src={previewUrl}
+                        alt={def.label}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center gap-1.5 text-gray-400 text-xs p-4 text-center">
+                        <ImagePlus className="h-6 w-6" />
+                        <span>No custom photo uploaded yet</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-2">
                     <label className="text-xs font-semibold text-gray-700 block">
-                      Custom Image URL (leave blank to use default photo)
+                      Custom Image URL
                     </label>
                     <Input
                       placeholder="https://example.com/photo.jpg"

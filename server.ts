@@ -659,44 +659,7 @@ function createInitialDb(): LbcDatabase {
     visitors_real_tracked: false,
     visitors_reset_v2: true,
     email_notifications: [],
-    hero_slides: [
-      {
-        id: 'slide-1',
-        image_url: '/src/assets/images/hero_blood_donation_1797585672105.jpg',
-        alt_text: 'Voluntary blood donors and nurses at a Laxmi Blood Connect camp',
-        display_order: 1,
-        is_active: true,
-        created_at: '2025-01-01T00:00:00.000Z',
-        updated_at: '2025-01-01T00:00:00.000Z',
-      },
-      {
-        id: 'slide-2',
-        image_url: '/src/assets/images/campaign_community_drive_1797585672551.jpg',
-        alt_text: 'University campus blood donation mobilization drive in Nepal',
-        display_order: 2,
-        is_active: true,
-        created_at: '2025-01-01T00:00:00.000Z',
-        updated_at: '2025-01-01T00:00:00.000Z',
-      },
-      {
-        id: 'slide-3',
-        image_url: '/src/assets/images/hospital_blood_center_1797585672584.jpg',
-        alt_text: 'Modern hospital blood bank storage and cross-matching laboratory',
-        display_order: 3,
-        is_active: true,
-        created_at: '2025-01-01T00:00:00.000Z',
-        updated_at: '2025-01-01T00:00:00.000Z',
-      },
-      {
-        id: 'slide-4',
-        image_url: '/src/assets/images/blog_blood_science_1797585674387.jpg',
-        alt_text: 'Clinical blood screening and diagnostic laboratory testing',
-        display_order: 4,
-        is_active: true,
-        created_at: '2025-01-01T00:00:00.000Z',
-        updated_at: '2025-01-01T00:00:00.000Z',
-      },
-    ],
+    hero_slides: [],
     gallery_photos: [],
     admin_activity_logs: [],
     file_registry: {},
@@ -741,8 +704,16 @@ function loadDb(): LbcDatabase {
     changed = true;
   }
   if (!Array.isArray(parsed.hero_slides)) {
-    parsed.hero_slides = createInitialDb().hero_slides || [];
+    parsed.hero_slides = [];
     changed = true;
+  } else {
+    const cleanedSlides = parsed.hero_slides.filter(
+      (s) => !String(s?.image_url || '').trim().startsWith('/src/assets/images/')
+    );
+    if (cleanedSlides.length !== parsed.hero_slides.length) {
+      parsed.hero_slides = cleanedSlides;
+      changed = true;
+    }
   }
   if (!Array.isArray(parsed.gallery_photos)) {
     parsed.gallery_photos = [];

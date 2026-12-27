@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
+import { compressImageForUpload, isLegacyDefaultAssetUrl } from '@/src/lib/imageOptimize';
 import { ALL_VERIFIED_NEPAL_FACILITIES } from '@/src/constants/verifiedNepalFacilities';
 import type {
   AdminActivityLog,
@@ -46,7 +47,114 @@ export function getMemoryAuthToken(): string | null {
 
 const responseCache = new Map<string, { data: unknown; expiresAt: number }>();
 const inflightRequests = new Map<string, Promise<unknown>>();
-const SNAPSHOT_PREFIX = 'lbc_snap_v1_';
+const SNAPSHOT_PREFIX = 'lbc_snap_v2_';
+const LEGACY_SNAPSHOT_PREFIX = 'lbc_snap_v1_';
+
+// Drop legacy v1 snapshots that could contain old bundled default placeholder photos
+if (typeof window !== 'undefined') {
+  try {
+    for (const k of Object.keys(window.localStorage)) {
+      if (k.startsWith(LEGACY_SNAPSHOT_PREFIX)) {
+        window.localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+const DEFAULT_COMMUNITY_VOICE_CONFIG: CommunityVoiceConfig = {
+  show_section: true,
+  eyebrow_en: 'Community Voice',
+  eyebrow_ne: 'समुदायको आवाज',
+  heading_en: 'What People Say About Us',
+  heading_ne: 'लक्ष्मी ब्लड कनेक्ट्सबारे सकारात्मक विचारहरू',
+  subheading_en: 'Positive words and encouragement shared about Laxmi Blood Connects.',
+  subheading_ne: 'लक्ष्मी ब्लड कनेक्ट्सको मानवीय सेवाबारे व्यक्त गरिएका सकारात्मक विचार र शुभेच्छाहरू।',
+  empty_title_en: 'Community Voices Coming Soon',
+  empty_title_ne: 'समुदायको आवाज चाँडै थपिँदैछ',
+  empty_desc_en: 'Positive messages and endorsements published by our team will be featured here.',
+  empty_desc_ne: 'प्रशासक प्यानलबाट प्रकाशित गरिएका सकारात्मक सन्देशहरू यहाँ देखिनेछन्।',
+  layout_style: 'grid',
+  columns: 3,
+  card_theme: 'classic',
+  show_share_buttons: true,
+  show_photos: true,
+};
+
+function parseCommunityVoicesValue(raw: unknown): {
+  config: CommunityVoiceConfig;
+  voices: CommunityVoiceItem[];
+} {
+  const normalizeConfig = (cRaw: unknown): CommunityVoiceConfig => {
+    const src = (cRaw && typeof cRaw === 'object' ? cRaw : {}) as Partial<CommunityVoiceConfig>;
+    return {
+      show_section: src.show_section !== false,
+      eyebrow_en: typeof src.eyebrow_en === 'string' ? src.eyebrow_en.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.eyebrow_en,
+      eyebrow_ne: typeof src.eyebrow_ne === 'string' ? src.eyebrow_ne.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.eyebrow_ne,
+      heading_en: typeof src.heading_en === 'string' ? src.heading_en.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.heading_en,
+      heading_ne: typeof src.heading_ne === 'string' ? src.heading_ne.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.heading_ne,
+      subheading_en: typeof src.subheading_en === 'string' ? src.subheading_en.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.subheading_en,
+      subheading_ne: typeof src.subheading_ne === 'string' ? src.subheading_ne.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.subheading_ne,
+      empty_title_en: typeof src.empty_title_en === 'string' ? src.empty_title_en.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.empty_title_en,
+      empty_title_ne: typeof src.empty_title_ne === 'string' ? src.empty_title_ne.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.empty_title_ne,
+      empty_desc_en: typeof src.empty_desc_en === 'string' ? src.empty_desc_en.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.empty_desc_en,
+      empty_desc_ne: typeof src.empty_desc_ne === 'string' ? src.empty_desc_ne.trim() : DEFAULT_COMMUNITY_VOICE_CONFIG.empty_desc_ne,
+      layout_style: src.layout_style === 'list' || src.layout_style === 'spotlight' ? src.layout_style : 'grid',
+      columns: Number(src.columns) === 2 ? 2 : 3,
+      card_theme: src.card_theme === 'warm' || src.card_theme === 'crimson' ? src.card_theme : 'classic',
+      show_share_buttons: src.show_share_buttons !== false,
+      show_photos: src.show_photos !== false,
+    };
+  };
+
+  const normalizeVoices = (vRaw: unknown): CommunityVoiceItem[] => {
+    if (!Array.isArray(vRaw)) return [];
+    return vRaw
+      .map((item, idx) => {
+        const entry = (item || {}) as Partial<CommunityVoiceItem>;
+        return {
+          id: String(entry.id || `voice-${idx + 1}`).trim(),
+          name: String(entry.name || '').trim(),
+          role_title: String(entry.role_title || '').trim(),
+          organization: String(entry.organization || '').trim(),
+          quote: String(entry.quote || '').trim(),
+          photo_url: String(entry.photo_url || '').trim(),
+          profile_url: String(entry.profile_url || '').trim(),
+          featured: Boolean(entry.featured),
+          display_order: Number.isFinite(Number(entry.display_order))
+            ? Number(entry.display_order)
+            : idx + 1,
+          is_published: entry.is_published !== false,
+          created_at: String(entry.created_at || new Date().toISOString()),
+          updated_at: entry.updated_at ? String(entry.updated_at) : undefined,
+        };
+      })
+      .filter((v) => v.name && v.quote && v.is_published !== false)
+      .sort((a, b) => a.display_order - b.display_order || b.created_at.localeCompare(a.created_at));
+  };
+
+  if (!raw) return { config: DEFAULT_COMMUNITY_VOICE_CONFIG, voices: [] };
+  if (Array.isArray(raw)) {
+    return { config: DEFAULT_COMMUNITY_VOICE_CONFIG, voices: normalizeVoices(raw) };
+  }
+  const obj = raw as { config?: unknown; voices?: unknown };
+  return {
+    config: normalizeConfig(obj.config),
+    voices: normalizeVoices(obj.voices),
+  };
+}
+
+function sanitizeHomepageMedia<T extends Record<string, any>>(payload: T): T {
+  if (!payload || typeof payload !== 'object') return payload;
+  const cleanedSlides = Array.isArray(payload.hero_slides)
+    ? payload.hero_slides.filter((s: any) => s && !isLegacyDefaultAssetUrl(s.image_url))
+    : payload.hero_slides;
+  return {
+    ...payload,
+    hero_slides: cleanedSlides,
+  };
+}
 
 function readSnapshot<T>(persistKey: string, maxAgeMs: number): T | null {
   try {
@@ -73,9 +181,19 @@ function writeSnapshot<T>(persistKey: string, data: T): void {
 }
 
 export function getCachedHomepageSnapshot(): any | null {
-  const mem = responseCache.get('homepage:v1');
+  const mem = responseCache.get('homepage:v2');
   if (mem?.data) return mem.data;
-  return readSnapshot('homepage', 15 * 60 * 1000);
+  const snap = readSnapshot<any>('homepage', 30 * 60 * 1000);
+  return snap ? sanitizeHomepageMedia(snap) : null;
+}
+
+export function getCachedCommunityVoicesSnapshot(): {
+  config: CommunityVoiceConfig;
+  voices: CommunityVoiceItem[];
+} | null {
+  const mem = responseCache.get('community_voices:public');
+  if (mem?.data) return mem.data as { config: CommunityVoiceConfig; voices: CommunityVoiceItem[] };
+  return readSnapshot('community_voices', 30 * 60 * 1000);
 }
 
 export function invalidatePublicCache(prefix?: string) {
@@ -83,7 +201,9 @@ export function invalidatePublicCache(prefix?: string) {
     responseCache.clear();
     try {
       for (const k of Object.keys(window.localStorage)) {
-        if (k.startsWith(SNAPSHOT_PREFIX)) window.localStorage.removeItem(k);
+        if (k.startsWith(SNAPSHOT_PREFIX) || k.startsWith(LEGACY_SNAPSHOT_PREFIX)) {
+          window.localStorage.removeItem(k);
+        }
       }
     } catch {
       // ignore
@@ -96,6 +216,13 @@ export function invalidatePublicCache(prefix?: string) {
   if (prefix.includes('homepage')) {
     try {
       window.localStorage.removeItem(SNAPSHOT_PREFIX + 'homepage');
+    } catch {
+      // ignore
+    }
+  }
+  if (prefix.includes('community_voices')) {
+    try {
+      window.localStorage.removeItem(SNAPSHOT_PREFIX + 'community_voices');
     } catch {
       // ignore
     }
@@ -154,12 +281,14 @@ export async function uploadFileToStorage(
   bucket: string,
   file: File
 ): Promise<string> {
+  const optimizedFile = await compressImageForUpload(file, bucket);
   if (isSupabaseConfigured && supabase) {
-    const ext = file.name.split('.').pop() || 'bin';
+    const ext = optimizedFile.name.split('.').pop() || 'bin';
     const filePath = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-    const { error } = await supabase.storage.from(bucket).upload(filePath, file, {
+    const { error } = await supabase.storage.from(bucket).upload(filePath, optimizedFile, {
       upsert: false,
-      contentType: file.type,
+      contentType: optimizedFile.type,
+      cacheControl: '31536000',
     });
     if (error) throw new Error(error.message);
     if (bucket === 'donation-receipts' || bucket === 'beneficiary-documents') {
@@ -173,15 +302,15 @@ export async function uploadFileToStorage(
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Failed to read selected file'));
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(optimizedFile);
   });
 
   const result = await apiFetch<{ url: string }>('/api/upload', {
     method: 'POST',
     body: JSON.stringify({
       bucket,
-      fileName: file.name,
-      mimeType: file.type,
+      fileName: optimizedFile.name,
+      mimeType: optimizedFile.type,
       base64Data,
     }),
   });
@@ -382,26 +511,29 @@ export const lbcApi = {
     if (isSupabaseConfigured && supabase) {
       const client = supabase;
       return cachedQuery(
-        'homepage:v1',
+        'homepage:v2',
         async () => {
-          const [settingsRes, donorsRes, partnersRes, campsRes, blogsRes, bensRes, teamRes, payRes, donRes, slidesRes, galleryRes, countsRes, visitorsRes, campCountRes] = await Promise.all([
-            client.from('site_settings').select('*'),
-            client.from('public_donors_view').select('*').eq('is_featured', true).limit(6),
-            client.from('partner_organizations').select('*').eq('is_published', true).order('display_order'),
-            client.from('campaigns').select('*').eq('is_published', true).order('event_date', { ascending: false }).limit(6),
-            client.from('blogs').select('*, blog_categories(name)').eq('status', 'approved').order('published_at', { ascending: false }).limit(3),
-            client.from('public_beneficiaries_view').select('*').limit(4),
-            client.from('team_members').select('*').eq('is_active', true).order('display_order'),
-            client.from('organization_payment_settings').select('*').eq('is_active', true).limit(1).maybeSingle(),
-            client.from('donations').select('id,donor_name,amount,payment_date,message').eq('status', 'verified').limit(4),
-            client.from('hero_slides').select('*').eq('is_active', true).order('display_order', { ascending: true }),
-            client.from('gallery_photos').select('*').eq('is_published', true).order('display_order', { ascending: true }).limit(6),
+          // Fetch only the 7 lightweight datasets actually rendered by the homepage shell
+          const [settingsRes, partnersRes, teamRes, slidesRes, countsRes, visitorsRes, campCountRes] = await Promise.all([
+            client.from('site_settings').select('key,value'),
+            client.from('partner_organizations').select('id,name,logo_url,website,partnership_category,description,display_order,is_published').eq('is_published', true).order('display_order'),
+            client.from('team_members').select('id,full_name,designation,profile_image,social_links,display_order,is_active').eq('is_active', true).order('display_order'),
+            client.from('hero_slides').select('id,image_url,alt_text,display_order,is_active').eq('is_active', true).order('display_order', { ascending: true }),
             client.rpc('get_public_portal_counts'),
             client.rpc('get_site_visitors'),
             client.from('campaigns').select('id', { count: 'exact', head: true }).eq('is_published', true),
           ]);
           const settingsObj: Record<string, any> = {};
           for (const row of settingsRes.data || []) settingsObj[row.key] = row.value;
+
+          // Prime community_voices cache directly from the already-fetched site_settings row (zero extra round-trip)
+          const parsedVoices = parseCommunityVoicesValue(settingsObj.community_voices);
+          responseCache.set('community_voices:public', {
+            data: parsedVoices,
+            expiresAt: Date.now() + 60 * 1000,
+          });
+          writeSnapshot('community_voices', parsedVoices);
+
           const impactCfg = (settingsObj.impact_counters || {}) as { base_campaigns?: number; base_cases_solved?: number };
           const baseCampaignsCfg = Math.max(0, Number(impactCfg.base_campaigns || 0) || 0);
           const baseCasesSolvedCfg = Math.max(0, Number(impactCfg.base_cases_solved || 0) || 0);
@@ -417,13 +549,7 @@ export const lbcApi = {
             )
           );
 
-          const camps = (campsRes.data || []).map((c: any) => ({
-            ...c,
-            blood_units_collected: 0,
-            units_verified: false,
-            collaborating_partners: Array.isArray(c.collaborating_partners) ? c.collaborating_partners : [],
-          })) as Campaign[];
-          const rawCampaignsCount = typeof campCountRes?.count === 'number' ? campCountRes.count : camps.length;
+          const rawCampaignsCount = typeof campCountRes?.count === 'number' ? campCountRes.count : 0;
 
           let requestSummary: BloodRequestSummary = {
             pending: 0,
@@ -438,7 +564,7 @@ export const lbcApi = {
             base_cases_solved: baseCasesSolvedCfg,
             total_mobilized: totalMobilizedCfg,
           };
-          let totalVerifiedDonors = (donorsRes.data || []).length;
+          let totalVerifiedDonors = 0;
 
           if (!countsRes.error && countsRes.data && typeof countsRes.data === 'object') {
             const c = countsRes.data as Record<string, any>;
@@ -470,14 +596,17 @@ export const lbcApi = {
               base_cases_solved: effectiveBaseCases,
               total_mobilized: totalMobilizedCfg,
             };
-            totalVerifiedDonors = Number(c.verified_donors ?? totalVerifiedDonors);
+            totalVerifiedDonors = Number(c.verified_donors ?? 0);
           } else {
-            // Fallback before RPC is applied: keep request details private (donor count only)
             const donorCountRes = await client
               .from('public_donors_view')
-              .select('*', { count: 'exact', head: true });
+              .select('id', { count: 'exact', head: true });
             if (typeof donorCountRes.count === 'number') totalVerifiedDonors = donorCountRes.count;
           }
+
+          const cleanSlides = (slidesRes.error ? [] : ((slidesRes.data || []) as HeroSlide[])).filter(
+            (s) => !isLegacyDefaultAssetUrl(s.image_url)
+          );
 
           return {
             site_settings: settingsObj as SiteSettings,
@@ -489,32 +618,49 @@ export const lbcApi = {
               blood_requests_fulfilled: requestSummary.fulfilled,
               blood_requests_total: requestSummary.total_handled,
               blood_units_collected: 0,
-              active_campaigns: camps.filter((c) => c.status !== 'completed').length,
-              completed_campaigns: camps.filter((c) => c.status === 'completed').length,
+              active_campaigns: 0,
+              completed_campaigns: 0,
               total_campaigns: requestSummary.total_campaigns ?? baseCampaignsCfg + rawCampaignsCount,
               raw_campaigns: requestSummary.raw_campaigns ?? rawCampaignsCount,
               base_campaigns: requestSummary.base_campaigns ?? baseCampaignsCfg,
               base_cases_solved: requestSummary.base_cases_solved ?? baseCasesSolvedCfg,
               total_mobilized: requestSummary.total_mobilized ?? totalMobilizedCfg,
-              verified_donations_npr: (donRes.data || []).reduce((s, d: any) => s + Number(d.amount || 0), 0),
+              verified_donations_npr: 0,
             },
-            featured_donors: (donorsRes.data || []) as Donor[],
+            featured_donors: [] as Donor[],
             partners: (partnersRes.data || []) as PartnerOrganization[],
-            campaigns: camps,
-            blogs: (blogsRes.data || []).map((b: any) => ({ ...b, category_name: b.blog_categories?.name || 'General' })),
-            beneficiaries: (bensRes.data || []) as BeneficiaryApplication[],
+            campaigns: [] as Campaign[],
+            blogs: [] as BlogPost[],
+            beneficiaries: [] as BeneficiaryApplication[],
             team_members: (teamRes.data || []) as TeamMember[],
-            payment_settings: (payRes.data || {}) as OrganizationPaymentSettings,
-            verified_donations_recent: (donRes.data || []) as any[],
-            hero_slides: slidesRes.error ? [] : ((slidesRes.data || []) as HeroSlide[]),
-            gallery_preview: galleryRes.error ? [] : ((galleryRes.data || []) as GalleryPhoto[]),
+            payment_settings: {} as OrganizationPaymentSettings,
+            verified_donations_recent: [] as any[],
+            hero_slides: cleanSlides,
+            gallery_preview: [] as GalleryPhoto[],
           };
         },
-        20 * 1000,
+        30 * 1000,
         'homepage'
       );
     }
-    return cachedApiFetch('/api/public/homepage', 45 * 1000, 'homepage');
+    return cachedQuery(
+      '/api/public/homepage',
+      async () => {
+        const res = await apiFetch<any>('/api/public/homepage');
+        const cleaned = sanitizeHomepageMedia(res);
+        if (cleaned?.site_settings?.community_voices) {
+          const parsedVoices = parseCommunityVoicesValue(cleaned.site_settings.community_voices);
+          responseCache.set('community_voices:public', {
+            data: parsedVoices,
+            expiresAt: Date.now() + 60 * 1000,
+          });
+          writeSnapshot('community_voices', parsedVoices);
+        }
+        return cleaned;
+      },
+      45 * 1000,
+      'homepage'
+    );
   },
 
   async getVisitorsCount(): Promise<{ visitors_count: number }> {
@@ -3242,73 +3388,6 @@ export const lbcApi = {
 
   // Community Voice (Admin-Curated Section Config & Voices stored in site_settings.community_voices)
   async getCommunityVoices(): Promise<{ config: CommunityVoiceConfig; voices: CommunityVoiceItem[] }> {
-    const defaultConfig: CommunityVoiceConfig = {
-      show_section: true,
-      eyebrow_en: 'Community Voice',
-      eyebrow_ne: 'समुदायको आवाज',
-      heading_en: 'What People Say About Us',
-      heading_ne: 'लक्ष्मी ब्लड कनेक्ट्सबारे सकारात्मक विचारहरू',
-      subheading_en: 'Positive words and encouragement shared about Laxmi Blood Connects.',
-      subheading_ne: 'लक्ष्मी ब्लड कनेक्ट्सको मानवीय सेवाबारे व्यक्त गरिएका सकारात्मक विचार र शुभेच्छाहरू।',
-      empty_title_en: 'Community Voices Coming Soon',
-      empty_title_ne: 'समुदायको आवाज चाँडै थपिँदैछ',
-      empty_desc_en: 'Positive messages and endorsements published by our team will be featured here.',
-      empty_desc_ne: 'प्रशासक प्यानलबाट प्रकाशित गरिएका सकारात्मक सन्देशहरू यहाँ देखिनेछन्।',
-      layout_style: 'grid',
-      columns: 3,
-      card_theme: 'classic',
-      show_share_buttons: true,
-      show_photos: true,
-    };
-
-    const normalizeConfig = (raw: unknown): CommunityVoiceConfig => {
-      const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<CommunityVoiceConfig>;
-      return {
-        show_section: src.show_section !== false,
-        eyebrow_en: typeof src.eyebrow_en === 'string' ? src.eyebrow_en.trim() : defaultConfig.eyebrow_en,
-        eyebrow_ne: typeof src.eyebrow_ne === 'string' ? src.eyebrow_ne.trim() : defaultConfig.eyebrow_ne,
-        heading_en: typeof src.heading_en === 'string' ? src.heading_en.trim() : defaultConfig.heading_en,
-        heading_ne: typeof src.heading_ne === 'string' ? src.heading_ne.trim() : defaultConfig.heading_ne,
-        subheading_en: typeof src.subheading_en === 'string' ? src.subheading_en.trim() : defaultConfig.subheading_en,
-        subheading_ne: typeof src.subheading_ne === 'string' ? src.subheading_ne.trim() : defaultConfig.subheading_ne,
-        empty_title_en: typeof src.empty_title_en === 'string' ? src.empty_title_en.trim() : defaultConfig.empty_title_en,
-        empty_title_ne: typeof src.empty_title_ne === 'string' ? src.empty_title_ne.trim() : defaultConfig.empty_title_ne,
-        empty_desc_en: typeof src.empty_desc_en === 'string' ? src.empty_desc_en.trim() : defaultConfig.empty_desc_en,
-        empty_desc_ne: typeof src.empty_desc_ne === 'string' ? src.empty_desc_ne.trim() : defaultConfig.empty_desc_ne,
-        layout_style: src.layout_style === 'list' || src.layout_style === 'spotlight' ? src.layout_style : 'grid',
-        columns: Number(src.columns) === 2 ? 2 : 3,
-        card_theme: src.card_theme === 'warm' || src.card_theme === 'crimson' ? src.card_theme : 'classic',
-        show_share_buttons: src.show_share_buttons !== false,
-        show_photos: src.show_photos !== false,
-      };
-    };
-
-    const normalizeVoices = (raw: unknown): CommunityVoiceItem[] => {
-      if (!Array.isArray(raw)) return [];
-      return raw
-        .map((item, idx) => {
-          const entry = (item || {}) as Partial<CommunityVoiceItem>;
-          return {
-            id: String(entry.id || `voice-${idx + 1}`).trim(),
-            name: String(entry.name || '').trim(),
-            role_title: String(entry.role_title || '').trim(),
-            organization: String(entry.organization || '').trim(),
-            quote: String(entry.quote || '').trim(),
-            photo_url: String(entry.photo_url || '').trim(),
-            profile_url: String(entry.profile_url || '').trim(),
-            featured: Boolean(entry.featured),
-            display_order: Number.isFinite(Number(entry.display_order))
-              ? Number(entry.display_order)
-              : idx + 1,
-            is_published: entry.is_published !== false,
-            created_at: String(entry.created_at || new Date().toISOString()),
-            updated_at: entry.updated_at ? String(entry.updated_at) : undefined,
-          };
-        })
-        .filter((v) => v.name && v.quote && v.is_published !== false)
-        .sort((a, b) => a.display_order - b.display_order || b.created_at.localeCompare(a.created_at));
-    };
-
     if (isSupabaseConfigured && supabase) {
       const client = supabase;
       return cachedQuery(
@@ -3319,27 +3398,24 @@ export const lbcApi = {
             .select('value')
             .eq('key', 'community_voices')
             .maybeSingle();
-          if (error || !data?.value) return { config: defaultConfig, voices: [] };
-          if (Array.isArray(data.value)) {
-            return { config: defaultConfig, voices: normalizeVoices(data.value) };
-          }
-          const obj = data.value as { config?: unknown; voices?: unknown };
-          return {
-            config: normalizeConfig(obj.config),
-            voices: normalizeVoices(obj.voices),
-          };
+          if (error || !data?.value) return { config: DEFAULT_COMMUNITY_VOICE_CONFIG, voices: [] };
+          return parseCommunityVoicesValue(data.value);
         },
-        60 * 1000
+        60 * 1000,
+        'community_voices'
       );
     }
-    const res = await cachedApiFetch<{ config?: Partial<CommunityVoiceConfig>; voices?: CommunityVoiceItem[] }>(
-      '/api/community-voices',
-      60 * 1000
+    return cachedQuery(
+      'community_voices:public',
+      async () => {
+        const res = await apiFetch<{ config?: Partial<CommunityVoiceConfig>; voices?: CommunityVoiceItem[] }>(
+          '/api/community-voices'
+        );
+        return parseCommunityVoicesValue(res);
+      },
+      60 * 1000,
+      'community_voices'
     );
-    return {
-      config: normalizeConfig(res?.config),
-      voices: normalizeVoices(res?.voices),
-    };
   },
   async getAdminCommunityVoices(): Promise<{ config: CommunityVoiceConfig; voices: CommunityVoiceItem[] }> {
     const defaultConfig: CommunityVoiceConfig = {

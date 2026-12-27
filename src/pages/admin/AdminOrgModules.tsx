@@ -1158,16 +1158,15 @@ const EXPLORE_CUSTOMIZER_DEFS: Array<{
   label: string;
   titleKey: string;
   descKey: string;
-  defaultImage: string;
 }> = [
-  { route: '/donors', label: 'Find Blood Donors', titleKey: 'hub.donors.title', descKey: 'hub.donors.desc', defaultImage: '/src/assets/images/portal_blood_donors_1797769397643.jpg' },
-  { route: '/donor-register', label: 'Become a Donor', titleKey: 'hub.register.title', descKey: 'hub.register.desc', defaultImage: '/src/assets/images/donor_community_avatar_1797585674080.jpg' },
-  { route: '/hospitals', label: 'Hospitals & Blood Banks', titleKey: 'hub.hospitals.title', descKey: 'hub.hospitals.desc', defaultImage: '/src/assets/images/hospital_blood_center_1797585672584.jpg' },
-  { route: '/ambulances', label: 'Emergency Ambulances', titleKey: 'hub.ambulances.title', descKey: 'hub.ambulances.desc', defaultImage: '/src/assets/images/portal_ambulance_nepal_1797769399385.jpg' },
-  { route: '/campaigns', label: 'Blood Campaigns', titleKey: 'hub.campaigns.title', descKey: 'hub.campaigns.desc', defaultImage: '/src/assets/images/campaign_community_drive_1797585672551.jpg' },
-  { route: '/gallery', label: 'Photo Gallery', titleKey: 'hub.gallery.title', descKey: 'hub.gallery.desc', defaultImage: '/src/assets/images/portal_gallery_community_1797769400368.jpg' },
-  { route: '/fundraising', label: 'Fundraising & Relief', titleKey: 'hub.fundraising.title', descKey: 'hub.fundraising.desc', defaultImage: '/src/assets/images/portal_fundraising_care_1797769400587.jpg' },
-  { route: '/blogs', label: 'Health Blog & Guides', titleKey: 'hub.blogs.title', descKey: 'hub.blogs.desc', defaultImage: '/src/assets/images/blog_blood_science_1797585674387.jpg' },
+  { route: '/donors', label: 'Find Blood Donors', titleKey: 'hub.donors.title', descKey: 'hub.donors.desc' },
+  { route: '/donor-register', label: 'Become a Donor', titleKey: 'hub.register.title', descKey: 'hub.register.desc' },
+  { route: '/hospitals', label: 'Hospitals & Blood Banks', titleKey: 'hub.hospitals.title', descKey: 'hub.hospitals.desc' },
+  { route: '/ambulances', label: 'Emergency Ambulances', titleKey: 'hub.ambulances.title', descKey: 'hub.ambulances.desc' },
+  { route: '/campaigns', label: 'Blood Campaigns', titleKey: 'hub.campaigns.title', descKey: 'hub.campaigns.desc' },
+  { route: '/gallery', label: 'Photo Gallery', titleKey: 'hub.gallery.title', descKey: 'hub.gallery.desc' },
+  { route: '/fundraising', label: 'Fundraising & Relief', titleKey: 'hub.fundraising.title', descKey: 'hub.fundraising.desc' },
+  { route: '/blogs', label: 'Health Blog & Guides', titleKey: 'hub.blogs.title', descKey: 'hub.blogs.desc' },
 ];
 
 const TEXT_GROUP_LABELS: Record<string, string> = {
@@ -1636,7 +1635,7 @@ export function AdminContentSettingsPage() {
             {EXPLORE_CUSTOMIZER_DEFS.map((def) => {
               const card = exploreCards[def.route] || {};
               const isVisible = card.visible !== false;
-              const fallbackImg = settings.portal_card_images?.[def.route] || def.defaultImage;
+              const fallbackImg = settings.portal_card_images?.[def.route] || '';
               const previewUrl = card.image_url?.trim() && isSafeImageUrl(card.image_url) ? card.image_url.trim() : fallbackImg;
               const isUploading = uploadingRoute === def.route;
 
@@ -1663,8 +1662,12 @@ export function AdminContentSettingsPage() {
                     </Button>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-100">
-                      <img src={previewUrl} alt={def.label} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center">
+                      {previewUrl ? (
+                        <img src={previewUrl} alt={def.label} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="text-xs text-gray-400">No custom image uploaded yet</span>
+                      )}
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-medium text-gray-700">Card Title</label>

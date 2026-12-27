@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from '@/src/components/ui/dialog';
 import { useLanguage } from '@/src/context/LanguageContext';
-import { lbcApi } from '@/src/services/api';
+import { getCachedCommunityVoicesSnapshot, lbcApi } from '@/src/services/api';
 import { getInitials, isSafeHttpUrl, isSafeImageUrl } from '@/src/lib/utils';
 import type { CommunityVoiceConfig, CommunityVoiceItem } from '@/src/types/lbc';
 
@@ -178,23 +178,36 @@ export function CommunityVoiceSection({
   id = 'community-voice',
   shareBasePath = '/',
   className = '',
+  syncKey,
 }: {
   id?: string;
   shareBasePath?: string;
   className?: string;
+  syncKey?: number | string;
 }) {
   const { lang } = useLanguage();
   const location = useLocation();
   const railRef = useRef<HTMLDivElement>(null);
-  const [voiceConfig, setVoiceConfig] = useState<CommunityVoiceConfig>(DEFAULT_VOICE_CONFIG);
-  const [voices, setVoices] = useState<CommunityVoiceItem[]>([]);
-  const [voicesLoading, setVoicesLoading] = useState(true);
+  const initialSnap = getCachedCommunityVoicesSnapshot();
+  const [voiceConfig, setVoiceConfig] = useState<CommunityVoiceConfig>(
+    () => initialSnap?.config || DEFAULT_VOICE_CONFIG
+  );
+  const [voices, setVoices] = useState<CommunityVoiceItem[]>(
+    () => initialSnap?.voices || []
+  );
+  const [voicesLoading, setVoicesLoading] = useState(() => !initialSnap);
   const [selectedVoice, setSelectedVoice] = useState<CommunityVoiceItem | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
   useEffect(() => {
     let active = true;
+    const cached = getCachedCommunityVoicesSnapshot();
+    if (cached) {
+      setVoiceConfig(cached.config || DEFAULT_VOICE_CONFIG);
+      setVoices(cached.voices || []);
+      setVoicesLoading(false);
+    }
     lbcApi
       .getCommunityVoices()
       .then((res) => {
@@ -209,7 +222,7 @@ export function CommunityVoiceSection({
     return () => {
       active = false;
     };
-  }, []);
+  }, [syncKey]);
 
   const updateScrollButtons = () => {
     const el = railRef.current;
