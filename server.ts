@@ -2385,26 +2385,77 @@ async function startServer() {
         if (ua !== ub) return ua - ub;
         return String(b.created_at || '').localeCompare(String(a.created_at || ''));
       })
-      .map((r) => ({
-        id: r.id,
-        patient_name: r.patient_name,
-        required_blood_group: r.required_blood_group,
-        blood_component: r.blood_component || '',
-        hospital_name: r.hospital_name,
-        department: r.department || '',
-        bed_number: r.bed_number || '',
-        requisition_photo_url: r.requisition_photo_url || '',
-        location: r.location,
-        province_id: r.province_id || '',
-        district_id: r.district_id || '',
-        required_date: r.required_date,
-        urgency: r.urgency,
-        units_needed: r.units_needed,
-        additional_info: r.additional_info || '',
-        status: r.status,
-        created_at: r.created_at,
-      }));
+      .map((r) => {
+        const showPublic = Boolean(r.show_requisition_publicly) && Boolean(r.requisition_photo_url);
+        const rawUrl = String(r.requisition_photo_url || '');
+        const publicPaperUrl = showPublic
+          ? rawUrl.startsWith('/api/files/private/') ||
+            rawUrl.startsWith('beneficiary-documents/') ||
+            rawUrl.startsWith('donation-receipts/')
+            ? `/api/sos-requests/${r.id}/requisition`
+            : rawUrl
+          : '';
+        return {
+          id: r.id,
+          patient_name: r.patient_name,
+          required_blood_group: r.required_blood_group,
+          blood_component: r.blood_component || '',
+          hospital_name: r.hospital_name,
+          department: r.department || '',
+          bed_number: r.bed_number || '',
+          show_requisition_publicly: showPublic,
+          requisition_photo_url: publicPaperUrl,
+          location: r.location,
+          province_id: r.province_id || '',
+          district_id: r.district_id || '',
+          required_date: r.required_date,
+          urgency: r.urgency,
+          units_needed: r.units_needed,
+          additional_info: r.additional_info || '',
+          status: r.status,
+          created_at: r.created_at,
+        };
+      });
     res.json({ requests: verifiedRequests });
+  });
+
+  app.get('/api/sos-requests/:id/requisition', (req, res) => {
+    const r = db.blood_requests.find(
+      (item) => item.id === req.params.id && item.status === 'verified' && Boolean(item.show_requisition_publicly)
+    );
+    const rawUrl = String(r?.requisition_photo_url || '').trim();
+    if (!r || !rawUrl) {
+      res.status(404).json({ error: 'Document not available publicly.' });
+      return;
+    }
+    if (/^https?:\/\//i.test(rawUrl)) {
+      res.redirect(302, rawUrl);
+      return;
+    }
+    let relPath = rawUrl;
+    if (relPath.startsWith('/api/files/private/')) {
+      relPath = relPath.slice('/api/files/private/'.length);
+    }
+    const slashIdx = relPath.indexOf('/');
+    if (slashIdx <= 0) {
+      res.status(404).end();
+      return;
+    }
+    const bucket = relPath.slice(0, slashIdx);
+    const fileName = relPath.slice(slashIdx + 1);
+    if (!PRIVATE_BUCKETS.has(bucket) || fileName.includes('..') || fileName.includes('/')) {
+      res.status(404).end();
+      return;
+    }
+    const bucketDir = path.resolve(UPLOAD_ROOT, bucket);
+    const targetPath = path.resolve(bucketDir, fileName);
+    if (!targetPath.startsWith(bucketDir + path.sep) || !fs.existsSync(targetPath)) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(targetPath);
   });
 
   app.post('/api/blood-requests', (req: AuthedRequest, res) => {
@@ -2435,6 +2486,8 @@ async function startServer() {
       department: body.department ? String(body.department).trim().slice(0, 100) : '',
       bed_number: body.bed_number ? String(body.bed_number).trim().slice(0, 40) : '',
       requisition_photo_url: safeSlipUrl,
+      show_requisition_publicly: false,
+      public_requisition_photo_url: '',
       location: String(body.location).trim(),
       province_id: body.province_id || '',
       district_id: body.district_id || '',
@@ -3300,7 +3353,11 @@ async function startServer() {
       res.status(404).json({ error: 'Blood request not found' });
       return;
     }
-    Object.assign(item, stripUnsafePatchKeys(req.body));
+    const patch = stripUnsafePatchKeys(req.body);
+    if ('show_requisition_publicly' in patch) {
+      patch.show_requisition_publicly = Boolean(patch.show_requisition_publicly);
+    }
+    Object.assign(item, patch);
     const reqNote = req.body?.admin_notes ? ` Admin message: ${String(req.body.admin_notes).trim()}` : '';
     notifyUser(item.user_id, 'Blood Request Updated', `Your request for ${item.required_blood_group} is now ${item.status}.${reqNote}`, '/dashboard');
     logAdminAction(req.currentUser!, `Updated blood request (${item.status})`, 'blood_request', item.id, item.patient_name);

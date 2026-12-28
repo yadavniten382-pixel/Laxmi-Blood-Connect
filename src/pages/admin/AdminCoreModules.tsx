@@ -6,9 +6,13 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Globe,
   ImageIcon,
+  Lock,
   MapPin,
+  Maximize2,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Trash2,
@@ -23,7 +27,11 @@ import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
 import { useAuth } from '@/src/context/AuthContext';
-import { lbcApi, resolvePrivateDocumentUrl } from '@/src/services/api';
+import {
+  invalidatePrivateDocumentUrlCache,
+  lbcApi,
+  resolvePrivateDocumentUrl,
+} from '@/src/services/api';
 import { BLOOD_GROUPS, formatDate, getGoogleMapsDirectionUrl, parseGoogleMapsCoordinates } from '@/src/lib/utils';
 import type {
   AmbulanceService,
@@ -37,14 +45,20 @@ import type {
   Profile,
 } from '@/src/types/lbc';
 
-// Small helper component that resolves public or private Supabase storage paths into image thumbnails
+function isPdfDocument(url?: string | null): boolean {
+  return Boolean(url && (/\.pdf(\?|#|$)/i.test(url) || /^data:application\/pdf/i.test(url)));
+}
+
+// Small helper component that resolves public or private Supabase/Express storage paths into image thumbnails
 function RequestPhotoThumbnail({
   rawUrl,
   alt,
+  isPublic,
   onClick,
 }: {
   rawUrl?: string;
   alt: string;
+  isPublic?: boolean;
   onClick: () => void;
 }) {
   const [resolved, setResolved] = useState<string | null>(null);
@@ -71,37 +85,50 @@ function RequestPhotoThumbnail({
     return <span className="text-gray-400 text-xs">—</span>;
   }
 
-  const isPdf = /\.pdf(\?|$)/i.test(rawUrl);
+  const isPdf = isPdfDocument(rawUrl);
 
   return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      className="group inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-1 pr-2.5 text-xs font-semibold text-[#026AA7] hover:border-[#D62828]/50 hover:bg-red-50/40 cursor-pointer transition-colors"
-      title="View uploaded form / photo"
-    >
-      {isPdf ? (
-        <span className="flex h-9 w-9 items-center justify-center rounded bg-red-100 text-[#A4161A] shrink-0">
-          <FileText className="h-4 w-4" />
+    <div className="flex flex-col items-start gap-1">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        className="group inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 p-1 pr-2.5 text-xs font-semibold text-[#026AA7] hover:border-[#D62828]/50 hover:bg-red-50/40 cursor-pointer transition-colors"
+        title="View uploaded form / photo"
+      >
+        {isPdf ? (
+          <span className="flex h-9 w-9 items-center justify-center rounded bg-red-100 text-[#A4161A] shrink-0">
+            <FileText className="h-4 w-4" />
+          </span>
+        ) : resolved && !failed ? (
+          <img
+            src={resolved}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            onError={() => setFailed(true)}
+            className="h-9 w-9 rounded object-cover bg-white shrink-0 border border-gray-200"
+          />
+        ) : (
+          <span className="flex h-9 w-9 items-center justify-center rounded bg-gray-200 text-gray-500 shrink-0">
+            <ImageIcon className="h-4 w-4" />
+          </span>
+        )}
+        <span className="whitespace-nowrap">{isPdf ? 'View PDF' : 'View Photo'}</span>
+      </button>
+      {isPublic ? (
+        <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+          <Globe className="h-2.5 w-2.5" />
+          Public on SOS
         </span>
-      ) : resolved && !failed ? (
-        <img
-          src={resolved}
-          alt={alt}
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-          className="h-9 w-9 rounded object-cover bg-white shrink-0 border border-gray-200"
-        />
       ) : (
-        <span className="flex h-9 w-9 items-center justify-center rounded bg-gray-200 text-gray-500 shrink-0">
-          <ImageIcon className="h-4 w-4" />
+        <span className="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">
+          <Lock className="h-2.5 w-2.5" />
+          Admin only
         </span>
       )}
-      <span className="whitespace-nowrap">{isPdf ? 'View PDF' : 'View Photo'}</span>
-    </button>
+    </div>
   );
 }
 
@@ -1113,6 +1140,10 @@ export function AdminBloodRequestsPage() {
   const [selectedPhotoUrl, setSelectedPhotoUrl] = useState<string | null>(null);
   const [selectedPhotoLoading, setSelectedPhotoLoading] = useState(false);
   const [selectedPhotoError, setSelectedPhotoError] = useState<string | null>(null);
+  const [selectedPhotoImgFailed, setSelectedPhotoImgFailed] = useState(false);
+  const [selectedPhotoRetryTick, setSelectedPhotoRetryTick] = useState(0);
+  const [paperPreviewOpen, setPaperPreviewOpen] = useState(false);
+  const [togglingPublicPaper, setTogglingPublicPaper] = useState(false);
   const [adminNotesDraft, setAdminNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [mobilizedCount, setMobilizedCount] = useState<string>('0');
@@ -1166,10 +1197,12 @@ export function AdminBloodRequestsPage() {
 
   useEffect(() => {
     let active = true;
+    setSelectedPhotoImgFailed(false);
     if (!selectedRequest) {
       setSelectedPhotoUrl(null);
       setSelectedPhotoError(null);
       setSelectedPhotoLoading(false);
+      setPaperPreviewOpen(false);
       return;
     }
     setAdminNotesDraft(selectedRequest.admin_notes || '');
@@ -1195,7 +1228,40 @@ export function AdminBloodRequestsPage() {
     return () => {
       active = false;
     };
-  }, [selectedRequest?.id, selectedRequest?.requisition_photo_url]);
+  }, [selectedRequest?.id, selectedRequest?.requisition_photo_url, selectedPhotoRetryTick]);
+
+  const handleRetryPhoto = () => {
+    if (!selectedRequest?.requisition_photo_url) return;
+    invalidatePrivateDocumentUrlCache(selectedRequest.requisition_photo_url);
+    setSelectedPhotoImgFailed(false);
+    setSelectedPhotoError(null);
+    setSelectedPhotoRetryTick((t) => t + 1);
+  };
+
+  const handleTogglePublicPaper = async (showPublicly: boolean) => {
+    if (!selectedRequest) return;
+    setTogglingPublicPaper(true);
+    try {
+      const res = await lbcApi.setBloodRequestPublicRequisition(selectedRequest, showPublicly);
+      const updated = res.request || {
+        ...selectedRequest,
+        show_requisition_publicly: showPublicly,
+      };
+      setSelectedRequest(updated);
+      setRequests((prev) => prev.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
+      toast.success(
+        showPublicly
+          ? selectedRequest.status === 'verified'
+            ? 'Prescription / requisition form is now visible in a pop-up on the public SOS Help page.'
+            : 'Approved for public display — it will appear on the SOS Help page once Status is set to Verified.'
+          : 'Prescription / requisition form is now hidden from the public portal (admin only).'
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update public visibility setting');
+    } finally {
+      setTogglingPublicPaper(false);
+    }
+  };
 
   const updateStatus = async (id: string, status: BloodRequest['status']) => {
     try {
@@ -1204,7 +1270,7 @@ export function AdminBloodRequestsPage() {
         status === 'fulfilled'
           ? 'Marked fulfilled — removed from SOS Help, public pending count decreased and fulfilled count increased.'
           : status === 'verified'
-          ? 'Marked verified — patient details and contact number are now live on the public SOS Help page.'
+          ? 'Marked verified — live on the public SOS Help page. Toggle "Show on Public Portal" in Details if you also want the prescription paper visible.'
           : `Blood request marked as ${status}.`
       );
       load();
@@ -1243,9 +1309,7 @@ export function AdminBloodRequestsPage() {
     );
   });
 
-  const isSelectedPdf = Boolean(
-    selectedRequest?.requisition_photo_url && /\.pdf(\?|$)/i.test(selectedRequest.requisition_photo_url)
-  );
+  const isSelectedPdf = isPdfDocument(selectedRequest?.requisition_photo_url);
 
   return (
     <div className="space-y-6">
@@ -1386,6 +1450,7 @@ export function AdminBloodRequestsPage() {
                       <RequestPhotoThumbnail
                         rawUrl={r.requisition_photo_url}
                         alt={`Blood request photo for ${r.patient_name}`}
+                        isPublic={Boolean(r.show_requisition_publicly)}
                         onClick={() => setSelectedRequest(r)}
                       />
                     </td>
@@ -1524,20 +1589,44 @@ export function AdminBloodRequestsPage() {
 
                 {/* Uploaded Photo / Hospital Request Form */}
                 <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-bold text-[#1F242D]">
-                      Uploaded Hospital Form / Photo
-                    </p>
-                    {selectedPhotoUrl && (
-                      <a
-                        href={selectedPhotoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[#026AA7] hover:underline"
-                      >
-                        Open Full Size
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-[#1F242D]">
+                        Uploaded Requisition / Prescription Form
+                      </p>
+                      {selectedRequest.requisition_photo_url &&
+                        (selectedRequest.show_requisition_publicly ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                            <Globe className="h-3 w-3" />
+                            Public on SOS Portal
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-600">
+                            <Lock className="h-3 w-3" />
+                            Admin Only
+                          </span>
+                        ))}
+                    </div>
+                    {selectedPhotoUrl && !selectedPhotoImgFailed && (
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setPaperPreviewOpen(true)}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#D62828] hover:underline cursor-pointer"
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
+                          Open Pop-up
+                        </button>
+                        <a
+                          href={selectedPhotoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[#026AA7] hover:underline"
+                        >
+                          Full Size
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
                     )}
                   </div>
 
@@ -1548,9 +1637,28 @@ export function AdminBloodRequestsPage() {
                       <div className="h-5 w-5 rounded-full border-2 border-[#D62828]/25 border-t-[#D62828] animate-spin" />
                       Loading uploaded photo securely...
                     </div>
-                  ) : selectedPhotoError ? (
-                    <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-[#A4161A]">
-                      {selectedPhotoError}
+                  ) : selectedPhotoError || selectedPhotoImgFailed ? (
+                    <div className="rounded-lg border border-red-200 bg-red-50 p-3.5 space-y-2 text-xs text-[#A4161A]">
+                      <p className="font-semibold">
+                        {selectedPhotoError || 'The uploaded image could not be displayed right now.'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button type="button" size="sm" variant="outline" onClick={handleRetryPhoto}>
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Retry Loading
+                        </Button>
+                        {selectedPhotoUrl && (
+                          <a
+                            href={selectedPhotoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[#026AA7] hover:underline"
+                          >
+                            Open Direct Link
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        )}
+                      </div>
                     </div>
                   ) : selectedPhotoUrl ? (
                     isSelectedPdf ? (
@@ -1560,29 +1668,85 @@ export function AdminBloodRequestsPage() {
                           title="Uploaded hospital blood request PDF"
                           className="h-80 w-full rounded-lg border border-gray-200 bg-gray-50"
                         />
-                        <Button asChild size="sm" variant="outline">
-                          <a href={selectedPhotoUrl} target="_blank" rel="noopener noreferrer">
-                            <ExternalLink className="h-4 w-4" />
-                            Open PDF in New Tab
-                          </a>
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="button" size="sm" variant="outline" onClick={() => setPaperPreviewOpen(true)}>
+                            <Maximize2 className="h-4 w-4" />
+                            Open in Pop-up Viewer
+                          </Button>
+                          <Button asChild size="sm" variant="outline">
+                            <a href={selectedPhotoUrl} target="_blank" rel="noopener noreferrer">
+                              <ExternalLink className="h-4 w-4" />
+                              Open PDF in New Tab
+                            </a>
+                          </Button>
+                        </div>
                       </div>
                     ) : (
-                      <a
-                        href={selectedPhotoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block overflow-hidden rounded-lg border border-gray-200 bg-gray-50"
+                      <button
+                        type="button"
+                        onClick={() => setPaperPreviewOpen(true)}
+                        className="group relative block w-full overflow-hidden rounded-lg border border-gray-200 bg-gray-50 hover:border-[#D62828]/50 transition-colors cursor-zoom-in"
+                        title="Click to enlarge in a pop-up window"
                       >
                         <img
                           src={selectedPhotoUrl}
                           alt={`Uploaded blood request form for ${selectedRequest.patient_name}`}
                           referrerPolicy="no-referrer"
-                          className="max-h-[420px] w-full object-contain mx-auto"
+                          onError={() => setSelectedPhotoImgFailed(true)}
+                          className="max-h-[420px] w-full object-contain mx-auto bg-white"
                         />
-                      </a>
+                        <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-md bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white opacity-90 group-hover:opacity-100">
+                          <Maximize2 className="h-3 w-3" />
+                          Click to enlarge
+                        </span>
+                      </button>
                     )
                   ) : null}
+
+                  {/* Public Portal Visibility Toggle */}
+                  {selectedRequest.requisition_photo_url && (
+                    <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-[#1F242D] flex items-center gap-1.5">
+                          <Globe className="h-3.5 w-3.5 text-[#026AA7]" />
+                          Show on Public SOS Portal
+                        </p>
+                        <p className="text-[11px] text-gray-600 leading-snug">
+                          {selectedRequest.show_requisition_publicly
+                            ? selectedRequest.status === 'verified'
+                              ? 'Approved: visitors can click this request on SOS Help to open this prescription/form in a pop-up.'
+                              : 'Approved: once Status is set to Verified, visitors on SOS Help can open this paper in a pop-up.'
+                            : 'Keep private (admin only), or turn on to let visitors view this paper in a pop-up on the public SOS Help page.'}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={togglingPublicPaper}
+                        variant={selectedRequest.show_requisition_publicly ? 'outline' : 'default'}
+                        className={
+                          selectedRequest.show_requisition_publicly
+                            ? 'shrink-0 border-emerald-600 text-emerald-700 hover:bg-emerald-50'
+                            : 'shrink-0 bg-[#026AA7] hover:bg-[#025587] text-white'
+                        }
+                        onClick={() => handleTogglePublicPaper(!selectedRequest.show_requisition_publicly)}
+                      >
+                        {togglingPublicPaper ? (
+                          'Updating...'
+                        ) : selectedRequest.show_requisition_publicly ? (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            Hide from Public
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            Approve for Public
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Admin Notes */}
@@ -1620,6 +1784,57 @@ export function AdminBloodRequestsPage() {
                 </div>
               </div>
             </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Admin Full-Size Prescription / Requisition Paper Pop-up Viewer */}
+      <Dialog open={paperPreviewOpen && Boolean(selectedPhotoUrl)} onOpenChange={setPaperPreviewOpen}>
+        <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
+          {selectedRequest && selectedPhotoUrl && (
+            <div className="space-y-4">
+              <DialogHeader>
+                <DialogTitle className="font-display text-lg text-[#1F242D] pr-6">
+                  Requisition / Prescription Form — {selectedRequest.patient_name} ({selectedRequest.required_blood_group})
+                </DialogTitle>
+                <p className="text-xs text-gray-500">
+                  {selectedRequest.hospital_name} ·{' '}
+                  {selectedRequest.show_requisition_publicly
+                    ? 'Approved for Public SOS Portal'
+                    : 'Private (Admin Only)'}
+                </p>
+              </DialogHeader>
+              {isSelectedPdf ? (
+                <iframe
+                  src={selectedPhotoUrl}
+                  title={`Hospital request PDF for ${selectedRequest.patient_name}`}
+                  className="h-[72vh] w-full rounded-lg border border-gray-200 bg-gray-50"
+                />
+              ) : (
+                <div className="rounded-lg border border-gray-200 bg-gray-900/5 p-2">
+                  <img
+                    src={selectedPhotoUrl}
+                    alt={`Full requisition form for ${selectedRequest.patient_name}`}
+                    referrerPolicy="no-referrer"
+                    className="max-h-[72vh] w-full object-contain mx-auto rounded bg-white"
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <a
+                  href={selectedPhotoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-xs font-bold text-[#026AA7] hover:bg-gray-50"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open in New Tab
+                </a>
+                <Button type="button" size="sm" onClick={() => setPaperPreviewOpen(false)}>
+                  Close
+                </Button>
+              </div>
+            </div>
           )}
         </DialogContent>
       </Dialog>

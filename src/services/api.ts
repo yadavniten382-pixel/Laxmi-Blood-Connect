@@ -571,36 +571,116 @@ export async function deleteSupabaseStorageFiles(rawUrls: Array<string | null | 
   }
 }
 
-const privateSignedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+const privateSignedUrlCache = new Map<string, { url: string; expiresAt: number; isBlob?: boolean }>();
+
+export function invalidatePrivateDocumentUrlCache(rawPath?: string | null): void {
+  if (!rawPath) {
+    for (const entry of privateSignedUrlCache.values()) {
+      if (entry.isBlob) {
+        try {
+          URL.revokeObjectURL(entry.url);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    privateSignedUrlCache.clear();
+    return;
+  }
+  const key = String(rawPath).trim();
+  const entry = privateSignedUrlCache.get(key);
+  if (entry?.isBlob) {
+    try {
+      URL.revokeObjectURL(entry.url);
+    } catch {
+      // ignore
+    }
+  }
+  privateSignedUrlCache.delete(key);
+}
 
 /**
- * Resolves a public URL or a private Supabase storage path (e.g. "beneficiary-documents/...")
- * into a browser-viewable URL so admins can preview uploaded blood request photos and documents.
+ * Resolves a public URL, private Supabase storage path/URL (e.g. "beneficiary-documents/..."),
+ * or Express authenticated path ("/api/files/private/...") into a browser-viewable URL
+ * so admins can preview uploaded blood request photos and documents reliably.
  */
 export async function resolvePrivateDocumentUrl(rawPath?: string | null): Promise<string | null> {
   const cleaned = String(rawPath || '').trim();
   if (!cleaned) return null;
-  if (/^https?:\/\//i.test(cleaned) || cleaned.startsWith('data:image/')) {
+
+  if (
+    cleaned.startsWith('blob:') ||
+    cleaned.startsWith('data:image/') ||
+    cleaned.startsWith('data:application/pdf')
+  ) {
     return cleaned;
   }
-  if (cleaned.startsWith('/')) {
-    return cleaned;
-  }
-  const slashIdx = cleaned.indexOf('/');
-  if (slashIdx <= 0) return null;
-  const bucket = cleaned.slice(0, slashIdx);
-  const path = cleaned.slice(slashIdx + 1);
-  if (isSupabaseConfigured && supabase && (bucket === 'beneficiary-documents' || bucket === 'donation-receipts')) {
+
+  // Express authenticated private file endpoint: <img>/<iframe> cannot send Bearer headers,
+  // so fetch the file with our token and return a local blob URL.
+  if (cleaned.startsWith('/api/files/private/')) {
     const cached = privateSignedUrlCache.get(cleaned);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.url;
     }
-    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 1800);
-    if (error || !data?.signedUrl) {
-      throw new Error(error?.message || 'Unable to generate secure preview link for this document.');
+    const headers: Record<string, string> = {};
+    if (memoryBearerToken) {
+      headers.Authorization = `Bearer ${memoryBearerToken}`;
     }
-    privateSignedUrlCache.set(cleaned, { url: data.signedUrl, expiresAt: Date.now() + 25 * 60 * 1000 });
-    return data.signedUrl;
+    const res = await fetch(cleaned, { headers });
+    if (!res.ok) {
+      throw new Error(`Unable to load uploaded document (${res.status}).`);
+    }
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    privateSignedUrlCache.set(cleaned, { url: blobUrl, expiresAt: Date.now() + 25 * 60 * 1000, isBlob: true });
+    return blobUrl;
+  }
+
+  // Check if this is a private Supabase Storage path OR a full Supabase Storage URL pointing to a private bucket
+  const storageObj = extractSupabaseStorageObject(cleaned);
+  if (
+    storageObj &&
+    (storageObj.bucket === 'beneficiary-documents' || storageObj.bucket === 'donation-receipts') &&
+    isSupabaseConfigured &&
+    supabase
+  ) {
+    const cacheKey = cleaned;
+    const cached = privateSignedUrlCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.url;
+    }
+    const { data, error } = await supabase.storage
+      .from(storageObj.bucket)
+      .createSignedUrl(storageObj.path, 1800);
+    if (!error && data?.signedUrl) {
+      privateSignedUrlCache.set(cacheKey, {
+        url: data.signedUrl,
+        expiresAt: Date.now() + 25 * 60 * 1000,
+      });
+      return data.signedUrl;
+    }
+    // Fallback: attempt direct authenticated download -> blob URL
+    const dl = await supabase.storage.from(storageObj.bucket).download(storageObj.path);
+    if (!dl.error && dl.data) {
+      const blobUrl = URL.createObjectURL(dl.data);
+      privateSignedUrlCache.set(cacheKey, {
+        url: blobUrl,
+        expiresAt: Date.now() + 25 * 60 * 1000,
+        isBlob: true,
+      });
+      return blobUrl;
+    }
+    throw new Error(
+      error?.message || dl.error?.message || 'Unable to load this uploaded document from storage.'
+    );
+  }
+
+  if (/^https?:\/\//i.test(cleaned)) {
+    return cleaned;
+  }
+  if (cleaned.startsWith('/')) {
+    return cleaned;
   }
   return cleaned;
 }
@@ -1020,21 +1100,29 @@ export const lbcApi = {
   },
 
   async getVerifiedSosRequests(): Promise<{ requests: BloodRequest[] }> {
-    const maskContact = (list: any[]) =>
-      list.map(({ contact_details: _c, ...rest }) => ({ ...rest, contact_details: '' }) as BloodRequest);
+    const sanitize = (list: any[]) =>
+      list.map(({ contact_details: _c, ...rest }) => {
+        const allowPublicPaper = rest.show_requisition_publicly === true;
+        return {
+          ...rest,
+          contact_details: '',
+          show_requisition_publicly: allowPublicPaper,
+          requisition_photo_url: allowPublicPaper ? rest.requisition_photo_url || '' : '',
+        } as BloodRequest;
+      });
     if (isSupabaseConfigured && supabase) {
       try {
         const res = await supabase.rpc('get_verified_sos_requests');
         if (res.error || !Array.isArray(res.data)) {
           return { requests: [] };
         }
-        return { requests: maskContact(res.data) };
+        return { requests: sanitize(res.data) };
       } catch {
         return { requests: [] };
       }
     }
     const res = await apiFetch<{ requests?: BloodRequest[] }>('/api/sos-requests');
-    return { requests: maskContact(Array.isArray(res?.requests) ? res.requests : []) };
+    return { requests: sanitize(Array.isArray(res?.requests) ? res.requests : []) };
   },
 
   async submitBloodRequest(payload: Partial<BloodRequest>): Promise<{ request: BloodRequest }> {
@@ -2401,15 +2489,109 @@ export const lbcApi = {
     invalidatePublicCache();
     return res;
   },
+  async setBloodRequestPublicRequisition(request: BloodRequest, showPublicly: boolean): Promise<{ request: BloodRequest }> {
+    const id = request.id;
+    if (isSupabaseConfigured && supabase) {
+      let nextPublicUrl: string | null = request.public_requisition_photo_url || null;
+
+      if (showPublicly) {
+        const raw = String(request.requisition_photo_url || '').trim();
+        if (!raw) {
+          throw new Error('No requisition or prescription photo was uploaded for this request.');
+        }
+        if (!nextPublicUrl) {
+          const storageObj = extractSupabaseStorageObject(raw);
+          if (
+            storageObj &&
+            (storageObj.bucket === 'beneficiary-documents' || storageObj.bucket === 'donation-receipts')
+          ) {
+            const { data: blob, error: dlError } = await supabase.storage
+              .from(storageObj.bucket)
+              .download(storageObj.path);
+            if (dlError || !blob) {
+              throw new Error(
+                dlError?.message || 'Could not read the private uploaded document to publish it.'
+              );
+            }
+            const extMatch = storageObj.path.match(/\.([a-zA-Z0-9]{2,5})$/);
+            const ext = extMatch ? extMatch[1].toLowerCase() : blob.type === 'application/pdf' ? 'pdf' : 'jpg';
+            const contentType = blob.type || (ext === 'pdf' ? 'application/pdf' : `image/${ext === 'jpg' ? 'jpeg' : ext}`);
+            const publicPath = `public-requisitions/${id}-${Date.now()}.${ext}`;
+            const { error: upError } = await supabase.storage
+              .from('public-media')
+              .upload(publicPath, blob, {
+                upsert: true,
+                contentType,
+                cacheControl: '3600',
+              });
+            if (upError) {
+              throw new Error(
+                upError.message ||
+                  'Could not publish a public copy of this file. Please run migration 034_blood_request_public_requisition.sql if this is a PDF.'
+              );
+            }
+            const { data: pubData } = supabase.storage.from('public-media').getPublicUrl(publicPath);
+            nextPublicUrl = pubData.publicUrl;
+          } else if (/^https?:\/\//i.test(raw)) {
+            nextPublicUrl = raw;
+          }
+        }
+      } else {
+        if (request.public_requisition_photo_url && extractSupabaseStorageObject(request.public_requisition_photo_url)?.bucket === 'public-media') {
+          await deleteSupabaseStorageFiles([request.public_requisition_photo_url]);
+        }
+        nextPublicUrl = null;
+      }
+
+      const { data, error } = await supabase
+        .from('blood_requests')
+        .update({
+          show_requisition_publicly: showPublicly,
+          public_requisition_photo_url: nextPublicUrl,
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        if (showPublicly && nextPublicUrl && nextPublicUrl !== request.public_requisition_photo_url && extractSupabaseStorageObject(nextPublicUrl)?.bucket === 'public-media') {
+          await deleteSupabaseStorageFiles([nextPublicUrl]);
+        }
+        if (/show_requisition_publicly|public_requisition_photo_url|column/i.test(error.message)) {
+          throw new Error(
+            'Database update needed: please run migration 034_blood_request_public_requisition.sql in your Supabase SQL Editor to enable public prescription visibility.'
+          );
+        }
+        throw new Error(error.message);
+      }
+
+      await recordSupabaseAdminActivity(
+        showPublicly ? 'Approved requisition paper for public SOS view' : 'Hid requisition paper from public SOS view',
+        'blood_request',
+        id,
+        request.patient_name
+      );
+      invalidatePublicCache();
+      return { request: data as BloodRequest };
+    }
+
+    const res = await apiFetch<{ request: BloodRequest }>(`/api/admin/blood-requests/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ show_requisition_publicly: showPublicly }),
+    });
+    invalidatePublicCache();
+    return res;
+  },
   async deleteAdminBloodRequest(id: string) {
     if (isSupabaseConfigured && supabase) {
       const { data: row } = await supabase
         .from('blood_requests')
-        .select('requisition_photo_url')
+        .select('requisition_photo_url, public_requisition_photo_url')
         .eq('id', id)
         .maybeSingle();
-      if (row?.requisition_photo_url) {
-        await deleteSupabaseStorageFiles([row.requisition_photo_url]);
+      const urlsToDelete = [row?.requisition_photo_url, (row as any)?.public_requisition_photo_url].filter(Boolean);
+      if (urlsToDelete.length > 0) {
+        await deleteSupabaseStorageFiles(urlsToDelete);
       }
       const { error } = await supabase.from('blood_requests').delete().eq('id', id);
       if (error) throw new Error(error.message);

@@ -157,6 +157,8 @@ export interface BloodRequest {
   department?: string;
   bed_number?: string;
   requisition_photo_url?: string;
+  show_requisition_publicly?: boolean;
+  public_requisition_photo_url?: string;
   location: string;
   province_id?: string;
   district_id?: string;
