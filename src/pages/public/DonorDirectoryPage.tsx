@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Phone, PhoneCall, Mail, MapPin, ShieldCheck, Search, AlertCircle, CalendarClock, ChevronDown, Upload, X, CheckCircle2, MessageCircle } from 'lucide-react';
+import { Phone, PhoneCall, Mail, MapPin, ShieldCheck, Search, AlertCircle, CalendarClock, ChevronDown, Upload, X, CheckCircle2, MessageCircle, Camera, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
@@ -19,6 +19,8 @@ import type { BloodRequestSummary, Donor } from '@/src/types/lbc';
 export function DonorDirectoryPage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [donors, setDonors] = useState<Donor[]>([]);
   const [requestSummary, setRequestSummary] = useState<BloodRequestSummary>({
     pending: 0,
@@ -32,8 +34,16 @@ export function DonorDirectoryPage() {
   const [selectedDonor, setSelectedDonor] = useState<Donor | null>(null);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [slipPhotoUrl, setSlipPhotoUrl] = useState('');
+  const [slipPreviewUrl, setSlipPreviewUrl] = useState('');
+  const [slipIsPdf, setSlipIsPdf] = useState(false);
   const [slipFileName, setSlipFileName] = useState('');
   const [uploadingSlip, setUploadingSlip] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [departmentOpen, setDepartmentOpen] = useState(false);
   const [submittedConfirmation, setSubmittedConfirmation] = useState<{
     patientName: string;
@@ -150,37 +160,162 @@ export function DonorDirectoryPage() {
     setRequestModalOpen(true);
   };
 
-  const handleSlipUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Automatically open the Blood Request Form whenever the user clicks any "Request Blood" button (/donors#request-blood or ?request=1)
+  useEffect(() => {
+    const wantsForm =
+      location.hash === '#request-blood' ||
+      searchParams.get('request') === '1' ||
+      searchParams.get('new') === '1';
+    if (wantsForm && !requestModalOpen) {
+      openRequestForDonor(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.hash, searchParams]);
+
+  const stopCameraStream = () => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  };
+
+  const closeCameraModal = () => {
+    stopCameraStream();
+    setCameraOpen(false);
+    setCameraError('');
+  };
+
+  useEffect(() => {
+    return () => {
+      stopCameraStream();
+      if (slipPreviewUrl) URL.revokeObjectURL(slipPreviewUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const uploadSlipFile = async (file: File) => {
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    const isImg = file.type.startsWith('image/');
+    if (!isPdf && !isImg) {
+      toast.error('Please take a photo or upload a JPG, PNG, WebP image or PDF file.');
+      return;
+    }
     setUploadingSlip(true);
     try {
       const url = await uploadFileToStorage('beneficiary-documents', file);
+      if (slipPreviewUrl) URL.revokeObjectURL(slipPreviewUrl);
+      const localPreview = isImg ? URL.createObjectURL(file) : '';
+      setSlipPreviewUrl(localPreview);
+      setSlipIsPdf(isPdf);
       setSlipPhotoUrl(url);
-      setSlipFileName(file.name);
-      setValue('requisition_photo_url', url);
-      toast.success('Hospital blood request form uploaded');
+      setSlipFileName(file.name || (isPdf ? 'Prescription.pdf' : 'Prescription.jpg'));
+      setValue('requisition_photo_url', url, { shouldValidate: true });
+      toast.success('Blood request form / prescription uploaded');
     } catch (err: any) {
-      toast.error(err.message || 'Could not upload photo. You can still submit the request without it.');
+      toast.error(err?.message || 'Could not upload photo. Photo is required — please try again.');
     } finally {
       setUploadingSlip(false);
     }
   };
 
+  const handleSlipUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await uploadSlipFile(file);
+  };
+
+  const handleOpenCamera = async () => {
+    const isMobileDevice =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    // Mobile browsers have the most reliable native rear-camera capture via capture="environment"
+    if (isMobileDevice || !navigator.mediaDevices?.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    setCameraError('');
+    setCameraOpen(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      mediaStreamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
+      }
+    } catch {
+      stopCameraStream();
+      setCameraOpen(false);
+      // Graceful fallback to file/camera picker if browser/iframe blocks live webcam
+      cameraInputRef.current?.click();
+    }
+  };
+
+  const handleCaptureFromCamera = async () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setCameraError('Camera preview is not ready yet. Please wait a moment and try again.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setCameraError('Could not capture photo on this device.');
+      return;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.88)
+    );
+    if (!blob) {
+      setCameraError('Could not process captured photo. Please try again.');
+      return;
+    }
+    const capturedFile = new File([blob], `prescription-${Date.now()}.jpg`, { type: 'image/jpeg' });
+    closeCameraModal();
+    await uploadSlipFile(capturedFile);
+  };
+
   const clearSlipUpload = () => {
+    if (slipPreviewUrl) URL.revokeObjectURL(slipPreviewUrl);
+    setSlipPreviewUrl('');
+    setSlipIsPdf(false);
     setSlipPhotoUrl('');
     setSlipFileName('');
-    setValue('requisition_photo_url', '');
+    setValue('requisition_photo_url', '', { shouldValidate: true });
+  };
+
+  const closeRequestModal = () => {
+    closeCameraModal();
+    setRequestModalOpen(false);
+    setDepartmentOpen(false);
+    setSubmittedConfirmation(null);
+    if (location.hash === '#request-blood') {
+      navigate(location.pathname + location.search, { replace: true });
+    }
   };
 
   const onSubmitBloodRequest = async (values: any) => {
+    if (!slipPhotoUrl) {
+      setValue('requisition_photo_url', '', { shouldValidate: true });
+      toast.error('Please take or upload a photo of the hospital blood request form or prescription.');
+      return;
+    }
     try {
       await lbcApi.submitBloodRequest({
         ...values,
         blood_component: values.blood_component || undefined,
         department: values.department || undefined,
         bed_number: values.bed_number || undefined,
-        requisition_photo_url: slipPhotoUrl || undefined,
+        requisition_photo_url: slipPhotoUrl,
         target_donor_id: selectedDonor?.id || undefined,
       });
       toast.success('Blood request submitted! Our assistant will contact you within 30 minutes.');
@@ -533,10 +668,10 @@ export function DonorDirectoryPage() {
       <Dialog
         open={requestModalOpen}
         onOpenChange={(open) => {
-          setRequestModalOpen(open);
-          if (!open) {
-            setDepartmentOpen(false);
-            setSubmittedConfirmation(null);
+          if (open) {
+            setRequestModalOpen(true);
+          } else {
+            closeRequestModal();
           }
         }}
       >
@@ -600,10 +735,7 @@ export function DonorDirectoryPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => {
-                    setSubmittedConfirmation(null);
-                    setRequestModalOpen(false);
-                  }}
+                  onClick={closeRequestModal}
                 >
                   Done
                 </Button>
@@ -755,42 +887,154 @@ export function DonorDirectoryPage() {
               </div>
             </div>
 
-            {/* Optional Hospital Blood Request Form / Prescription Photo Upload */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-gray-700">
-                Hospital Blood Request Form / Prescription Photo <span className="text-gray-400 font-normal">(Optional)</span>
+            {/* Mandatory Hospital Blood Request Form / Prescription Photo (Camera + Upload) */}
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-gray-800">
+                Hospital Blood Request Form / Prescription Photo <span className="text-[#D62828]">*</span>
               </label>
+
+              {/* Hidden file inputs for native rear camera capture and gallery/file upload */}
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                disabled={uploadingSlip}
+                onChange={handleSlipUpload}
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                className="hidden"
+                disabled={uploadingSlip}
+                onChange={handleSlipUpload}
+              />
+
               {slipPhotoUrl ? (
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">
-                  <span className="truncate font-medium">Uploaded: {slipFileName || 'Blood request form'}</span>
-                  <button
-                    type="button"
-                    onClick={clearSlipUpload}
-                    className="inline-flex items-center gap-1 text-[#A4161A] font-semibold hover:underline cursor-pointer shrink-0"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    Remove
-                  </button>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    {slipPreviewUrl && !slipIsPdf ? (
+                      <img
+                        src={slipPreviewUrl}
+                        alt="Uploaded prescription preview"
+                        className="h-16 w-16 rounded-lg border border-emerald-200 bg-white object-cover shrink-0"
+                      />
+                    ) : (
+                      <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 shrink-0">
+                        <FileText className="h-6 w-6" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-emerald-900 truncate">
+                        Attached: {slipFileName || 'Blood request form'}
+                      </p>
+                      <p className="text-[11px] text-emerald-800">
+                        Ready for coordinator verification
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={uploadingSlip}
+                      onClick={() => void handleOpenCamera()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100/60 cursor-pointer"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      Retake Photo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploadingSlip}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100/60 cursor-pointer"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Change File
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearSlipUpload}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-[#A4161A] hover:bg-red-50 cursor-pointer ml-auto"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ) : cameraOpen ? (
+                <div className="rounded-xl border border-[#D62828]/30 bg-black/95 p-3 space-y-3">
+                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-black">
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      autoPlay
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  {cameraError && (
+                    <p className="text-xs text-red-200 text-center">{cameraError}</p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button
+                      type="button"
+                      onClick={() => void handleCaptureFromCamera()}
+                      disabled={uploadingSlip}
+                      className="gap-1.5"
+                    >
+                      <Camera className="h-4 w-4" />
+                      Capture Photo
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={closeCameraModal}
+                      className="bg-white text-gray-800"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
                 </div>
               ) : (
-                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-xs text-gray-600 hover:bg-gray-100 transition-colors">
-                  <Upload className="h-4 w-4 text-[#D62828] shrink-0" />
-                  <span>
-                    {uploadingSlip
-                      ? 'Uploading photo...'
-                      : 'Upload photo of hospital blood request form or doctor prescription (JPG, PNG, PDF)'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
-                    className="hidden"
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
                     disabled={uploadingSlip}
-                    onChange={handleSlipUpload}
-                  />
-                </label>
+                    onClick={() => void handleOpenCamera()}
+                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#D62828]/45 bg-[#FDF2F2] px-4 py-4 text-center text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] hover:border-[#D62828] disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <Camera className="h-5 w-5" />
+                    <span>{uploadingSlip ? 'Uploading...' : 'Take Photo (Camera)'}</span>
+                    <span className="text-[11px] font-normal text-[#7F1D1D]/80">
+                      Open camera &amp; click slip photo
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={uploadingSlip}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 px-4 py-4 text-center text-xs font-semibold text-gray-800 hover:bg-gray-100 hover:border-gray-400 disabled:opacity-60 transition-colors cursor-pointer"
+                  >
+                    <Upload className="h-5 w-5 text-[#D62828]" />
+                    <span>{uploadingSlip ? 'Uploading...' : 'Upload Photo / PDF'}</span>
+                    <span className="text-[11px] font-normal text-gray-500">
+                      JPG, PNG, WebP or PDF
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {errors.requisition_photo_url && !slipPhotoUrl && (
+                <p className="text-xs font-medium text-[#A4161A]">
+                  {String(errors.requisition_photo_url.message)}
+                </p>
               )}
               <p className="text-[11px] text-gray-500">
-                Optional — kept strictly private for coordinator verification and never shown publicly.
+                Required — kept strictly private for LBC Nepal coordinator verification.
               </p>
             </div>
 
@@ -800,7 +1044,7 @@ export function DonorDirectoryPage() {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setRequestModalOpen(false)}>
+              <Button type="button" variant="outline" onClick={closeRequestModal}>
                 Cancel
               </Button>
               <Button type="submit" disabled={isSubmitting || uploadingSlip}>

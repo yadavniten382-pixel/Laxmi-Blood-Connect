@@ -1677,7 +1677,7 @@ async function startServer() {
     const isHttps = forwardedProto === 'https' || req.secure;
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=(), usb=()');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(self), payment=(), usb=()');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
 
@@ -2418,6 +2418,10 @@ async function startServer() {
       rawSlipUrl && (rawSlipUrl.startsWith('/') || /^https?:\/\//i.test(rawSlipUrl) || rawSlipUrl.startsWith('beneficiary-documents/'))
         ? rawSlipUrl
         : '';
+    if (!safeSlipUrl) {
+      res.status(400).json({ error: 'Hospital blood request form or prescription photo is required.' });
+      return;
+    }
     const ts = nowIso();
     const record = {
       id: uuid(),
@@ -4509,7 +4513,7 @@ async function startServer() {
       'You are the helpful, concise assistant for Laxmi Blood Connects (LBC Nepal), a free voluntary blood donation and emergency coordination portal in Nepal.',
       'Portal pages you can guide users to:',
       '- Home (/) — live Pending Requests, Fulfilled Requests, Total Requests, and Verified Donors counters, hero slideshow, Explore Portal cards.',
-      '- Find Donors & Emergency Blood Request (/donors and /donors#request-blood) — search consented donors by blood group & Nepal province/district/municipality. ANYONE can submit an emergency blood request without creating an account. Optional fields: department, bed number, hospital blood request slip photo.',
+      '- Find Donors & Emergency Blood Request (/donors and /donors#request-blood) — search consented donors by blood group & Nepal province/district/municipality. ANYONE can submit an emergency blood request without creating an account. A hospital blood request form or doctor prescription photo is required (can take with camera or upload). Optional fields: department, bed number.',
       '- Become a Donor (/donor-register) — register as a voluntary blood donor with optional last donation date (no hard 3-month blocking restriction on submitting).',
       '- Hospitals, Blood Banks & Red Cross (/hospitals) — 170 verified real-world Nepal records (122 government, private & teaching hospitals + 48 NRCS blood banks & chapters) covering all 77 districts across all 7 provinces with phone numbers and Google Maps links.',
       '- Emergency Ambulances (/ambulances) — 24/7 ambulance contact numbers.',

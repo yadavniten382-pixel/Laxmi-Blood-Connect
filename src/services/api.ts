@@ -1038,6 +1038,10 @@ export const lbcApi = {
   },
 
   async submitBloodRequest(payload: Partial<BloodRequest>): Promise<{ request: BloodRequest }> {
+    const slipUrl = String(payload.requisition_photo_url || '').trim();
+    if (!slipUrl) {
+      throw new Error('Hospital blood request form or prescription photo is required.');
+    }
     if (isSupabaseConfigured && supabase) {
       const { data: userData } = await supabase.auth.getUser();
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1050,7 +1054,7 @@ export const lbcApi = {
         blood_component: payload.blood_component || null,
         department: payload.department || null,
         bed_number: payload.bed_number || null,
-        requisition_photo_url: payload.requisition_photo_url || null,
+        requisition_photo_url: slipUrl,
         status: 'pending',
       };
       // Avoid .select().single(): Postgres evaluates the SELECT RLS policy on RETURNING rows,

@@ -152,7 +152,9 @@ export const bloodRequestSchema = z.object({
   urgency: z.enum(['critical', 'urgent', 'standard']),
   units_needed: z.coerce.number().min(1).max(20),
   additional_info: z.string().max(800).optional(),
-  requisition_photo_url: z.string().optional().or(z.literal('')),
+  requisition_photo_url: z
+    .string()
+    .min(1, 'Please take or upload a photo of the hospital blood request form or doctor prescription'),
   target_donor_id: z.string().optional(),
 });
 
