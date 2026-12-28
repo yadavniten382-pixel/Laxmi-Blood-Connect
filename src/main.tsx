@@ -9,16 +9,20 @@ if (typeof window !== 'undefined') {
   if (supabaseUrl && supabaseUrl.startsWith('http')) {
     try {
       const origin = new URL(supabaseUrl).origin;
-      const preconnect = document.createElement('link');
-      preconnect.rel = 'preconnect';
-      preconnect.href = origin;
-      preconnect.crossOrigin = 'anonymous';
-      document.head.appendChild(preconnect);
+      if (!document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`)) {
+        const preconnect = document.createElement('link');
+        preconnect.rel = 'preconnect';
+        preconnect.href = origin;
+        preconnect.crossOrigin = 'anonymous';
+        document.head.appendChild(preconnect);
+      }
 
-      const dns = document.createElement('link');
-      dns.rel = 'dns-prefetch';
-      dns.href = origin;
-      document.head.appendChild(dns);
+      if (!document.head.querySelector(`link[rel="dns-prefetch"][href="${origin}"]`)) {
+        const dns = document.createElement('link');
+        dns.rel = 'dns-prefetch';
+        dns.href = origin;
+        document.head.appendChild(dns);
+      }
     } catch {
       // Ignore malformed URL
     }
@@ -29,6 +33,14 @@ if (typeof window !== 'undefined') {
     try {
       registerSW({
         immediate: true,
+        onRegisteredSW(_swUrl, reg) {
+          if (!reg) return;
+          // Proactively check for fresh builds so mobile users never stay stuck on an old cached app
+          reg.update().catch(() => {});
+          window.setInterval(() => {
+            reg.update().catch(() => {});
+          }, 30 * 60 * 1000);
+        },
         onRegisterError() {
           // Ignore service worker registration errors in restricted iframes or unsupported contexts
         },

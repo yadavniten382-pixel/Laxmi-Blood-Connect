@@ -66,8 +66,8 @@ export function LbcChatbot() {
       role: 'assistant',
       content:
         lang === 'ne'
-          ? 'नमस्ते! म लक्ष्मी ब्लड कनेक्ट (LBC) सहायक हुँ। पोर्टलको जानकारी सोध्नुहोस् वा सिधै सम्बन्धित पृष्ठमा जानुहोस्।'
-          : 'Hello! I am the Laxmi Blood Connect (LBC) assistant. Ask anything about the portal or ask me to open any page directly.',
+          ? 'नमस्ते! म लक्ष्मी ब्लड कनेक्ट्स (LBC Nepal) सहायक हुँ। पोर्टलको जानकारी सोध्नुहोस् वा सिधै सम्बन्धित पृष्ठमा जानुहोस्।'
+          : 'Hello! I am the Laxmi Blood Connects (LBC Nepal) assistant. Ask anything about the portal or ask me to open any page directly.',
       actions: [
         { label: lang === 'ne' ? 'दाता खोज्नुहोस्' : 'Find Donors', path: '/donors' },
         { label: lang === 'ne' ? 'रगत माग गर्नुहोस्' : 'Request Blood', path: '/donors#request-blood' },
@@ -170,13 +170,13 @@ export function LbcChatbot() {
               <div className="h-10 w-10 rounded-full bg-white p-0.5 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
                 <img
                   src={CHATBOT_LOGO_URL}
-                  alt="LBC Assistant"
+                  alt="LBC Nepal Assistant"
                   className="h-full w-full object-contain scale-105"
                 />
               </div>
               <div className="min-w-0">
                 <p className="font-display text-sm font-bold leading-tight truncate">
-                  {lang === 'ne' ? 'LBC सहायक' : 'LBC Assistant'}
+                  {lang === 'ne' ? 'LBC Nepal सहायक' : 'LBC Nepal Assistant'}
                 </p>
                 <p className="text-[11px] text-red-100 truncate">
                   {lang === 'ne' ? 'पोर्टल जानकारी र सिधै नेभिगेसन' : 'Portal guide & instant navigation'}
@@ -269,7 +269,7 @@ export function LbcChatbot() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               maxLength={600}
-              placeholder={lang === 'ne' ? 'केही सोध्नुहोस्...' : 'Ask about LBC or go to a page...'}
+              placeholder={lang === 'ne' ? 'केही सोध्नुहोस्...' : 'Ask about LBC Nepal or go to a page...'}
               className="flex-1 rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-[#D62828] focus:outline-none focus:ring-2 focus:ring-[#D62828]/15"
             />
             <button
@@ -291,7 +291,7 @@ export function LbcChatbot() {
         className={
           open
             ? 'h-14 w-14 rounded-full bg-[#D62828] text-white shadow-lg hover:bg-[#A4161A] hover:scale-105 transition-all flex items-center justify-center cursor-pointer'
-            : 'h-16 w-16 rounded-full bg-white p-1 border-2 border-[#D62828]/80 shadow-xl hover:scale-105 hover:shadow-2xl transition-all flex items-center justify-center cursor-pointer overflow-hidden'
+            : 'animate-chatbot-pulse h-16 w-16 rounded-full bg-white p-1 border-[2.5px] border-[#B91C1C] transition-all flex items-center justify-center cursor-pointer overflow-hidden'
         }
       >
         {open ? (
@@ -299,7 +299,7 @@ export function LbcChatbot() {
         ) : (
           <img
             src={CHATBOT_LOGO_URL}
-            alt="Chat with LBC Assistant"
+            alt="Chat with LBC Nepal Assistant"
             className="h-full w-full object-contain scale-105"
           />
         )}

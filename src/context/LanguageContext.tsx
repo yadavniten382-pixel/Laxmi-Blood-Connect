@@ -8,7 +8,7 @@ const STORAGE_KEY = 'lbc_lang';
 export const DEFAULT_TRANSLATIONS: Record<string, { en: string; ne: string }> = {
   // Brand & Common
   'brand.name': { en: 'Laxmi Blood Connects', ne: 'लक्ष्मी ब्लड कनेक्ट्स' },
-  'brand.short': { en: 'LBC', ne: 'एलबीसी' },
+  'brand.short': { en: 'LBC Nepal', ne: 'एलबीसी नेपाल' },
   'common.contactLabel': { en: 'Contact:', ne: 'ठेगाना:' },
   'common.callUs': { en: 'Call Us:', ne: 'सम्पर्क:' },
   'common.visitors': { en: 'Visitors:', ne: 'आगन्तुक:' },
@@ -110,7 +110,7 @@ export const DEFAULT_TRANSLATIONS: Record<string, { en: string; ne: string }> = 
   },
   'hub.fundraising.title': { en: 'Fundraising & Relief', ne: 'आर्थिक सहयोग र राहत' },
   'hub.fundraising.desc': {
-    en: 'Support LBC operations via QR transfer or apply for verified patient assistance.',
+    en: 'Support LBC Nepal operations via QR transfer or apply for verified patient assistance.',
     ne: 'क्यूआरमार्फत संस्थालाई सहयोग गर्नुहोस् वा बिरामी आर्थिक सहायताका लागि आवेदन दिनुहोस्।',
   },
   'hub.blogs.title': { en: 'Health Blog & Guides', ne: 'स्वास्थ्य ब्लग र मार्गदर्शिका' },
@@ -131,12 +131,12 @@ export const DEFAULT_TRANSLATIONS: Record<string, { en: string; ne: string }> = 
 
   // Homepage About / Partners / Contact
   'about.defaultTitle': {
-    en: 'About Laxmi Blood Connect (LBC)',
-    ne: 'लक्ष्मी ब्लड कनेक्ट (एलबीसी) को बारेमा',
+    en: 'About Laxmi Blood Connects (LBC Nepal)',
+    ne: 'लक्ष्मी ब्लड कनेक्ट्स (एलबीसी नेपाल) को बारेमा',
   },
   'about.defaultSummary': {
-    en: 'Founded to eliminate preventable delays in emergency blood access, LBC coordinates voluntary donor registries, hospital blood banks, and verified humanitarian medical assistance across Nepal.',
-    ne: 'आपतकालीन समयमा रगतको अभावका कारण हुने ढिलाइ अन्त्य गर्न स्थापित एलबीसीले नेपालभर स्वयम्सेवी रक्तदाता, अस्पताल र मानवीय स्वास्थ्य सहायताको समन्वय गर्दछ।',
+    en: 'Founded to eliminate preventable delays in emergency blood access, LBC Nepal coordinates voluntary donor registries, hospital blood banks, and verified humanitarian medical assistance across Nepal.',
+    ne: 'आपतकालीन समयमा रगतको अभावका कारण हुने ढिलाइ अन्त्य गर्न स्थापित एलबीसी नेपालले नेपालभर स्वयम्सेवी रक्तदाता, अस्पताल र मानवीय स्वास्थ्य सहायताको समन्वय गर्दछ।',
   },
   'about.missionLabel': { en: '01. Our Mission', ne: '०१. हाम्रो उद्देश्य' },
   'about.missionTitle': { en: 'Rapid & Safe Blood Access', ne: 'छिटो र सुरक्षित रगत पहुँच' },
@@ -197,26 +197,26 @@ export const DEFAULT_TRANSLATIONS: Record<string, { en: string; ne: string }> = 
   'footer.gallery': { en: 'Photo Gallery', ne: 'फोटो ग्यालरी' },
   'footer.campaigns': { en: 'Blood Donation Campaigns', ne: 'रक्तदान अभियान' },
   'footer.blogs': { en: 'Medical & Community Blogs', ne: 'स्वास्थ्य तथा सामुदायिक ब्लग' },
-  'footer.donateLbc': { en: 'Donate to LBC', ne: 'संस्थालाई सहयोग गर्नुहोस्' },
+  'footer.donateLbc': { en: 'Donate to LBC Nepal', ne: 'संस्थालाई सहयोग गर्नुहोस्' },
   'footer.applyAssistance': { en: 'Apply for Assistance', ne: 'सहायताको लागि आवेदन' },
   'footer.feedbackBtn': { en: 'Share Feedback', ne: 'प्रतिक्रिया पठाउनुहोस्' },
   'footer.termsBtn': { en: 'Terms & Conditions', ne: 'नियम तथा शर्तहरू' },
   'footer.copyright': {
-    en: 'Laxmi Blood Connects (LBC). Non-Profit Organization.',
-    ne: 'लक्ष्मी ब्लड कनेक्ट्स (एलबीसी)। गैर-नाफामूलक संस्था।',
+    en: 'Laxmi Blood Connects (LBC Nepal). Non-Profit Organization.',
+    ne: 'लक्ष्मी ब्लड कनेक्ट्स (एलबीसी नेपाल)। गैर-नाफामूलक संस्था।',
   },
 
   // Feedback Page
   'feedback.eyebrow': { en: 'Community Voice', ne: 'समुदायको आवाज' },
-  'feedback.title': { en: 'Share Your Feedback With LBC', ne: 'एलबीसीसँग आफ्नो प्रतिक्रिया साझा गर्नुहोस्' },
+  'feedback.title': { en: 'Share Your Feedback With LBC Nepal', ne: 'एलबीसी नेपालसँग आफ्नो प्रतिक्रिया साझा गर्नुहोस्' },
   'feedback.subtitle': {
     en: 'Help us improve blood donor response times, hospital listings, and emergency coordination.',
     ne: 'रक्तदाता समन्वय, अस्पताल सूची र आपतकालीन सेवा सुधार गर्न हामीलाई मद्दत गर्नुहोस्।',
   },
   'feedback.successTitle': { en: 'Thank you for your feedback!', ne: 'तपाईंको प्रतिक्रियाको लागि धन्यवाद!' },
   'feedback.successDesc': {
-    en: 'Our team reviews every submission carefully to keep LBC fast, accurate, and trustworthy.',
-    ne: 'हाम्रो टोलीले एलबीसीलाई छिटो, सही र भरपर्दो राख्न प्रत्येक प्रतिक्रियाको ध्यानपूर्वक समीक्षा गर्छ।',
+    en: 'Our team reviews every submission carefully to keep LBC Nepal fast, accurate, and trustworthy.',
+    ne: 'हाम्रो टोलीले एलबीसी नेपाललाई छिटो, सही र भरपर्दो राख्न प्रत्येक प्रतिक्रियाको ध्यानपूर्वक समीक्षा गर्छ।',
   },
   'feedback.sendAnother': { en: 'Send Another', ne: 'अर्को पठाउनुहोस्' },
   'feedback.name': { en: 'Your Name *', ne: 'तपाईंको नाम *' },
@@ -236,16 +236,16 @@ export const DEFAULT_TRANSLATIONS: Record<string, { en: string; ne: string }> = 
   'terms.eyebrow': { en: 'Legal & Governance', ne: 'कानून तथा नीति' },
   'terms.title': { en: 'Terms, Conditions & Official Regulations', ne: 'नियम, शर्त तथा आधिकारिक कानूनहरू' },
   'terms.subtitle': {
-    en: 'Please read our voluntary blood donation guidelines, privacy commitments, and official organization laws PDF uploaded by LBC administrators.',
-    ne: 'कृपया हाम्रो स्वयम्सेवी रक्तदान मार्गदर्शिका, गोपनीयता प्रतिबद्धता र एलबीसी एडमिनद्वारा अपलोड गरिएको आधिकारिक नियम PDF अध्ययन गर्नुहोस्।',
+    en: 'Please read our voluntary blood donation guidelines, privacy commitments, and official organization laws PDF uploaded by LBC Nepal administrators.',
+    ne: 'कृपया हाम्रो स्वयम्सेवी रक्तदान मार्गदर्शिका, गोपनीयता प्रतिबद्धता र एलबीसी नेपाल एडमिनद्वारा अपलोड गरिएको आधिकारिक नियम PDF अध्ययन गर्नुहोस्।',
   },
   'terms.pdfHeading': {
     en: 'Official Laws & Regulations Document (PDF)',
     ne: 'आधिकारिक कानून तथा नियम दस्तावेज (PDF)',
   },
   'terms.pdfSub': {
-    en: 'Uploaded and maintained directly by the LBC administration.',
-    ne: 'एलबीसी प्रशासनद्वारा सिधै अपलोड र अद्यावधिक गरिएको।',
+    en: 'Uploaded and maintained directly by the LBC Nepal administration.',
+    ne: 'एलबीसी नेपाल प्रशासनद्वारा सिधै अपलोड र अद्यावधिक गरिएको।',
   },
   'terms.openPdf': { en: 'Open PDF', ne: 'PDF खोल्नुहोस्' },
   'terms.downloadPdf': { en: 'Download PDF', ne: 'PDF डाउनलोड' },
@@ -256,7 +256,7 @@ export const DEFAULT_TRANSLATIONS: Record<string, { en: string; ne: string }> = 
     ne: 'अहिलेसम्म आधिकारिक नियमको PDF अपलोड गरिएको छैन। एडमिनले अपलोड गरेपछि यहाँबाट सिधै हेर्न र डाउनलोड गर्न सकिनेछ।',
   },
   'terms.togglePreview': { en: 'Toggle Preview', ne: 'पूर्वावलोकन देखाउनुहोस्/लुकाउनुहोस्' },
-  'terms.adminNote': { en: 'Important Notice from LBC', ne: 'एलबीसीको महत्वपूर्ण सूचना' },
+  'terms.adminNote': { en: 'Important Notice from LBC Nepal', ne: 'एलबीसी नेपालको महत्वपूर्ण सूचना' },
 
   // Gallery Page
   'gallery.eyebrow': { en: 'Community Moments', ne: 'समुदायका क्षणहरू' },

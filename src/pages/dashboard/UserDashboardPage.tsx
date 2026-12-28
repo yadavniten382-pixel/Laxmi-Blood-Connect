@@ -184,7 +184,7 @@ export function UserDashboardPage() {
             Welcome, {user?.full_name}
           </h1>
           <p className="text-sm text-gray-600 mt-1">
-            Personal LBC portal · Private records visible only to your account.
+            Personal LBC Nepal portal · Private records visible only to your account.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -366,6 +366,21 @@ export function UserDashboardPage() {
 
         {/* Main Content Panel */}
         <div className="lg:col-span-9 space-y-6">
+          {!loading && unreadCount > 0 && tab !== 'notifications' && (
+            <button
+              type="button"
+              onClick={() => setTab('notifications')}
+              className="w-full rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-red-100/70 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Bell className="h-4 w-4 text-[#D62828] shrink-0" />
+                <p className="text-xs sm:text-sm font-semibold text-[#7F1D1D] truncate">
+                  You have {unreadCount} unread update{unreadCount > 1 ? 's' : ''} / message{unreadCount > 1 ? 's' : ''} from LBC Nepal Admin.
+                </p>
+              </div>
+              <span className="text-xs font-bold text-[#A4161A] shrink-0 underline">View</span>
+            </button>
+          )}
           {loading ? (
             <div className="h-64 rounded-xl bg-gray-200 animate-pulse" />
           ) : (
@@ -921,8 +936,22 @@ export function UserDashboardPage() {
 
               {tab === 'notifications' && (
                 <Card>
-                  <CardHeader>
+                  <CardHeader className="flex flex-row items-center justify-between gap-3">
                     <CardTitle>Notifications</CardTitle>
+                    {unreadCount > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          const unread = dashboard?.notifications.filter((n) => !n.is_read) || [];
+                          await Promise.all(unread.map((n) => lbcApi.markNotificationRead(n.id)));
+                          await load();
+                        }}
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        Mark All Read
+                      </Button>
+                    )}
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {dashboard?.notifications.length === 0 ? (

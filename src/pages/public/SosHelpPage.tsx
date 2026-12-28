@@ -82,14 +82,14 @@ export function SosHelpPage() {
               SOS Help Center
             </h1>
             <p className="text-sm sm:text-base text-red-50/95 leading-relaxed">
-              Every patient listed below has been verified by an LBC administrator. To protect patient privacy, please call or message the LBC Helpline directly to coordinate your donation.
+              Every patient listed below has been verified by an LBC Nepal administrator. To protect patient privacy, please call or message the LBC Nepal Helpline directly to coordinate your donation.
             </p>
           </div>
 
           <div className="flex flex-col items-start lg:items-end gap-3 shrink-0">
             <div className="rounded-xl bg-black/20 border border-white/20 px-4 py-2.5 lg:text-right">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-red-100">
-                LBC Primary Helpline
+                LBC Nepal Primary Helpline
               </p>
               <p className="font-mono-num text-lg font-extrabold text-white">{PRIMARY_PHONE}</p>
               <p className="font-mono-num text-[11px] text-red-100/90">
@@ -102,7 +102,7 @@ export function SosHelpPage() {
                 className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#A4161A] hover:bg-red-50 transition-colors"
               >
                 <PhoneCall className="h-4 w-4" />
-                Call LBC Desk
+                Call LBC Nepal Desk
               </a>
               <Button
                 asChild
@@ -183,7 +183,7 @@ export function SosHelpPage() {
                   : 'No active verified SOS requests right now'}
               </h2>
               <p className="text-sm text-gray-600 max-w-md mx-auto">
-                Verified blood requests appear here as soon as an LBC administrator approves them. If you need blood urgently, submit a request or call our primary helpline.
+                Verified blood requests appear here as soon as an LBC Nepal administrator approves them. If you need blood urgently, submit a request or call our primary helpline.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -293,7 +293,7 @@ export function SosHelpPage() {
                 <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                      LBC Helpline Contact
+                      LBC Nepal Helpline Contact
                     </span>
                     <span className="font-mono-num text-base font-extrabold text-[#1F242D]">
                       {PRIMARY_PHONE}
@@ -305,19 +305,19 @@ export function SosHelpPage() {
                       className="inline-flex flex-1 min-w-[130px] items-center justify-center gap-2 rounded-lg bg-[#D62828] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#A4161A] transition-colors"
                     >
                       <PhoneCall className="h-4 w-4" />
-                      Call LBC
+                      Call LBC Nepal
                     </a>
                     <a
                       href={getWhatsAppUrl(
                         PRIMARY_PHONE,
-                        `Hello LBC, I saw the verified SOS blood request for ${req.patient_name} (${req.required_blood_group}${req.blood_component ? ` · ${req.blood_component}` : ''}) at ${req.hospital_name}. I would like to help.`
+                        `Hello LBC Nepal, I saw the verified SOS blood request for ${req.patient_name} (${req.required_blood_group}${req.blood_component ? ` · ${req.blood_component}` : ''}) at ${req.hospital_name}. I would like to help.`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex flex-1 min-w-[130px] items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 transition-colors"
                     >
                       <MessageCircle className="h-4 w-4" />
-                      WhatsApp LBC
+                      WhatsApp LBC Nepal
                     </a>
                   </div>
                 </div>
@@ -517,10 +517,10 @@ export function SosHelpPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-wide text-[#7F1D1D]">
-                        Coordinate Donation via LBC Helpline
+                        Coordinate Donation via LBC Nepal Helpline
                       </p>
                       <p className="text-[11px] text-gray-600">
-                        Direct patient contact is kept private for safety. Reach LBC 24/7 to donate.
+                        Direct patient contact is kept private for safety. Reach LBC Nepal 24/7 to donate.
                       </p>
                     </div>
                     <span className="font-mono-num text-base font-extrabold text-[#1F242D]">
@@ -533,19 +533,19 @@ export function SosHelpPage() {
                       className="inline-flex flex-1 min-w-[140px] items-center justify-center gap-2 rounded-lg bg-[#D62828] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#A4161A] transition-colors"
                     >
                       <PhoneCall className="h-4 w-4" />
-                      Call LBC
+                      Call LBC Nepal
                     </a>
                     <a
                       href={getWhatsAppUrl(
                         PRIMARY_PHONE,
-                        `Hello LBC, I viewed the verified SOS blood request details for ${selectedRequest.patient_name} (${selectedRequest.required_blood_group}${selectedRequest.blood_component ? ` · ${selectedRequest.blood_component}` : ''}) at ${selectedRequest.hospital_name}. I would like to help.`
+                        `Hello LBC Nepal, I viewed the verified SOS blood request details for ${selectedRequest.patient_name} (${selectedRequest.required_blood_group}${selectedRequest.blood_component ? ` · ${selectedRequest.blood_component}` : ''}) at ${selectedRequest.hospital_name}. I would like to help.`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex flex-1 min-w-[140px] items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 transition-colors"
                     >
                       <MessageCircle className="h-4 w-4" />
-                      WhatsApp LBC
+                      WhatsApp LBC Nepal
                     </a>
                   </div>
                 </div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CheckCircle2, Droplet, Eye, EyeOff, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
@@ -14,9 +14,20 @@ import { BLOOD_GROUPS, getDonorEligibilityInfo } from '@/src/lib/utils';
 import { loginSchema, registerSchema } from '@/src/lib/validation';
 import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
 
+function getSafeNextPath(raw: string | null): string | null {
+  const value = String(raw || '').trim();
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
+    return null;
+  }
+  return value;
+}
+
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const nextPath = getSafeNextPath(searchParams.get('next'));
+  const registerHref = nextPath ? `/register?next=${encodeURIComponent(nextPath)}` : '/register';
 
   const {
     register,
@@ -30,7 +41,7 @@ export function LoginPage() {
     try {
       await login(values.email, values.password);
       toast.success('Signed in successfully');
-      navigate('/dashboard');
+      navigate(nextPath || '/dashboard', { replace: true });
     } catch (err: any) {
       toast.error(err.message || 'Sign in failed');
     }
@@ -72,7 +83,7 @@ export function LoginPage() {
           </form>
 
           <div className="flex items-center justify-between text-xs text-gray-600 pt-3 border-t border-gray-100">
-            <Link to="/register" className="font-semibold text-[#D62828] hover:underline">
+            <Link to={registerHref} className="font-semibold text-[#D62828] hover:underline">
               Create Public Account
             </Link>
             <Link to="/forgot-password" className="hover:underline">
@@ -88,6 +99,9 @@ export function LoginPage() {
 export function RegisterPage() {
   const { register: registerUser } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const nextPath = getSafeNextPath(searchParams.get('next'));
+  const loginHref = nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login';
   const { provinces, districts, municipalities, getWardsForMunicipality } = useLocations();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -194,7 +208,7 @@ export function RegisterPage() {
         password: values.password,
       });
       toast.success('Account created! Your details are saved for quick blood donation.');
-      navigate('/dashboard');
+      navigate(nextPath || '/dashboard', { replace: true });
     } catch (err: any) {
       toast.error(err.message || 'Registration failed');
     }
@@ -491,7 +505,7 @@ export function RegisterPage() {
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2 border-t border-gray-100">
               <p className="text-xs text-gray-600">
                 Already have an account?{' '}
-                <Link to="/login" className="font-semibold text-[#D62828] hover:underline">
+                <Link to={loginHref} className="font-semibold text-[#D62828] hover:underline">
                   Sign In
                 </Link>
               </p>

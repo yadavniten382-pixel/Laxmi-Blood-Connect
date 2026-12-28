@@ -132,13 +132,13 @@ export default defineConfig(() => {
               urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/v1\/object\/public\/.*/i,
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'lbc-supabase-public-images',
+                cacheName: 'lbc-supabase-public-images-v2',
                 expiration: {
                   maxEntries: 120,
                   maxAgeSeconds: 60 * 60 * 24 * 14,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },
@@ -147,13 +147,13 @@ export default defineConfig(() => {
                 request.destination === 'image' && url.origin === self.location.origin,
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'lbc-local-images',
+                cacheName: 'lbc-local-images-v2',
                 expiration: {
                   maxEntries: 80,
                   maxAgeSeconds: 60 * 60 * 24 * 14,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },

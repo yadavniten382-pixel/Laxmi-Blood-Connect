@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Ambulance,
@@ -25,9 +25,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Reveal, useCountUp } from '@/src/components/common/Reveal';
 import { PartnerMarquee } from '@/src/components/common/PartnerMarquee';
 import { CommunityVoiceSection } from '@/src/components/common/CommunityVoiceSection';
+import { useAuth } from '@/src/context/AuthContext';
 import { useLanguage } from '@/src/context/LanguageContext';
 import { getCachedHomepageSnapshot, lbcApi } from '@/src/services/api';
-import { isLegacyDefaultAssetUrl } from '@/src/lib/imageOptimize';
+import { getImageUrlCandidates, isLegacyDefaultAssetUrl } from '@/src/lib/imageOptimize';
 import { getTelHref, getWhatsAppUrl, isSafeHttpUrl, isSafeImageUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import type {
   BloodRequestSummary,
@@ -46,7 +47,7 @@ interface HomepagePayload {
     blood_requests_fulfilled: number;
     blood_requests_total: number;
     total_campaigns?: number;
-    total_mobilized?: number;
+    total_mobilized?: string | number;
   };
   partners: PartnerOrganization[];
   team_members?: TeamMember[];
@@ -55,36 +56,116 @@ interface HomepagePayload {
 
 export function HomePage() {
   const { lang, t } = useLanguage();
+  const { isAdmin } = useAuth();
   const [data, setData] = useState<HomepagePayload | null>(() => getCachedHomepageSnapshot());
   const [loading, setLoading] = useState(() => !getCachedHomepageSnapshot());
   const [slideIndex, setSlideIndex] = useState(0);
   const [loadedSlideIds, setLoadedSlideIds] = useState<Record<string, boolean>>({});
+  const [failedSlideIds, setFailedSlideIds] = useState<Record<string, boolean>>({});
+  const [slideAttemptMap, setSlideAttemptMap] = useState<Record<string, number>>({});
+  const [failedTeamIds, setFailedTeamIds] = useState<Record<string, boolean>>({});
   const [loadedPortalRoutes, setLoadedPortalRoutes] = useState<Record<string, boolean>>({});
+  const retryTimersRef = useRef<Record<string, number>>({});
+  const slideAttemptRef = useRef<Record<string, number>>({});
   const [pendingPartner, setPendingPartner] = useState<PartnerOrganization | null>(null);
   const [pendingTeamMember, setPendingTeamMember] = useState<{
     name: string;
     designation: string;
     profileUrl: string;
   } | null>(null);
+  const [selectedPillar, setSelectedPillar] = useState<{
+    label: string;
+    title: string;
+    text: string;
+  } | null>(null);
 
   // Show only real admin-managed slides — never flash legacy default placeholder photos
-  const activeSlides = (data?.hero_slides || []).filter(
-    (s) => s.is_active !== false && isSafeImageUrl(s.image_url) && !isLegacyDefaultAssetUrl(s.image_url)
+  const activeSlides = useMemo(
+    () =>
+      (data?.hero_slides || []).filter(
+        (s) => s.is_active !== false && isSafeImageUrl(s.image_url) && !isLegacyDefaultAssetUrl(s.image_url)
+      ),
+    [data?.hero_slides]
   );
 
-  useEffect(() => {
-    if (activeSlides.length > 0 && slideIndex >= activeSlides.length) {
-      setSlideIndex(0);
+  // Build deduplicated direct-image attempts (candidate URL × referrer policy) for each slide
+  const slideAttemptsById = useMemo(() => {
+    const map: Record<string, Array<{ src: string; referrerPolicy: 'no-referrer' | 'strict-origin-when-cross-origin' }>> = {};
+    for (const slide of activeSlides) {
+      const candidates = getImageUrlCandidates(slide.image_url);
+      const attempts: Array<{ src: string; referrerPolicy: 'no-referrer' | 'strict-origin-when-cross-origin' }> = [];
+      for (const src of candidates) {
+        attempts.push({ src, referrerPolicy: 'no-referrer' });
+      }
+      // If a host rejects no-referrer, retry top candidates with standard referrer policy
+      for (const src of candidates.slice(0, 2)) {
+        attempts.push({ src, referrerPolicy: 'strict-origin-when-cross-origin' });
+      }
+      map[slide.id] = attempts;
     }
-  }, [activeSlides.length, slideIndex]);
+    return map;
+  }, [activeSlides]);
+
+  const usableSlides = useMemo(
+    () => activeSlides.filter((s) => !failedSlideIds[s.id]),
+    [activeSlides, failedSlideIds]
+  );
+
+  const markSlideLoaded = (id: string) => {
+    if (retryTimersRef.current[id]) {
+      window.clearTimeout(retryTimersRef.current[id]);
+      delete retryTimersRef.current[id];
+    }
+    setLoadedSlideIds((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+    setFailedSlideIds((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const handleSlideError = (id: string) => {
+    const attempts = slideAttemptsById[id] || [];
+    const currentIdx = slideAttemptRef.current[id] || 0;
+    const nextIdx = currentIdx + 1;
+    if (nextIdx < attempts.length) {
+      slideAttemptRef.current[id] = nextIdx;
+      // Advance cleanly to the next URL candidate / referrer policy
+      setSlideAttemptMap((prev) => ({ ...prev, [id]: nextIdx }));
+      return;
+    }
+    setFailedSlideIds((f) => (f[id] ? f : { ...f, [id]: true }));
+  };
 
   useEffect(() => {
-    if (activeSlides.length <= 1) return;
+    const timers = retryTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  useEffect(() => {
+    if (usableSlides.length > 0 && slideIndex >= usableSlides.length) {
+      setSlideIndex(0);
+    }
+  }, [usableSlides.length, slideIndex]);
+
+  useEffect(() => {
+    if (usableSlides.length <= 1) return;
     const timer = setInterval(() => {
-      setSlideIndex((prev) => (prev + 1) % activeSlides.length);
+      setSlideIndex((prev) => {
+        const nextIdx = (prev + 1) % usableSlides.length;
+        // Prefer advancing to a slide that is already loaded to avoid blank frames
+        if (loadedSlideIds[usableSlides[nextIdx].id]) {
+          return nextIdx;
+        }
+        const anyOtherLoaded = usableSlides.findIndex((s, i) => i !== prev && loadedSlideIds[s.id]);
+        return anyOtherLoaded >= 0 ? anyOtherLoaded : prev;
+      });
     }, 4500);
     return () => clearInterval(timer);
-  }, [activeSlides.length]);
+  }, [usableSlides, loadedSlideIds]);
 
   useEffect(() => {
     let active = true;
@@ -112,25 +193,23 @@ export function HomePage() {
   const verifiedDonors = stats?.verified_donors ?? 0;
   const totalCampaigns = requestSummary?.total_campaigns ?? stats?.total_campaigns ?? 0;
   const rawMobilizedSetting = data?.site_settings?.total_mobilized;
-  const totalMobilized =
-    requestSummary?.total_mobilized ??
-    stats?.total_mobilized ??
-    Math.max(
-      0,
-      Math.floor(
-        Number(
-          typeof rawMobilizedSetting === 'object' && rawMobilizedSetting !== null
-            ? rawMobilizedSetting.count
-            : rawMobilizedSetting
-        ) || 0
-      )
-    );
+  const totalMobilizedDisplay = (() => {
+    const raw =
+      requestSummary?.total_mobilized ??
+      stats?.total_mobilized ??
+      (typeof rawMobilizedSetting === 'object' && rawMobilizedSetting !== null
+        ? rawMobilizedSetting.value ?? rawMobilizedSetting.count
+        : rawMobilizedSetting);
+    const str = String(raw ?? '0').trim();
+    return str || '0';
+  })();
+  const isMobilizedPureInt = /^\d+$/.test(totalMobilizedDisplay);
   const pendingCount = useCountUp(pendingRequests, !loading, 750);
   const fulfilledCount = useCountUp(fulfilledRequests, !loading, 850);
   const totalCount = useCountUp(totalRequestsHandled, !loading, 900);
   const donorsCount = useCountUp(verifiedDonors, !loading, 950);
   const campaignsCount = useCountUp(totalCampaigns, !loading, 1000);
-  const mobilizedCount = useCountUp(totalMobilized, !loading, 1000);
+  const mobilizedCount = useCountUp(isMobilizedPureInt ? Number(totalMobilizedDisplay) : 0, !loading && isMobilizedPureInt, 1000);
   const partners = data?.partners || [];
 
   const teamMembers = (data?.team_members || []).filter((m) => m.is_active !== false);
@@ -258,17 +337,18 @@ export function HomePage() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 lg:gap-6 items-stretch">
             {/* Left Half: Admin-Managed Hero Photo Slideshow */}
             {(() => {
-              const currentSlide = activeSlides[slideIndex];
+              const allSlidesFailed = activeSlides.length > 0 && usableSlides.length === 0;
+              const currentSlide = usableSlides[slideIndex] || usableSlides[0];
               const currentCaption = currentSlide?.alt_text?.trim() || '';
-              const nextSlideIdx = activeSlides.length > 1 ? (slideIndex + 1) % activeSlides.length : -1;
+              const nextSlideIdx = usableSlides.length > 1 ? (slideIndex + 1) % usableSlides.length : -1;
               const activeLoaded = currentSlide ? Boolean(loadedSlideIds[currentSlide.id]) : false;
 
-              if (activeSlides.length === 0) {
+              if (usableSlides.length === 0) {
                 return (
                   <div
                     aria-label="Laxmi Blood Connect photo slideshow"
                     className={`relative flex w-full h-[230px] sm:h-[310px] lg:h-full lg:min-h-[390px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-[#D62828]/20 bg-gradient-to-br from-[#FDF2F2] via-white to-[#FEF2F2] shadow-sm px-6 text-center ${
-                      loading ? 'animate-pulse' : ''
+                      loading && !allSlidesFailed ? 'animate-pulse' : ''
                     }`}
                   >
                     <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#D62828]/10 text-[#B91C1C] mb-3">
@@ -280,8 +360,34 @@ export function HomePage() {
                     <p className="text-xs sm:text-sm text-gray-500 mt-1 max-w-xs">
                       {loading
                         ? 'Fetching the latest slideshow photos'
-                        : 'Malangwa, Sarlahi · Serving across Nepal'}
+                        : allSlidesFailed
+                          ? 'Photos are temporarily unavailable on this connection.'
+                          : 'Malangwa, Sarlahi · Serving across Nepal'}
                     </p>
+                    {allSlidesFailed && (
+                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            slideAttemptRef.current = {};
+                            setFailedSlideIds({});
+                            setSlideAttemptMap({});
+                            setSlideIndex(0);
+                          }}
+                          className="rounded-lg border border-[#D62828]/30 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#B91C1C] shadow-xs hover:bg-[#FDF2F2] transition-colors cursor-pointer"
+                        >
+                          Retry photos
+                        </button>
+                        {isAdmin && (
+                          <Link
+                            to="/admin/hero-slides"
+                            className="rounded-lg bg-[#B91C1C] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#991B1B] transition-colors"
+                          >
+                            Fix slideshow photos
+                          </Link>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               }
@@ -289,43 +395,55 @@ export function HomePage() {
               return (
                 <div
                   aria-label="Laxmi Blood Connect photo slideshow"
-                  className="group relative w-full h-[230px] sm:h-[310px] lg:h-full lg:min-h-[390px] overflow-hidden rounded-2xl border border-gray-200/80 bg-[#F3EEEE] shadow-sm"
+                  className="group relative w-full h-[230px] sm:h-[310px] lg:h-full lg:min-h-[390px] overflow-hidden rounded-2xl border border-gray-200/80 bg-gradient-to-br from-[#FDF2F2] via-[#FAF6F6] to-[#F3E9E9] shadow-sm"
                 >
                   {!activeLoaded && (
                     <div
                       aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-br from-[#F6EDED] via-[#FBF7F7] to-[#EFE5E5] animate-pulse"
-                    />
+                      className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center bg-gradient-to-br from-[#FDF2F2] via-white to-[#F7ECEC]"
+                    >
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#D62828]/10 text-[#B91C1C] mb-2 animate-pulse">
+                        <Droplet className="h-6 w-6 fill-[#D62828]/20" aria-hidden="true" />
+                      </div>
+                      <p className="text-xs sm:text-sm font-semibold text-[#7F1D1D]/80">
+                        LBC Nepal
+                      </p>
+                    </div>
                   )}
-                  {activeSlides.map((slide, idx) => {
+                  {usableSlides.map((slide, idx) => {
                     const isActive = idx === slideIndex;
                     const isNext = idx === nextSlideIdx && activeLoaded;
                     const shouldLoad = isActive || isNext || Boolean(loadedSlideIds[slide.id]);
                     if (!shouldLoad) return null;
                     const isLoaded = Boolean(loadedSlideIds[slide.id]);
+                    const attempts = slideAttemptsById[slide.id] || [
+                      { src: slide.image_url, referrerPolicy: 'no-referrer' as const },
+                    ];
+                    const attemptIdx = Math.min(slideAttemptMap[slide.id] || 0, Math.max(0, attempts.length - 1));
+                    const attempt = attempts[attemptIdx] || { src: slide.image_url, referrerPolicy: 'no-referrer' as const };
                     return (
                       <img
-                        key={slide.id}
+                        key={`${slide.id}-${attemptIdx}-${attempt.referrerPolicy}`}
                         ref={(el) => {
                           if (el && el.complete && el.naturalWidth > 0 && !loadedSlideIds[slide.id]) {
-                            queueMicrotask(() => {
-                              setLoadedSlideIds((prev) => (prev[slide.id] ? prev : { ...prev, [slide.id]: true }));
-                            });
+                            queueMicrotask(() => markSlideLoaded(slide.id));
                           }
                         }}
-                        src={slide.image_url}
+                        src={attempt.src}
                         alt={slide.alt_text || 'Laxmi Blood Connect slideshow photo'}
-                        loading={isActive ? 'eager' : 'lazy'}
+                        loading={isActive || idx === 0 ? 'eager' : 'lazy'}
                         decoding="async"
-                        fetchPriority={isActive ? 'high' : 'low'}
-                        referrerPolicy="no-referrer"
-                        onLoad={() => {
-                          setLoadedSlideIds((prev) => (prev[slide.id] ? prev : { ...prev, [slide.id]: true }));
+                        fetchPriority={isActive || idx === 0 ? 'high' : 'low'}
+                        referrerPolicy={attempt.referrerPolicy}
+                        onLoad={(e) => {
+                          if (e.currentTarget.naturalWidth > 0) {
+                            markSlideLoaded(slide.id);
+                          } else {
+                            handleSlideError(slide.id);
+                          }
                         }}
-                        onError={() => {
-                          setLoadedSlideIds((prev) => (prev[slide.id] ? prev : { ...prev, [slide.id]: true }));
-                        }}
-                        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
+                        onError={() => handleSlideError(slide.id)}
+                        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
                           isActive && isLoaded
                             ? 'opacity-100 animate-lbc-ken-burns'
                             : 'opacity-0 pointer-events-none'
@@ -341,36 +459,38 @@ export function HomePage() {
                   {currentCaption && (
                     <div
                       key={currentSlide?.id}
-                      className={`pointer-events-none absolute left-3 max-w-[calc(100%-1.5rem)] z-10 rounded bg-[#DC2626]/52 backdrop-blur-[3px] px-2.5 py-0.5 border border-white/20 ${
-                        activeSlides.length > 1 ? 'bottom-8' : 'bottom-3'
+                      className={`pointer-events-none absolute inset-x-2 sm:inset-x-3 z-10 flex justify-center ${
+                        usableSlides.length > 1 ? 'bottom-8' : 'bottom-3'
                       }`}
                     >
-                      <p className="text-[11px] sm:text-xs font-normal leading-snug text-white line-clamp-1">
-                        {currentCaption}
-                      </p>
+                      <div className="w-fit max-w-full text-center rounded bg-[#DC2626]/65 backdrop-blur-[3px] px-3 py-1 border border-white/20">
+                        <p className="text-[10px] sm:text-xs font-normal leading-snug text-white whitespace-normal break-words">
+                          {currentCaption}
+                        </p>
+                      </div>
                     </div>
                   )}
 
-                  {activeSlides.length > 1 && (
+                  {usableSlides.length > 1 && (
                     <>
                       <button
                         type="button"
                         aria-label="Previous slide"
-                        onClick={() => setSlideIndex((prev) => (prev - 1 + activeSlides.length) % activeSlides.length)}
-                        className="btn-liquid btn-liquid-dark absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+                        onClick={() => setSlideIndex((prev) => (prev - 1 + usableSlides.length) % usableSlides.length)}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 z-20 inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-black/50 text-white shadow-md backdrop-blur-[2px] opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:bg-black/75 transition-opacity cursor-pointer"
                       >
                         <ChevronLeft className="h-5 w-5" />
                       </button>
                       <button
                         type="button"
                         aria-label="Next slide"
-                        onClick={() => setSlideIndex((prev) => (prev + 1) % activeSlides.length)}
-                        className="btn-liquid btn-liquid-dark absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/45 p-2 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-black/70 transition-opacity cursor-pointer"
+                        onClick={() => setSlideIndex((prev) => (prev + 1) % usableSlides.length)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 z-20 inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-black/50 text-white shadow-md backdrop-blur-[2px] opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:bg-black/75 transition-opacity cursor-pointer"
                       >
                         <ChevronRight className="h-5 w-5" />
                       </button>
                       <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10">
-                        {activeSlides.map((slide, idx) => (
+                        {usableSlides.map((slide, idx) => (
                           <button
                             key={slide.id}
                             type="button"
@@ -586,8 +706,8 @@ export function HomePage() {
                             </p>
                           </div>
                         </div>
-                        <span className="font-mono-num text-xl sm:text-2xl font-extrabold text-[#B45309] shrink-0">
-                          {loading ? '—' : mobilizedCount.toLocaleString()}
+                        <span className="font-mono-num text-base sm:text-xl font-extrabold text-[#B45309] shrink-0 text-right leading-tight max-w-[140px] break-words">
+                          {loading ? '—' : isMobilizedPureInt ? mobilizedCount.toLocaleString() : totalMobilizedDisplay}
                         </span>
                       </div>
                     </div>
@@ -765,50 +885,123 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* 5. Streamlined About LBC + Mission & Vision */}
-      <section id="about" className="lbc-section-defer scroll-mt-28 bg-white/88 border-y border-gray-200/80 py-14 sm:py-22 px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-          <Reveal className="lg:col-span-5 space-y-5">
-            <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
-              {lang === 'ne' ? t('about.defaultTitle') : about?.title || t('about.defaultTitle')}
-            </h2>
-            <p className="text-base sm:text-lg text-gray-600 leading-relaxed whitespace-pre-line">
-              {lang === 'ne' ? t('about.defaultSummary') : about?.summary || t('about.defaultSummary')}
-            </p>
-            <Button asChild variant="outline" size="lg">
-              <Link to="/about">
-                <span>Read Full About Page</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-          </Reveal>
+      {/* 5. Streamlined About LBC Nepal + Mission & Vision */}
+      {(() => {
+        const fullAboutText =
+          lang === 'ne' ? t('about.defaultSummary') : about?.summary || t('about.defaultSummary');
+        const blankLineParas = fullAboutText
+          .split(/\r?\n\s*\r?\n+/)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        const lineParas =
+          blankLineParas.length >= 2
+            ? blankLineParas
+            : fullAboutText
+                .split(/\r?\n+/)
+                .map((p) => p.trim())
+                .filter(Boolean);
+        const previewAboutText =
+          lineParas.length > 2 ? lineParas.slice(0, 2).join('\n\n') : fullAboutText;
 
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-8 lg:pl-10 lg:border-l lg:border-gray-200/80">
-            <Reveal delay={80}>
-              <div className="h-full rounded-2xl border border-gray-200/80 bg-[#FAF8F8]/95 p-7 space-y-3 transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/30 hover:shadow-md">
-                <p className="text-sm font-bold text-[#D62828]">{t('about.missionLabel')}</p>
-                <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1F242D]">
-                  {t('about.missionTitle')}
-                </h3>
-                <p className="text-base text-gray-600 leading-relaxed whitespace-pre-line">
-                  {lang === 'ne' ? t('about.missionText') : about?.mission || t('about.missionText')}
+        const pillars = [
+          {
+            label: t('about.missionLabel'),
+            title: t('about.missionTitle'),
+            text: lang === 'ne' ? t('about.missionText') : about?.mission || t('about.missionText'),
+          },
+          {
+            label: t('about.visionLabel'),
+            title: t('about.visionTitle'),
+            text: lang === 'ne' ? t('about.visionText') : about?.vision || t('about.visionText'),
+          },
+        ];
+
+        return (
+          <section id="about" className="lbc-section-defer scroll-mt-28 bg-white/88 border-y border-gray-200/80 py-14 sm:py-22 px-4 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+              <Reveal className="lg:col-span-5 space-y-5">
+                <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#1F242D] leading-tight text-balance">
+                  {lang === 'ne' ? t('about.defaultTitle') : about?.title || t('about.defaultTitle')}
+                </h2>
+                <p className="text-base sm:text-lg text-gray-600 leading-relaxed whitespace-pre-line">
+                  {previewAboutText}
+                </p>
+                <Button asChild variant="outline" size="lg">
+                  <Link to="/about">
+                    <span>Read Full About Page</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+              </Reveal>
+
+              <div className="lg:col-span-7 lg:pl-10 lg:border-l lg:border-gray-200/80 space-y-2.5">
+                <div
+                  className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-3.5 pb-2 sm:pb-0 sm:grid sm:grid-cols-2 sm:gap-8 sm:overflow-visible scroll-smooth"
+                  style={{ scrollbarWidth: 'thin' }}
+                >
+                  {pillars.map((pillar, idx) => {
+                    const needsSeeMore = pillar.text.length > 95 || pillar.text.includes('\n');
+                    return (
+                      <Reveal
+                        key={pillar.label}
+                        delay={idx === 0 ? 80 : 160}
+                        className="snap-start shrink-0 w-[68vw] min-w-[235px] max-w-[300px] sm:w-auto sm:min-w-0 sm:max-w-none"
+                      >
+                        <div className="h-full rounded-2xl border border-gray-200/80 bg-[#FAF8F8]/95 p-5 sm:p-7 flex flex-col justify-between gap-3 transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/30 hover:shadow-md">
+                          <div className="space-y-2 sm:space-y-3">
+                            <p className="text-xs sm:text-sm font-bold text-[#D62828]">{pillar.label}</p>
+                            <h3 className="font-display text-lg sm:text-2xl font-bold text-[#1F242D] leading-snug">
+                              {pillar.title}
+                            </h3>
+                            <p className="text-sm sm:text-base text-gray-600 leading-relaxed whitespace-pre-line line-clamp-3 sm:line-clamp-none">
+                              {pillar.text}
+                            </p>
+                          </div>
+                          {needsSeeMore && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPillar(pillar)}
+                              className="inline-flex items-center gap-1 self-start text-xs font-bold text-[#B91C1C] hover:underline cursor-pointer sm:hidden"
+                            >
+                              <span>{lang === 'ne' ? 'थप हेर्नुहोस्' : 'See more'}</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </Reveal>
+                    );
+                  })}
+                </div>
+                <p className="sm:hidden text-center text-[11px] text-gray-400">
+                  {lang === 'ne' ? 'अर्को हेर्न दायाँ/बायाँ स्लाइड गर्नुहोस्' : 'Swipe left or right to view both'}
                 </p>
               </div>
-            </Reveal>
-            <Reveal delay={160}>
-              <div className="h-full rounded-2xl border border-gray-200/80 bg-[#FAF8F8]/95 p-7 space-y-3 transition-all duration-300 hover:-translate-y-1 hover:border-[#D62828]/30 hover:shadow-md">
-                <p className="text-sm font-bold text-[#D62828]">{t('about.visionLabel')}</p>
-                <h3 className="font-display text-xl sm:text-2xl font-bold text-[#1F242D]">
-                  {t('about.visionTitle')}
-                </h3>
-                <p className="text-base text-gray-600 leading-relaxed whitespace-pre-line">
-                  {lang === 'ne' ? t('about.visionText') : about?.vision || t('about.visionText')}
-                </p>
-              </div>
-            </Reveal>
-          </div>
-        </div>
-      </section>
+            </div>
+
+            <Dialog open={Boolean(selectedPillar)} onOpenChange={(open) => !open && setSelectedPillar(null)}>
+              <DialogContent className="max-w-md">
+                {selectedPillar && (
+                  <>
+                    <DialogHeader>
+                      <p className="text-xs font-bold text-[#D62828]">{selectedPillar.label}</p>
+                      <DialogTitle className="font-display text-xl">{selectedPillar.title}</DialogTitle>
+                      <DialogDescription className="sr-only">Full details</DialogDescription>
+                    </DialogHeader>
+                    <p className="text-sm sm:text-base text-gray-700 leading-relaxed whitespace-pre-line pt-1">
+                      {selectedPillar.text}
+                    </p>
+                    <div className="flex justify-end pt-3">
+                      <Button type="button" variant="outline" size="sm" onClick={() => setSelectedPillar(null)}>
+                        {lang === 'ne' ? 'बन्द गर्नुहोस्' : 'Close'}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </DialogContent>
+            </Dialog>
+          </section>
+        );
+      })()}
 
       {/* 5b. Community Voice — Publicly Displayed on Main Portal (Admin-Managed & Customizable) */}
       <CommunityVoiceSection id="community-voice" shareBasePath="/" syncKey={loading ? 0 : 1} />
@@ -860,13 +1053,14 @@ export function HomePage() {
                         aria-label={`Open ${member.full_name}'s social profile`}
                         className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 hover:scale-[1.04] hover:ring-4 hover:ring-[#C63D36]/20 focus:outline-none focus:ring-4 focus:ring-[#C63D36]/30 cursor-pointer"
                       >
-                        {member.profile_image && isSafeImageUrl(member.profile_image) ? (
+                        {member.profile_image && isSafeImageUrl(member.profile_image) && !failedTeamIds[member.id] ? (
                           <img
                             src={member.profile_image}
                             alt={member.full_name}
                             loading="lazy"
                             decoding="async"
                             referrerPolicy="no-referrer"
+                            onError={() => setFailedTeamIds((prev) => ({ ...prev, [member.id]: true }))}
                             className="h-full w-full object-cover object-top"
                           />
                         ) : (
@@ -877,13 +1071,14 @@ export function HomePage() {
                       </button>
                     ) : (
                       <div className="h-28 w-28 sm:h-36 sm:w-36 md:h-40 md:w-40 rounded-full border-[3.5px] border-[#C63D36] bg-[#E5E7EB] overflow-hidden flex items-center justify-center shrink-0">
-                        {member.profile_image && isSafeImageUrl(member.profile_image) ? (
+                        {member.profile_image && isSafeImageUrl(member.profile_image) && !failedTeamIds[member.id] ? (
                           <img
                             src={member.profile_image}
                             alt={member.full_name}
                             loading="lazy"
                             decoding="async"
                             referrerPolicy="no-referrer"
+                            onError={() => setFailedTeamIds((prev) => ({ ...prev, [member.id]: true }))}
                             className="h-full w-full object-cover object-top"
                           />
                         ) : (
@@ -912,21 +1107,14 @@ export function HomePage() {
                     </p>
 
                     <div className="mt-2 flex items-center justify-center gap-3 min-h-[20px]">
-                      {profileUrl && (
+                      {profileUrl && isLinkedIn && (
                         <button
                           type="button"
                           onClick={openProfilePrompt}
-                          aria-label={`View ${member.full_name} social media profile`}
+                          aria-label={`View ${member.full_name} LinkedIn profile`}
                           className="inline-flex items-center gap-1 text-xs font-bold text-[#0A66C2] hover:text-[#004182] transition-colors cursor-pointer"
                         >
-                          {isLinkedIn ? (
-                            <span className="font-sans text-[15px] font-extrabold leading-none tracking-tighter">in</span>
-                          ) : (
-                            <>
-                              <span>Profile</span>
-                              <ExternalLink className="h-3 w-3" />
-                            </>
-                          )}
+                          <span className="font-sans text-[15px] font-extrabold leading-none tracking-tighter">in</span>
                         </button>
                       )}
                       {emailAddress && (

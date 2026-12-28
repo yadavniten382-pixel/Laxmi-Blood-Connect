@@ -4,6 +4,7 @@ import { useLanguage } from '@/src/context/LanguageContext';
 import { lbcApi } from '@/src/services/api';
 import { AutoHorizontalSlider } from '@/src/components/common/AutoHorizontalSlider';
 import { isSafeImageUrl } from '@/src/lib/utils';
+import { resolveDirectImageUrl } from '@/src/lib/imageOptimize';
 import type { GalleryPhoto } from '@/src/types/lbc';
 
 export function GalleryPage() {
@@ -137,7 +138,7 @@ export function GalleryPage() {
               >
                 <div className="aspect-[4/3] w-full overflow-hidden bg-gray-100">
                   <img
-                    src={photo.image_url}
+                    src={resolveDirectImageUrl(photo.image_url)}
                     alt={photo.title}
                     loading="lazy"
                     draggable={false}

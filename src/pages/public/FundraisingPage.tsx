@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CheckCircle2, ExternalLink, FileText, MapPin, MessageCircle, PhoneCall, Plus, QrCode, ShieldAlert, Trash2, Upload, Video, X } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, FileText, LogIn, MapPin, MessageCircle, PhoneCall, Plus, QrCode, ShieldAlert, Trash2, Upload, UserPlus, Video, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
@@ -11,12 +11,14 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { AutoHorizontalSlider } from '@/src/components/common/AutoHorizontalSlider';
+import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi, uploadFileToStorage, uploadImageWithFallback } from '@/src/services/api';
 import { formatCurrencyNPR, formatDate, getTelHref, getVideoEmbedInfo, getWhatsAppUrl, isSafeHttpUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import { beneficiaryApplicationSchema, donationFormSchema } from '@/src/lib/validation';
-import type { BeneficiaryApplication, BeneficiaryMediaItem, OrganizationPaymentSettings } from '@/src/types/lbc';
+import type { BeneficiaryApplication, BeneficiaryMediaItem, OrganizationPaymentSettings, OrganizationQrItem } from '@/src/types/lbc';
 
 export function FundraisingPage() {
+  const { user, loading: authLoading } = useAuth();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const resolveTabFromUrl = (hash: string, params: URLSearchParams): 'donate' | 'beneficiaries' | 'apply' => {
@@ -30,6 +32,7 @@ export function FundraisingPage() {
     resolveTabFromUrl(location.hash, searchParams)
   );
   const [paymentSettings, setPaymentSettings] = useState<OrganizationPaymentSettings | null>(null);
+  const [qrSlideIndex, setQrSlideIndex] = useState(0);
   const [beneficiaries, setBeneficiaries] = useState<BeneficiaryApplication[]>([]);
   const [recentDonations, setRecentDonations] = useState<Array<{ id: string; donor_name: string; amount: number; payment_date: string; message?: string }>>([]);
   const [loading, setLoading] = useState(true);
@@ -150,6 +153,10 @@ export function FundraisingPage() {
   };
 
   const onOrgDonationSubmit = async (values: any) => {
+    if (!user) {
+      toast.error('Please sign in first before submitting a donation receipt.');
+      return;
+    }
     if (!orgReceiptUrl) {
       toast.error('Please upload your payment transaction receipt.');
       return;
@@ -241,13 +248,13 @@ export function FundraisingPage() {
             Fundraising & Humanitarian Assistance
           </h1>
           <p className="text-sm text-gray-600 mt-1">
-            Manual QR-verified donations supporting LBC operations and verified medical beneficiary cases.
+            Manual QR-verified donations supporting LBC Nepal operations and verified medical beneficiary cases.
           </p>
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-gray-200/70 rounded-lg self-start">
           {[
-            { id: 'donate', label: 'Donate to LBC' },
+            { id: 'donate', label: 'Donate to LBC Nepal' },
             { id: 'beneficiaries', label: 'Beneficiary Cases' },
             { id: 'apply', label: 'Apply for Assistance' },
           ].map((tab) => (
@@ -273,49 +280,123 @@ export function FundraisingPage() {
         <div className="h-80 rounded-xl bg-gray-200 animate-pulse" />
       ) : (
         <>
-          {/* MODULE 1: DONATE TO LBC */}
-          {activeTab === 'donate' && (
+          {/* MODULE 1: DONATE TO LBC NEPAL */}
+          {activeTab === 'donate' && (() => {
+            const qrItems: OrganizationQrItem[] =
+              Array.isArray(paymentSettings?.qr_items) && paymentSettings.qr_items.length > 0
+                ? paymentSettings.qr_items
+                : [
+                    {
+                      id: 'qr-1',
+                      label: paymentSettings?.bank_name || 'Official QR',
+                      qr_code_url: paymentSettings?.qr_code_url || '',
+                      bank_name: paymentSettings?.bank_name || '',
+                      account_name: paymentSettings?.account_name || 'Laxmi Blood Connects',
+                      account_number: paymentSettings?.account_number || '',
+                      payment_instructions: paymentSettings?.payment_instructions || '',
+                    },
+                  ];
+            const safeIdx = qrSlideIndex < qrItems.length ? qrSlideIndex : 0;
+            const activeQr = qrItems[safeIdx];
+            const hasMultipleQr = qrItems.length > 1;
+            const goPrevQr = () => setQrSlideIndex((prev) => (prev - 1 + qrItems.length) % qrItems.length);
+            const goNextQr = () => setQrSlideIndex((prev) => (prev + 1) % qrItems.length);
+
+            return (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               <div className="lg:col-span-5 space-y-6">
                 <Card>
-                  <CardHeader>
-                    <CardTitle>Official LBC QR & Bank Transfer Details</CardTitle>
+                  <CardHeader className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <CardTitle>Official Nepal&apos;s QR Code &amp; Bank Details</CardTitle>
+                      {hasMultipleQr && (
+                        <span className="text-[11px] font-bold text-[#B91C1C] bg-red-50 border border-red-200 px-2 py-0.5 rounded-md shrink-0 font-mono-num">
+                          {safeIdx + 1} / {qrItems.length}
+                        </span>
+                      )}
+                    </div>
+                    {activeQr?.label && (
+                      <p className="text-xs font-semibold text-[#B91C1C]">{activeQr.label}</p>
+                    )}
                   </CardHeader>
                   <CardContent className="space-y-5">
-                    <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-6 flex flex-col items-center text-center space-y-3">
-                      {paymentSettings?.qr_code_url ? (
+                    <div className="relative rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 sm:p-5 flex flex-col items-center text-center space-y-3">
+                      {hasMultipleQr && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={goPrevQr}
+                            aria-label="Previous QR code"
+                            className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 border border-gray-300 text-[#1F242D] shadow-md hover:bg-[#B91C1C] hover:text-white hover:border-[#B91C1C] transition-colors cursor-pointer"
+                          >
+                            <ChevronLeft className="h-5 w-5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={goNextQr}
+                            aria-label="Next QR code"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 border border-gray-300 text-[#1F242D] shadow-md hover:bg-[#B91C1C] hover:text-white hover:border-[#B91C1C] transition-colors cursor-pointer"
+                          >
+                            <ChevronRight className="h-5 w-5" />
+                          </button>
+                        </>
+                      )}
+
+                      {activeQr?.qr_code_url ? (
                         <img
-                          src={paymentSettings.qr_code_url}
-                          alt="Official LBC Payment QR Code"
+                          key={activeQr.id || safeIdx}
+                          src={activeQr.qr_code_url}
+                          alt={activeQr.label || "Official LBC Nepal Payment QR Code"}
                           referrerPolicy="no-referrer"
-                          className="h-48 w-48 object-contain rounded-lg bg-white p-2 border border-gray-200"
+                          className="w-full max-w-[300px] sm:max-w-[340px] max-h-[460px] min-h-[260px] object-contain rounded-xl bg-white p-2.5 border border-gray-200 shadow-xs"
                         />
                       ) : (
-                        <div className="h-44 w-44 rounded-xl border border-dashed border-gray-300 bg-white flex flex-col items-center justify-center p-4 text-gray-500">
-                          <QrCode className="h-20 w-20 text-[#252525]" />
-                          <span className="text-[11px] font-medium mt-2">
+                        <div className="w-full max-w-[280px] min-h-[260px] rounded-xl border border-dashed border-gray-300 bg-white flex flex-col items-center justify-center p-6 text-gray-500">
+                          <QrCode className="h-24 w-24 text-[#252525]" />
+                          <span className="text-xs font-medium mt-3">
                             Scan Banking / Wallet QR or use Bank Details below
                           </span>
                         </div>
                       )}
-                      <p className="text-xs text-gray-600">
-                        Account Name: <strong>{paymentSettings?.account_name}</strong>
-                      </p>
+
+                      {hasMultipleQr && (
+                        <div className="flex items-center justify-center gap-1.5 pt-1">
+                          {qrItems.map((item, idx) => (
+                            <button
+                              key={item.id || idx}
+                              type="button"
+                              onClick={() => setQrSlideIndex(idx)}
+                              aria-label={`Show QR ${idx + 1}${item.label ? `: ${item.label}` : ''}`}
+                              className={`h-2 rounded-full transition-all cursor-pointer ${
+                                idx === safeIdx ? 'w-6 bg-[#B91C1C]' : 'w-2 bg-gray-300 hover:bg-gray-400'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
 
-                    <div className="space-y-2 text-sm border-t border-gray-100 pt-4">
-                      <p><span className="text-gray-500">Bank:</span> <strong>{paymentSettings?.bank_name}</strong></p>
-                      <p><span className="text-gray-500">Account No:</span> <strong className="font-mono-num">{paymentSettings?.account_number}</strong></p>
-                      {paymentSettings?.branch && (
-                        <p><span className="text-gray-500">Branch:</span> {paymentSettings.branch}</p>
+                    <div className="space-y-2.5 text-sm border-t border-gray-100 pt-4">
+                      {activeQr?.account_name && (
+                        <p><span className="text-gray-500">Account Name:</span> <strong>{activeQr.account_name}</strong></p>
                       )}
-                      <p className="text-xs text-gray-600 pt-2 leading-relaxed">{paymentSettings?.payment_instructions}</p>
+                      {activeQr?.bank_name && (
+                        <p><span className="text-gray-500">Bank / Wallet:</span> <strong>{activeQr.bank_name}</strong></p>
+                      )}
+                      {activeQr?.account_number && (
+                        <p><span className="text-gray-500">Account No:</span> <strong className="font-mono-num">{activeQr.account_number}</strong></p>
+                      )}
+                      {(activeQr?.payment_instructions || paymentSettings?.payment_instructions) && (
+                        <p className="text-xs text-gray-600 pt-2 leading-relaxed whitespace-pre-line">
+                          {activeQr?.payment_instructions || paymentSettings?.payment_instructions}
+                        </p>
+                      )}
                     </div>
 
                     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 flex items-start gap-2">
                       <ShieldAlert className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
                       <span>
-                        Manual Verification Policy: Transfers are never marked verified automatically. An LBC finance administrator verifies every uploaded receipt.
+                        Manual Verification Policy: Transfers are never marked verified automatically. An LBC Nepal finance administrator verifies every uploaded receipt.
                       </span>
                     </div>
 
@@ -382,6 +463,37 @@ export function FundraisingPage() {
                     <p className="text-xs text-gray-600 mt-1">{paymentSettings?.donation_purpose}</p>
                   </CardHeader>
                   <CardContent>
+                    {authLoading ? (
+                      <div className="py-12 text-center text-sm text-gray-500">Checking account status...</div>
+                    ) : !user ? (
+                      <div className="rounded-xl border border-red-200 bg-red-50/60 p-6 sm:p-8 text-center space-y-4">
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#A4161A] shadow-xs border border-red-200">
+                          <LogIn className="h-6 w-6" aria-hidden="true" />
+                        </div>
+                        <div className="space-y-1.5 max-w-md mx-auto">
+                          <h3 className="font-display text-lg font-bold text-[#1F242D]">
+                            Please Sign In First
+                          </h3>
+                          <p className="text-sm text-gray-600 leading-relaxed">
+                            You must sign in to your LBC Nepal account before submitting a donation receipt. After signing in, you can submit your receipt and track verification in your dashboard.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                          <Button asChild>
+                            <Link to="/login?next=%2Ffundraising%3Ftab%3Ddonate">
+                              <LogIn className="h-4 w-4" />
+                              Sign In
+                            </Link>
+                          </Button>
+                          <Button asChild variant="outline">
+                            <Link to="/register?next=%2Ffundraising%3Ftab%3Ddonate">
+                              <UserPlus className="h-4 w-4" />
+                              Create Account
+                            </Link>
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
                     <form onSubmit={orgForm.handleSubmit(onOrgDonationSubmit)} className="space-y-4">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
@@ -437,11 +549,13 @@ export function FundraisingPage() {
                         </Button>
                       </div>
                     </form>
+                    )}
                   </CardContent>
                 </Card>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* MODULE 2: PUBLIC BENEFICIARY CASES */}
           {activeTab === 'beneficiaries' && (
@@ -605,6 +719,37 @@ export function FundraisingPage() {
                 </p>
               </CardHeader>
               <CardContent>
+                {authLoading ? (
+                  <div className="py-12 text-center text-sm text-gray-500">Checking account status...</div>
+                ) : !user ? (
+                  <div className="rounded-xl border border-red-200 bg-red-50/60 p-6 sm:p-8 text-center space-y-4">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#A4161A] shadow-xs border border-red-200">
+                      <LogIn className="h-6 w-6" aria-hidden="true" />
+                    </div>
+                    <div className="space-y-1.5 max-w-md mx-auto">
+                      <h3 className="font-display text-lg font-bold text-[#1F242D]">
+                        Please Sign In First
+                      </h3>
+                      <p className="text-sm text-gray-600 leading-relaxed">
+                        You need a free Laxmi Blood Connects account before submitting a beneficiary financial assistance application. After signing in, the application form will open right here.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                      <Button asChild>
+                        <Link to="/login?next=%2Ffundraising%3Ftab%3Dapply">
+                          <LogIn className="h-4 w-4" />
+                          Sign In
+                        </Link>
+                      </Button>
+                      <Button asChild variant="outline">
+                        <Link to="/register?next=%2Ffundraising%3Ftab%3Dapply">
+                          <UserPlus className="h-4 w-4" />
+                          Create Account
+                        </Link>
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
                 <form onSubmit={benForm.handleSubmit(onBeneficiaryAppSubmit)} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -788,6 +933,7 @@ export function FundraisingPage() {
                     </Button>
                   </div>
                 </form>
+                )}
               </CardContent>
             </Card>
           )}
@@ -800,7 +946,7 @@ export function FundraisingPage() {
           <DialogHeader>
             <DialogTitle>Support Beneficiary Case</DialogTitle>
             <DialogDescription>
-              {supportTarget?.case_title} — Transfer via LBC QR/Bank ({paymentSettings?.account_number}) and upload your receipt below.
+              {supportTarget?.case_title} — Transfer via LBC Nepal QR/Bank ({paymentSettings?.account_number}) and upload your receipt below.
             </DialogDescription>
           </DialogHeader>
 
@@ -1096,7 +1242,7 @@ export function FundraisingPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
                   <div className="text-xs text-gray-600">
-                    Questions? Call LBC Helpline:{' '}
+                    Questions? Call LBC Nepal Helpline:{' '}
                     <a href={getTelHref(PRIMARY_PHONE)} className="font-mono-num font-bold text-[#A4161A] hover:underline">
                       {PRIMARY_PHONE}
                     </a>

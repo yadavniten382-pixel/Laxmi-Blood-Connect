@@ -67,6 +67,11 @@ export function AboutPage() {
   } | null>(null);
   const [activeGalleryCategory, setActiveGalleryCategory] = useState('All');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [selectedPillar, setSelectedPillar] = useState<{
+    label: string;
+    title: string;
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -226,31 +231,65 @@ export function AboutPage() {
             </Reveal>
           </div>
 
-          {/* Mission & Vision */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
-            <Reveal delay={60}>
-              <div className="h-full rounded-2xl border border-gray-200/90 bg-[#FAF8F8] p-7 space-y-3">
-                <p className="text-sm font-bold text-[#D62828]">{t('about.missionLabel')}</p>
-                <h2 className="font-display text-2xl font-bold text-[#1F242D]">
-                  {t('about.missionTitle')}
-                </h2>
-                <p className="text-base text-gray-600 leading-relaxed whitespace-pre-line">
-                  {lang === 'ne' ? t('about.missionText') : about?.mission || t('about.missionText')}
+          {/* Mission & Vision — Parallel horizontal slider on mobile with See more */}
+          {(() => {
+            const pillars = [
+              {
+                label: t('about.missionLabel'),
+                title: t('about.missionTitle'),
+                text: lang === 'ne' ? t('about.missionText') : about?.mission || t('about.missionText'),
+              },
+              {
+                label: t('about.visionLabel'),
+                title: t('about.visionTitle'),
+                text: lang === 'ne' ? t('about.visionText') : about?.vision || t('about.visionText'),
+              },
+            ];
+            return (
+              <div className="space-y-2.5 pt-2">
+                <div
+                  className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-3.5 pb-2 md:pb-0 md:grid md:grid-cols-2 md:gap-6 md:overflow-visible scroll-smooth"
+                  style={{ scrollbarWidth: 'thin' }}
+                >
+                  {pillars.map((pillar, idx) => {
+                    const needsSeeMore = pillar.text.length > 95 || pillar.text.includes('\n');
+                    return (
+                      <Reveal
+                        key={pillar.label}
+                        delay={idx === 0 ? 60 : 120}
+                        className="snap-start shrink-0 w-[70vw] min-w-[240px] max-w-[320px] md:w-auto md:min-w-0 md:max-w-none"
+                      >
+                        <div className="h-full rounded-2xl border border-gray-200/90 bg-[#FAF8F8] p-5 sm:p-7 flex flex-col justify-between gap-3">
+                          <div className="space-y-2 sm:space-y-3">
+                            <p className="text-xs sm:text-sm font-bold text-[#D62828]">{pillar.label}</p>
+                            <h2 className="font-display text-lg sm:text-2xl font-bold text-[#1F242D] leading-snug">
+                              {pillar.title}
+                            </h2>
+                            <p className="text-sm sm:text-base text-gray-600 leading-relaxed whitespace-pre-line line-clamp-3 md:line-clamp-none">
+                              {pillar.text}
+                            </p>
+                          </div>
+                          {needsSeeMore && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPillar(pillar)}
+                              className="inline-flex items-center gap-1 self-start text-xs font-bold text-[#B91C1C] hover:underline cursor-pointer md:hidden"
+                            >
+                              <span>{lang === 'ne' ? 'थप हेर्नुहोस्' : 'See more'}</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </Reveal>
+                    );
+                  })}
+                </div>
+                <p className="md:hidden text-center text-[11px] text-gray-400">
+                  {lang === 'ne' ? 'अर्को हेर्न दायाँ/बायाँ स्लाइड गर्नुहोस्' : 'Swipe left or right to view both'}
                 </p>
               </div>
-            </Reveal>
-            <Reveal delay={120}>
-              <div className="h-full rounded-2xl border border-gray-200/90 bg-[#FAF8F8] p-7 space-y-3">
-                <p className="text-sm font-bold text-[#D62828]">{t('about.visionLabel')}</p>
-                <h2 className="font-display text-2xl font-bold text-[#1F242D]">
-                  {t('about.visionTitle')}
-                </h2>
-                <p className="text-base text-gray-600 leading-relaxed whitespace-pre-line">
-                  {lang === 'ne' ? t('about.visionText') : about?.vision || t('about.visionText')}
-                </p>
-              </div>
-            </Reveal>
-          </div>
+            );
+          })()}
         </div>
       </section>
 
@@ -350,21 +389,14 @@ export function AboutPage() {
                     {member.designation}
                   </p>
                   <div className="mt-2 flex items-center justify-center gap-3 min-h-[20px]">
-                    {profileUrl && (
+                    {profileUrl && isLinkedIn && (
                       <button
                         type="button"
                         onClick={openProfilePrompt}
-                        aria-label={`View ${member.full_name} social media profile`}
+                        aria-label={`View ${member.full_name} LinkedIn profile`}
                         className="inline-flex items-center gap-1 text-xs font-bold text-[#0A66C2] hover:text-[#004182] transition-colors cursor-pointer"
                       >
-                        {isLinkedIn ? (
-                          <span className="font-sans text-[15px] font-extrabold leading-none tracking-tighter">in</span>
-                        ) : (
-                          <>
-                            <span>Profile</span>
-                            <ExternalLink className="h-3 w-3" />
-                          </>
-                        )}
+                        <span className="font-sans text-[15px] font-extrabold leading-none tracking-tighter">in</span>
                       </button>
                     )}
                     {emailAddress && (
@@ -731,6 +763,29 @@ export function AboutPage() {
                     </a>
                   </Button>
                 </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Mission / Vision Full Detail Dialog */}
+      <Dialog open={Boolean(selectedPillar)} onOpenChange={(open) => !open && setSelectedPillar(null)}>
+        <DialogContent className="max-w-md">
+          {selectedPillar && (
+            <>
+              <DialogHeader>
+                <p className="text-xs font-bold text-[#D62828]">{selectedPillar.label}</p>
+                <DialogTitle className="font-display text-xl">{selectedPillar.title}</DialogTitle>
+                <DialogDescription className="sr-only">Full details</DialogDescription>
+              </DialogHeader>
+              <p className="text-sm sm:text-base text-gray-700 leading-relaxed whitespace-pre-line pt-1">
+                {selectedPillar.text}
+              </p>
+              <div className="flex justify-end pt-3">
+                <Button type="button" variant="outline" size="sm" onClick={() => setSelectedPillar(null)}>
+                  {lang === 'ne' ? 'बन्द गर्नुहोस्' : 'Close'}
+                </Button>
               </div>
             </>
           )}

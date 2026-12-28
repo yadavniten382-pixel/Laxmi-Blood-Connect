@@ -182,7 +182,7 @@ export interface BloodRequestSummary {
   raw_campaigns?: number;
   base_campaigns?: number;
   base_cases_solved?: number;
-  total_mobilized?: number;
+  total_mobilized?: string | number;
 }
 
 export interface MedicalFacility {
@@ -231,6 +231,9 @@ export interface AmbulanceService {
   longitude?: number | null;
   google_maps_url?: string;
   submitted_by?: string | null;
+  submitted_by_name?: string;
+  submitted_by_email?: string;
+  submitted_by_phone?: string;
   verification_status?: 'pending' | 'approved' | 'rejected';
   admin_notes?: string;
   is_published: boolean;
@@ -299,6 +302,16 @@ export interface BlogPost {
   created_at: string;
 }
 
+export interface OrganizationQrItem {
+  id: string;
+  label?: string;
+  qr_code_url?: string;
+  bank_name: string;
+  account_name: string;
+  account_number: string;
+  payment_instructions?: string;
+}
+
 export interface OrganizationPaymentSettings {
   id: string;
   organization_name: string;
@@ -310,6 +323,7 @@ export interface OrganizationPaymentSettings {
   payment_instructions: string;
   donation_purpose: string;
   donation_info: string;
+  qr_items?: OrganizationQrItem[];
   updated_at: string;
 }
 
@@ -362,6 +376,9 @@ export interface BeneficiaryApplication {
   status: 'pending' | 'under_review' | 'approved' | 'rejected' | 'completed';
   is_public: boolean;
   admin_notes?: string;
+  submitted_by_name?: string;
+  submitted_by_email?: string;
+  submitted_by_phone?: string;
   created_at: string;
 }
 
@@ -501,7 +518,7 @@ export interface SiteSettings {
     base_campaigns: number;
     base_cases_solved: number;
   };
-  total_mobilized?: number | { count: number; updated_at?: string };
+  total_mobilized?: string | number | { value?: string; count?: number | string; updated_at?: string };
   community_voices?: CommunityVoiceItem[] | { config?: CommunityVoiceConfig; voices?: CommunityVoiceItem[] };
 }
 
@@ -541,12 +558,35 @@ export interface CommunityVoiceItem {
 
 export interface AdminActivityLog {
   id: string;
+  admin_id?: string | null;
   admin_name: string;
+  admin_email?: string;
+  admin_role?: UserRole | string;
   action: string;
   entity_type: string;
   entity_id?: string;
   details?: string;
   created_at: string;
+}
+
+export type AdminNotificationCategory =
+  | 'blood_request'
+  | 'ambulance'
+  | 'user'
+  | 'donor'
+  | 'beneficiary'
+  | 'donation'
+  | 'blog'
+  | 'feedback';
+
+export interface AdminNotificationItem {
+  id: string;
+  category: AdminNotificationCategory;
+  title: string;
+  description: string;
+  targetPath: string;
+  created_at: string;
+  superAdminOnly?: boolean;
 }
 
 export interface AdminOverviewStats {

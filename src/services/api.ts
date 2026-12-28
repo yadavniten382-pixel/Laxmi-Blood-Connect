@@ -3,6 +3,7 @@ import { compressImageForUpload, isLegacyDefaultAssetUrl } from '@/src/lib/image
 import { ALL_VERIFIED_NEPAL_FACILITIES } from '@/src/constants/verifiedNepalFacilities';
 import type {
   AdminActivityLog,
+  AdminNotificationItem,
   AdminOverviewStats,
   AmbulanceService,
   AppNotification,
@@ -26,6 +27,7 @@ import type {
   Municipality,
   OrganizationDonation,
   OrganizationPaymentSettings,
+  OrganizationQrItem,
   PartnerOrganization,
   Profile,
   Province,
@@ -43,6 +45,121 @@ export function setMemoryAuthToken(token: string | null) {
 
 export function getMemoryAuthToken(): string | null {
   return memoryBearerToken;
+}
+
+async function recordSupabaseAdminActivity(
+  action: string,
+  entityType: string,
+  entityId?: string,
+  summary?: string
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase) return;
+  try {
+    const { data: userData } = await supabase.auth.getUser();
+    const uid = userData.user?.id;
+    if (!uid) return;
+    const [profileRes, roleRes] = await Promise.all([
+      supabase.from('profiles').select('full_name, email').eq('id', uid).maybeSingle(),
+      supabase.from('user_roles').select('role').eq('user_id', uid).maybeSingle(),
+    ]);
+    const actorName = profileRes.data?.full_name || userData.user?.email?.split('@')[0] || 'Admin';
+    const actorEmail = profileRes.data?.email || userData.user?.email || '';
+    const actorRole = roleRes.data?.role || 'admin';
+    await supabase.from('admin_activity_logs').insert({
+      admin_id: uid,
+      action,
+      entity_type: entityType,
+      entity_id: entityId || null,
+      details: {
+        summary: summary || '',
+        actor_name: actorName,
+        actor_email: actorEmail,
+        actor_role: actorRole,
+      },
+    });
+  } catch {
+    // Non-blocking audit logging
+  }
+}
+
+async function notifySupabaseUser(
+  userId: string | null | undefined,
+  title: string,
+  message: string,
+  link = '/dashboard'
+): Promise<void> {
+  if (!isSupabaseConfigured || !supabase || !userId) return;
+  try {
+    await supabase.from('notifications').insert({
+      user_id: userId,
+      title,
+      message,
+      link,
+      is_read: false,
+    });
+  } catch {
+    // Non-blocking user notification
+  }
+}
+
+async function enrichSupabaseLogs(rows: any[]): Promise<AdminActivityLog[]> {
+  if (!supabase || !rows.length) return [];
+  const adminIds = Array.from(new Set(rows.map((r) => r.admin_id).filter(Boolean)));
+  const profileMap = new Map<string, { full_name?: string; email?: string }>();
+  const roleMap = new Map<string, string>();
+  if (adminIds.length > 0) {
+    const [pRes, rRes] = await Promise.all([
+      supabase.from('profiles').select('id, full_name, email').in('id', adminIds),
+      supabase.from('user_roles').select('user_id, role').in('user_id', adminIds),
+    ]);
+    for (const p of pRes.data || []) profileMap.set((p as any).id, p as any);
+    for (const r of rRes.data || []) roleMap.set((r as any).user_id, (r as any).role);
+  }
+  return rows.map((r) => {
+    const detailsObj =
+      r.details && typeof r.details === 'object' ? (r.details as Record<string, any>) : null;
+    const detailsStr =
+      typeof r.details === 'string'
+        ? r.details
+        : detailsObj?.summary || (detailsObj && Object.keys(detailsObj).length > 0 ? JSON.stringify(detailsObj) : '');
+    const prof = r.admin_id ? profileMap.get(r.admin_id) : undefined;
+    const resolvedRole =
+      (r.admin_id && roleMap.get(r.admin_id)) || detailsObj?.actor_role || r.admin_role || 'admin';
+    return {
+      id: r.id,
+      admin_id: r.admin_id || null,
+      admin_name: r.admin_name || prof?.full_name || detailsObj?.actor_name || 'Admin',
+      admin_email: r.admin_email || prof?.email || detailsObj?.actor_email || '',
+      admin_role: resolvedRole,
+      action: r.action || '',
+      entity_type: r.entity_type || '',
+      entity_id: r.entity_id || '',
+      details: detailsStr,
+      created_at: r.created_at,
+    } as AdminActivityLog;
+  });
+}
+
+async function enrichSupabaseSubmitters<T extends Record<string, any>>(
+  rows: T[],
+  userKey: 'submitted_by' | 'user_id'
+): Promise<T[]> {
+  if (!supabase || !rows.length) return rows;
+  const userIds = Array.from(new Set(rows.map((r) => r[userKey]).filter(Boolean)));
+  if (userIds.length === 0) return rows;
+  const { data } = await supabase.from('profiles').select('id, full_name, email, phone').in('id', userIds);
+  const byId = new Map<string, { full_name?: string; email?: string; phone?: string }>();
+  for (const p of data || []) byId.set((p as any).id, p as any);
+  return rows.map((row) => {
+    const u = row[userKey] ? byId.get(row[userKey]) : undefined;
+    if (!u) return row;
+    return {
+      ...row,
+      submitted_by_name: u.full_name || '',
+      submitted_by_email: u.email || '',
+      submitted_by_phone: u.phone || '',
+    };
+  });
 }
 
 const responseCache = new Map<string, { data: unknown; expiresAt: number }>();
@@ -181,7 +298,7 @@ function writeSnapshot<T>(persistKey: string, data: T): void {
 }
 
 export function getCachedHomepageSnapshot(): any | null {
-  const mem = responseCache.get('homepage:v2');
+  const mem = responseCache.get('homepage:v2') || responseCache.get('/api/public/homepage');
   if (mem?.data) return mem.data;
   const snap = readSnapshot<any>('homepage', 30 * 60 * 1000);
   return snap ? sanitizeHomepageMedia(snap) : null;
@@ -227,6 +344,50 @@ export function invalidatePublicCache(prefix?: string) {
       // ignore
     }
   }
+}
+
+export function parseTotalMobilizedText(raw: unknown): string {
+  if (raw === null || raw === undefined) return '0';
+  if (typeof raw === 'object') {
+    const obj = raw as { value?: unknown; count?: unknown };
+    const candidate = obj.value !== undefined ? obj.value : obj.count;
+    if (candidate === null || candidate === undefined) return '0';
+    const str = String(candidate).trim();
+    return str || '0';
+  }
+  const str = String(raw).trim();
+  return str || '0';
+}
+
+function normalizeOrganizationQrItems(
+  rawList: unknown,
+  fallback: OrganizationPaymentSettings
+): OrganizationQrItem[] {
+  if (Array.isArray(rawList) && rawList.length > 0) {
+    const cleaned = rawList
+      .filter((item): item is Record<string, any> => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => ({
+        id: String(item.id || `qr-${idx + 1}`).trim(),
+        label: String(item.label || '').trim(),
+        qr_code_url: item.qr_code_url ? String(item.qr_code_url).trim() : '',
+        bank_name: String(item.bank_name || '').trim(),
+        account_name: String(item.account_name || '').trim(),
+        account_number: String(item.account_number || '').trim(),
+        payment_instructions: String(item.payment_instructions || '').trim(),
+      }));
+    if (cleaned.length > 0) return cleaned;
+  }
+  return [
+    {
+      id: 'qr-1',
+      label: fallback.bank_name || 'Official QR 1',
+      qr_code_url: fallback.qr_code_url || '',
+      bank_name: fallback.bank_name || '',
+      account_name: fallback.account_name || 'Laxmi Blood Connects',
+      account_number: fallback.account_number || '',
+      payment_instructions: fallback.payment_instructions || '',
+    },
+  ];
 }
 
 async function cachedQuery<T>(
@@ -494,7 +655,7 @@ export const lbcApi = {
       raw_campaigns?: number;
       base_campaigns?: number;
       base_cases_solved?: number;
-      total_mobilized?: number;
+      total_mobilized?: string | number;
       verified_donations_npr: number;
     };
     featured_donors: Donor[];
@@ -538,16 +699,7 @@ export const lbcApi = {
           const baseCampaignsCfg = Math.max(0, Number(impactCfg.base_campaigns || 0) || 0);
           const baseCasesSolvedCfg = Math.max(0, Number(impactCfg.base_cases_solved || 0) || 0);
           const rawMobilized = settingsObj.total_mobilized;
-          const totalMobilizedCfg = Math.max(
-            0,
-            Math.floor(
-              Number(
-                typeof rawMobilized === 'object' && rawMobilized !== null
-                  ? rawMobilized.count
-                  : rawMobilized
-              ) || 0
-            )
-          );
+          const totalMobilizedCfg = parseTotalMobilizedText(rawMobilized);
 
           const rawCampaignsCount = typeof campCountRes?.count === 'number' ? campCountRes.count : 0;
 
@@ -817,12 +969,7 @@ export const lbcApi = {
           const baseCasesCfg = Math.max(0, Number(cfg.base_cases_solved || 0) || 0);
           const baseCampaignsCfg = Math.max(0, Number(cfg.base_campaigns || 0) || 0);
           const rawMob = mobilizedRes.data?.value;
-          const totalMobilizedCfg = Math.max(
-            0,
-            Math.floor(
-              Number(typeof rawMob === 'object' && rawMob !== null ? (rawMob as any).count : rawMob) || 0
-            )
-          );
+          const totalMobilizedCfg = parseTotalMobilizedText(rawMob);
 
           let summary: BloodRequestSummary = {
             pending: 0,
@@ -1061,7 +1208,7 @@ export const lbcApi = {
           if (params?.municipality_id && a.municipality_id !== params.municipality_id) return false;
           return true;
         })
-        .map((a) => ({
+        .map(({ vehicle_number: _hiddenVehicleNo, ...a }) => ({
           ...a,
           province_name: a.province_name || (a.province_id ? pMap.get(a.province_id) || '' : ''),
           district_name: a.district_name || (a.district_id ? dMap.get(a.district_id) || '' : ''),
@@ -1076,7 +1223,7 @@ export const lbcApi = {
           async () => {
             const { data } = await client
               .from('ambulance_services')
-              .select('*')
+              .select('id,service_name,provider_name,authorized_person,contact_number,province_id,district_id,municipality_id,address,service_details,availability_status,verification_status,is_published,created_at,updated_at')
               .eq('is_published', true)
               .order('created_at', { ascending: false });
             return (data || []) as AmbulanceService[];
@@ -1199,7 +1346,8 @@ export const lbcApi = {
   async submitBlog(payload: Partial<BlogPost>): Promise<{ blog: BlogPost }> {
     if (isSupabaseConfigured && supabase) {
       const { data: userData } = await supabase.auth.getUser();
-      const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', userData.user?.id).single();
+      if (!userData.user?.id) throw new Error('Please sign in to submit an article.');
+      const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', userData.user.id).maybeSingle();
       const slug = `${(payload.title || 'post').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
       const insertRow: Record<string, any> = {
         ...payload,
@@ -1230,14 +1378,15 @@ export const lbcApi = {
     verified_donations: Array<{ id: string; donor_name: string; amount: number; payment_date: string; message?: string }>;
   }> {
     if (isSupabaseConfigured && supabase) {
-      const [payRes, benRes, donRes] = await Promise.all([
+      const [payRes, qrSettingRes, benRes, donRes] = await Promise.all([
         supabase.from('organization_payment_settings').select('*').eq('is_active', true).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+        supabase.from('site_settings').select('value').eq('key', 'organization_qr_items').maybeSingle(),
         supabase.from('public_beneficiaries_view').select('*').order('created_at', { ascending: false }),
         supabase.from('donations').select('id,donor_name,amount,payment_date,message').eq('status', 'verified').order('payment_date', { ascending: false }).limit(20),
       ]);
       const defaultPay: OrganizationPaymentSettings = {
         id: 'default',
-        organization_name: 'Laxmi Blood Connects (LBC)',
+        organization_name: 'Laxmi Blood Connects (LBC Nepal)',
         qr_code_url: '',
         bank_name: '',
         account_name: 'Laxmi Blood Connects',
@@ -1245,11 +1394,16 @@ export const lbcApi = {
         branch: '',
         payment_instructions: 'Scan the official QR code or transfer directly to our bank account, then submit your receipt for verification.',
         donation_purpose: 'Supports voluntary blood donation camps and emergency coordination across Nepal.',
-        donation_info: 'All donations are manually verified by LBC administrators.',
+        donation_info: 'All donations are manually verified by LBC Nepal administrators.',
         updated_at: new Date().toISOString(),
       };
+      const mergedPay: OrganizationPaymentSettings = payRes.data
+        ? ({ ...defaultPay, ...(payRes.data as any) })
+        : defaultPay;
+      const qrItems = normalizeOrganizationQrItems(qrSettingRes.data?.value, mergedPay);
+      mergedPay.qr_items = qrItems;
       return {
-        payment_settings: payRes.data ? ({ ...defaultPay, ...(payRes.data as any) }) : defaultPay,
+        payment_settings: mergedPay,
         beneficiaries: (benRes.data || []).map((b: any) => ({
           ...b,
           full_name: b.full_name || b.public_display_name || b.display_name || 'Beneficiary',
@@ -1266,8 +1420,9 @@ export const lbcApi = {
   async submitDonation(payload: Partial<OrganizationDonation>): Promise<{ donation: OrganizationDonation }> {
     if (isSupabaseConfigured && supabase) {
       const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user?.id) throw new Error('Please sign in first before submitting a donation receipt.');
       const row = {
-        user_id: userData.user?.id || null,
+        user_id: userData.user.id,
         donor_name: String(payload.donor_name || '').trim(),
         phone: String(payload.phone || '').trim(),
         email: payload.email ? String(payload.email).trim() : null,
@@ -1288,10 +1443,11 @@ export const lbcApi = {
   async submitBeneficiaryApplication(payload: Partial<BeneficiaryApplication>): Promise<{ application: BeneficiaryApplication }> {
     if (isSupabaseConfigured && supabase) {
       const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user?.id) throw new Error('Please sign in first before submitting an assistance application.');
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const toUuid = (v?: string | null) => (v && uuidRe.test(String(v)) ? String(v) : null);
       const baseRow: Record<string, any> = {
-        user_id: userData.user?.id || null,
+        user_id: userData.user.id,
         full_name: String(payload.full_name || '').trim(),
         public_display_name: payload.public_display_name ? String(payload.public_display_name).trim() : String(payload.full_name || '').trim(),
         case_title: String(payload.case_title || '').trim(),
@@ -1525,6 +1681,9 @@ export const lbcApi = {
       if (!row.service_name || !row.provider_name || !row.contact_number) {
         throw new Error('Service name, provider organization, and contact number are required.');
       }
+      if (!row.vehicle_number) {
+        throw new Error('Vehicle number is required.');
+      }
       const { data, error } = await supabase.from('ambulance_services').insert(row).select('*').single();
       if (error) {
         if (/column .* does not exist/i.test(error.message)) {
@@ -1632,13 +1791,193 @@ export const lbcApi = {
         { name: 'Completed', count: stats.completedCampaigns },
       ];
 
+      const activity_logs = await enrichSupabaseLogs(logsRes.data || []);
+
       return {
         stats,
         charts: { bloodGroupCounts, campaignSummary },
-        activity_logs: (logsRes.data || []) as AdminActivityLog[],
+        activity_logs,
       };
     }
     return apiFetch('/api/admin/overview');
+  },
+
+  async getAdminActivityLogs(): Promise<{ logs: AdminActivityLog[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const sinceIso = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const { data, error } = await supabase
+        .from('admin_activity_logs')
+        .select('*')
+        .gte('created_at', sinceIso)
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (error) throw new Error(error.message);
+      const logs = await enrichSupabaseLogs(data || []);
+      return { logs };
+    }
+    return apiFetch('/api/admin/activity-logs');
+  },
+
+  async getAdminNotifications(isSuperAdmin: boolean): Promise<{ notifications: AdminNotificationItem[] }> {
+    if (isSupabaseConfigured && supabase) {
+      const userCutoffIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+      const [bloodReqsRes, ambRes, donorsRes, benRes, blogsRes, fbRes, usersRes, donRes] = await Promise.all([
+        supabase
+          .from('blood_requests')
+          .select('id, patient_name, required_blood_group, urgency, hospital_name, location, status, created_at')
+          .in('status', ['pending', 'verified'])
+          .order('created_at', { ascending: false })
+          .limit(15),
+        supabase
+          .from('ambulance_services')
+          .select('id, service_name, provider_name, submitted_by, verification_status, is_published, created_at')
+          .or('verification_status.eq.pending,is_published.eq.false')
+          .order('created_at', { ascending: false })
+          .limit(15),
+        supabase
+          .from('donor_applications')
+          .select('id, full_name, blood_group, status, created_at')
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false })
+          .limit(15),
+        supabase
+          .from('beneficiary_applications')
+          .select('id, case_title, full_name, status, created_at')
+          .in('status', ['pending', 'under_review'])
+          .order('created_at', { ascending: false })
+          .limit(15),
+        supabase
+          .from('blogs')
+          .select('id, title, author_name, status, created_at')
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false })
+          .limit(15),
+        supabase
+          .from('feedback')
+          .select('id, name, message, status, created_at')
+          .eq('status', 'new')
+          .order('created_at', { ascending: false })
+          .limit(15),
+        isSuperAdmin
+          ? supabase
+              .from('profiles')
+              .select('id, full_name, email, created_at')
+              .gte('created_at', userCutoffIso)
+              .order('created_at', { ascending: false })
+              .limit(15)
+          : Promise.resolve({ data: [], error: null }),
+        isSuperAdmin
+          ? supabase
+              .from('donations')
+              .select('id, donor_name, amount, transaction_reference, status, created_at')
+              .eq('status', 'pending_verification')
+              .order('created_at', { ascending: false })
+              .limit(15)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+
+      const items: AdminNotificationItem[] = [];
+
+      for (const r of (bloodReqsRes.data || []) as any[]) {
+        items.push({
+          id: `blood_request:${r.id}`,
+          category: 'blood_request',
+          title: `Blood Request: ${r.required_blood_group} (${r.urgency || 'standard'})`,
+          description: `${r.patient_name} at ${r.hospital_name || r.location || 'Nepal'}`,
+          targetPath: '/admin/blood-requests',
+          created_at: r.created_at,
+        });
+      }
+
+      const ambRows = await enrichSupabaseSubmitters((ambRes.data || []) as any[], 'submitted_by');
+      for (const a of ambRows) {
+        if (a.verification_status === 'rejected') continue;
+        items.push({
+          id: `ambulance:${a.id}`,
+          category: 'ambulance',
+          title: `Ambulance Pending Approval: ${a.service_name}`,
+          description: a.submitted_by_name
+            ? `Added by ${a.submitted_by_name}${a.submitted_by_email ? ` (${a.submitted_by_email})` : ''}`
+            : a.provider_name || 'Awaiting verification',
+          targetPath: '/admin/ambulances',
+          created_at: a.created_at,
+        });
+      }
+
+      for (const d of (donorsRes.data || []) as any[]) {
+        items.push({
+          id: `donor:${d.id}`,
+          category: 'donor',
+          title: `Donor Application: ${d.full_name} (${d.blood_group})`,
+          description: 'Awaiting admin approval',
+          targetPath: '/admin/donors',
+          created_at: d.created_at,
+        });
+      }
+
+      for (const b of (benRes.data || []) as any[]) {
+        items.push({
+          id: `beneficiary:${b.id}`,
+          category: 'beneficiary',
+          title: `Beneficiary Case: ${b.case_title}`,
+          description: `Applicant: ${b.full_name}`,
+          targetPath: '/admin/beneficiaries',
+          created_at: b.created_at,
+        });
+      }
+
+      for (const bl of (blogsRes.data || []) as any[]) {
+        items.push({
+          id: `blog:${bl.id}`,
+          category: 'blog',
+          title: `Blog Awaiting Review: ${bl.title}`,
+          description: `By ${bl.author_name || 'Member'}`,
+          targetPath: '/admin/blogs',
+          created_at: bl.created_at,
+        });
+      }
+
+      for (const fb of (fbRes.data || []) as any[]) {
+        items.push({
+          id: `feedback:${fb.id}`,
+          category: 'feedback',
+          title: `New Feedback: ${fb.name || 'Visitor'}`,
+          description: String(fb.message || '').slice(0, 80),
+          targetPath: '/admin/feedback',
+          created_at: fb.created_at,
+        });
+      }
+
+      if (isSuperAdmin) {
+        for (const u of (usersRes.data || []) as any[]) {
+          items.push({
+            id: `user:${u.id}`,
+            category: 'user',
+            title: `New User Registered: ${u.full_name || 'Member'}`,
+            description: u.email || '',
+            targetPath: '/admin/users',
+            created_at: u.created_at,
+            superAdminOnly: true,
+          });
+        }
+
+        for (const dn of (donRes.data || []) as any[]) {
+          items.push({
+            id: `donation:${dn.id}`,
+            category: 'donation',
+            title: `Donation Receipt: NPR ${dn.amount}`,
+            description: `From ${dn.donor_name} (Ref: ${dn.transaction_reference})`,
+            targetPath: '/admin/donations',
+            created_at: dn.created_at,
+            superAdminOnly: true,
+          });
+        }
+      }
+
+      items.sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || ''));
+      return { notifications: items.slice(0, 60) };
+    }
+    return apiFetch('/api/admin/notifications');
   },
 
   async getAdminUsers(): Promise<{ users: Profile[] }> {
@@ -1880,6 +2219,33 @@ export const lbcApi = {
         if (upsertErr) throw new Error(upsertErr.message);
       }
 
+      if (appRow) {
+        const noteSuffix = admin_notes ? ` Admin message: ${String(admin_notes).trim()}` : '';
+        if (status === 'approved') {
+          await notifySupabaseUser(
+            appRow.user_id,
+            'Donor Application Approved',
+            `Your voluntary blood donor profile has been verified by LBC Nepal.${noteSuffix}`,
+            '/donors'
+          );
+        } else if (status === 'rejected') {
+          await notifySupabaseUser(
+            appRow.user_id,
+            'Donor Application Rejected',
+            `Your donor application status: Rejected.${noteSuffix}`,
+            '/dashboard'
+          );
+        } else if (admin_notes) {
+          await notifySupabaseUser(
+            appRow.user_id,
+            'Donor Application Message',
+            `Update on your donor application:${noteSuffix}`,
+            '/dashboard'
+          );
+        }
+        await recordSupabaseAdminActivity(`Set donor application ${status}`, 'donor_application', appRow.id, appRow.full_name);
+      }
+
       invalidatePublicCache();
       return { application: appRow as DonorApplication };
     }
@@ -2014,6 +2380,16 @@ export const lbcApi = {
         .select('*')
         .single();
       if (error) throw new Error(error.message);
+      if (data) {
+        const reqNote = body.admin_notes ? ` Admin message: ${String(body.admin_notes).trim()}` : '';
+        await notifySupabaseUser(
+          (data as any).user_id,
+          'Blood Request Updated',
+          `Your request for ${(data as any).required_blood_group} is now ${(data as any).status}.${reqNote}`,
+          '/dashboard'
+        );
+        await recordSupabaseAdminActivity(`Updated blood request (${(data as any).status})`, 'blood_request', id, (data as any).patient_name);
+      }
       invalidatePublicCache();
       return { request: data as BloodRequest };
     }
@@ -2210,13 +2586,16 @@ export const lbcApi = {
       const pMap = new Map(locs.provinces.map((p) => [p.id, p.name]));
       const dMap = new Map(locs.districts.map((d) => [d.id, d.name]));
       const mMap = new Map(locs.municipalities.map((m) => [m.id, m.name]));
-      const ambulances = (data || []).map((a: any) => ({
-        ...a,
-        province_name: a.province_name || (a.province_id ? pMap.get(a.province_id) || '' : ''),
-        district_name: a.district_name || (a.district_id ? dMap.get(a.district_id) || '' : ''),
-        municipality_name: a.municipality_name || (a.municipality_id ? mMap.get(a.municipality_id) || '' : ''),
-      })) as AmbulanceService[];
-      return { ambulances };
+      const enriched = await enrichSupabaseSubmitters(
+        (data || []).map((a: any) => ({
+          ...a,
+          province_name: a.province_name || (a.province_id ? pMap.get(a.province_id) || '' : ''),
+          district_name: a.district_name || (a.district_id ? dMap.get(a.district_id) || '' : ''),
+          municipality_name: a.municipality_name || (a.municipality_id ? mMap.get(a.municipality_id) || '' : ''),
+        })) as AmbulanceService[],
+        'submitted_by'
+      );
+      return { ambulances: enriched };
     }
     return apiFetch('/api/admin/ambulances');
   },
@@ -2254,6 +2633,7 @@ export const lbcApi = {
         error = retry.error;
       }
       if (error) throw new Error(error.message);
+      await recordSupabaseAdminActivity('Added ambulance service', 'ambulance', (data as any)?.id, row.service_name);
       invalidatePublicCache();
       return { ambulance: data as AmbulanceService };
     }
@@ -2297,6 +2677,20 @@ export const lbcApi = {
         error = retry.error;
       }
       if (error) throw new Error(error.message);
+      if (data) {
+        const amb = data as any;
+        const noteText = body.admin_notes ? ` Admin message: ${String(body.admin_notes).trim()}` : '';
+        if (amb.submitted_by && (body.verification_status !== undefined || body.admin_notes !== undefined)) {
+          const statusLabel = amb.verification_status === 'approved' ? 'Approved' : amb.verification_status === 'rejected' ? 'Rejected' : 'Updated';
+          await notifySupabaseUser(
+            amb.submitted_by,
+            `Ambulance Submission ${statusLabel}`,
+            `Your ambulance "${amb.service_name}" status is now ${amb.verification_status || 'pending'}.${noteText}`,
+            '/dashboard'
+          );
+        }
+        await recordSupabaseAdminActivity(`Updated ambulance (${amb.verification_status || 'approved'})`, 'ambulance', id, amb.service_name);
+      }
       invalidatePublicCache();
       return { ambulance: data as AmbulanceService };
     }
@@ -2308,6 +2702,7 @@ export const lbcApi = {
     if (isSupabaseConfigured && supabase) {
       const { error } = await supabase.from('ambulance_services').delete().eq('id', id);
       if (error) throw new Error(error.message);
+      await recordSupabaseAdminActivity('Deleted ambulance service', 'ambulance', id);
       invalidatePublicCache();
       return { ok: true };
     }
@@ -2493,6 +2888,19 @@ export const lbcApi = {
         res = await supabase.from('blogs').update(fallback).eq('id', id).select('*').single();
       }
       if (res.error) throw new Error(res.error.message);
+      if (res.data) {
+        const bl = res.data as any;
+        const noteText = bl.admin_notes ? ` Admin message: ${String(bl.admin_notes).trim()}` : '';
+        if (body.status || body.admin_notes !== undefined) {
+          await notifySupabaseUser(
+            bl.author_id,
+            'Blog Review Update',
+            `Your article "${bl.title}" was marked ${bl.status}.${noteText}`,
+            '/dashboard'
+          );
+        }
+        await recordSupabaseAdminActivity(`Updated blog (${bl.status})`, 'blog', id, bl.title);
+      }
       invalidatePublicCache();
       return { blog: res.data as BlogPost };
     }
@@ -2527,8 +2935,9 @@ export const lbcApi = {
     beneficiary_donations: BeneficiaryDonation[];
   }> {
     if (isSupabaseConfigured && supabase) {
-      const [payRes, donRes, benRes, benDonRes] = await Promise.all([
+      const [payRes, qrSettingRes, donRes, benRes, benDonRes] = await Promise.all([
         supabase.from('organization_payment_settings').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+        supabase.from('site_settings').select('value').eq('key', 'organization_qr_items').maybeSingle(),
         supabase.from('donations').select('*').order('created_at', { ascending: false }),
         supabase.from('beneficiary_applications').select('*').order('created_at', { ascending: false }),
         supabase.from('beneficiary_donations').select('*, beneficiary_applications(case_title)').order('created_at', { ascending: false }),
@@ -2540,7 +2949,7 @@ export const lbcApi = {
 
       const defaultPay: OrganizationPaymentSettings = {
         id: '',
-        organization_name: 'Laxmi Blood Connects (LBC)',
+        organization_name: 'Laxmi Blood Connects (LBC Nepal)',
         qr_code_url: '',
         bank_name: '',
         account_name: 'Laxmi Blood Connects',
@@ -2548,13 +2957,21 @@ export const lbcApi = {
         branch: '',
         payment_instructions: 'Scan the official QR code or transfer directly to the bank account below, then submit your transaction reference and receipt screenshot for admin verification.',
         donation_purpose: 'Supports voluntary blood donation camps, emergency coordination, and verified patient assistance across Nepal.',
-        donation_info: 'All donations are manually verified by LBC administrators before appearing publicly.',
+        donation_info: 'All donations are manually verified by LBC Nepal administrators before appearing publicly.',
         updated_at: new Date().toISOString(),
       };
+      const mergedPay: OrganizationPaymentSettings = payRes.data
+        ? ({ ...defaultPay, ...(payRes.data as any) })
+        : defaultPay;
+      mergedPay.qr_items = normalizeOrganizationQrItems(qrSettingRes.data?.value, mergedPay);
+      const beneficiaries = await enrichSupabaseSubmitters(
+        (benRes.data || []) as BeneficiaryApplication[],
+        'user_id'
+      );
       return {
-        payment_settings: payRes.data ? ({ ...defaultPay, ...(payRes.data as any) }) : defaultPay,
+        payment_settings: mergedPay,
         donations: (donRes.data || []) as OrganizationDonation[],
-        beneficiaries: (benRes.data || []) as BeneficiaryApplication[],
+        beneficiaries,
         beneficiary_donations: (benDonRes.data || []).map((p: any) => ({
           ...p,
           beneficiary_title: p.beneficiary_applications?.case_title || 'Patient Case',
@@ -2566,19 +2983,56 @@ export const lbcApi = {
   async updatePaymentSettings(body: Partial<OrganizationPaymentSettings>) {
     if (isSupabaseConfigured && supabase) {
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const cleanedItems: OrganizationQrItem[] = Array.isArray(body.qr_items)
+        ? body.qr_items
+            .map((item, idx) => ({
+              id: String(item.id || `qr-${Date.now()}-${idx}`).trim(),
+              label: String(item.label || '').trim(),
+              qr_code_url: item.qr_code_url ? String(item.qr_code_url).trim() : '',
+              bank_name: String(item.bank_name || '').trim(),
+              account_name: String(item.account_name || '').trim(),
+              account_number: String(item.account_number || '').trim(),
+              payment_instructions: String(item.payment_instructions || '').trim(),
+            }))
+        : [
+            {
+              id: 'qr-1',
+              label: String(body.bank_name || 'Official QR 1').trim(),
+              qr_code_url: body.qr_code_url ? String(body.qr_code_url).trim() : '',
+              bank_name: String(body.bank_name || '').trim(),
+              account_name: String(body.account_name || '').trim(),
+              account_number: String(body.account_number || '').trim(),
+              payment_instructions: String(body.payment_instructions || '').trim(),
+            },
+          ];
+      const primary = cleanedItems[0] || {
+        qr_code_url: '',
+        bank_name: '',
+        account_name: '',
+        account_number: '',
+        payment_instructions: '',
+      };
       const payload = {
-        organization_name: String(body.organization_name || 'Laxmi Blood Connects (LBC)').trim(),
-        qr_code_url: body.qr_code_url ? String(body.qr_code_url).trim() : null,
-        bank_name: String(body.bank_name || '').trim(),
-        account_name: String(body.account_name || '').trim(),
-        account_number: String(body.account_number || '').trim(),
-        branch: body.branch ? String(body.branch).trim() : null,
-        payment_instructions: String(body.payment_instructions || '').trim(),
+        organization_name: String(body.organization_name || 'Laxmi Blood Connects (LBC Nepal)').trim(),
+        qr_code_url: primary.qr_code_url ? String(primary.qr_code_url).trim() : null,
+        bank_name: String(primary.bank_name || '').trim(),
+        account_name: String(primary.account_name || '').trim(),
+        account_number: String(primary.account_number || '').trim(),
+        branch: null,
+        payment_instructions: String(primary.payment_instructions || body.payment_instructions || '').trim(),
         donation_purpose: String(body.donation_purpose || '').trim(),
-        donation_info: String(body.donation_info || 'All donations are manually verified by LBC administrators.').trim(),
+        donation_info: String(body.donation_info || 'All donations are manually verified by LBC Nepal administrators.').trim(),
         is_active: true,
         updated_at: new Date().toISOString(),
       };
+      const { error: qrErr } = await supabase
+        .from('site_settings')
+        .upsert(
+          { key: 'organization_qr_items', value: cleanedItems as any, updated_at: new Date().toISOString() },
+          { onConflict: 'key' }
+        );
+      if (qrErr) throw new Error(qrErr.message);
+
       const existingId = body.id && uuidRe.test(body.id) ? body.id : null;
       if (existingId) {
         const { data, error } = await supabase
@@ -2589,7 +3043,7 @@ export const lbcApi = {
           .single();
         if (error) throw new Error(error.message);
         invalidatePublicCache();
-        return { payment_settings: data as OrganizationPaymentSettings };
+        return { payment_settings: { ...(data as OrganizationPaymentSettings), qr_items: cleanedItems } };
       }
       const { data: firstRow } = await supabase
         .from('organization_payment_settings')
@@ -2605,7 +3059,7 @@ export const lbcApi = {
           .single();
         if (error) throw new Error(error.message);
         invalidatePublicCache();
-        return { payment_settings: data as OrganizationPaymentSettings };
+        return { payment_settings: { ...(data as OrganizationPaymentSettings), qr_items: cleanedItems } };
       }
       const { data, error } = await supabase
         .from('organization_payment_settings')
@@ -2614,7 +3068,7 @@ export const lbcApi = {
         .single();
       if (error) throw new Error(error.message);
       invalidatePublicCache();
-      return { payment_settings: data as OrganizationPaymentSettings };
+      return { payment_settings: { ...(data as OrganizationPaymentSettings), qr_items: cleanedItems } };
     }
     const res = (await apiFetch('/api/admin/payment-settings', { method: 'PUT', body: JSON.stringify(body) })) as {
       payment_settings: OrganizationPaymentSettings;
@@ -2636,6 +3090,17 @@ export const lbcApi = {
       }
       const { data, error } = await supabase.from('donations').update(patch).eq('id', id).select('*').single();
       if (error) throw new Error(error.message);
+      if (data) {
+        const don = data as any;
+        const donNote = admin_notes ? ` Admin message: ${String(admin_notes).trim()}` : '';
+        await notifySupabaseUser(
+          don.user_id,
+          'Donation Receipt Verification',
+          `Your NPR ${don.amount} donation receipt was marked ${status.replace('_', ' ')}.${donNote}`,
+          '/dashboard'
+        );
+        await recordSupabaseAdminActivity(`Donation ${status}`, 'donation', id, `NPR ${don.amount}`);
+      }
       invalidatePublicCache();
       return { donation: data as OrganizationDonation };
     }
@@ -2646,6 +3111,9 @@ export const lbcApi = {
   async updateBeneficiary(id: string, body: Partial<BeneficiaryApplication>) {
     if (isSupabaseConfigured && supabase) {
       let patch: Record<string, any> = { ...body, updated_at: new Date().toISOString() };
+      delete patch.submitted_by_name;
+      delete patch.submitted_by_email;
+      delete patch.submitted_by_phone;
       let { data, error } = await supabase
         .from('beneficiary_applications')
         .update(patch)
@@ -2664,6 +3132,17 @@ export const lbcApi = {
         error = retry.error;
       }
       if (error) throw new Error(error.message);
+      if (data) {
+        const ben = data as any;
+        const benNote = ben.admin_notes ? ` Admin message: ${String(ben.admin_notes).trim()}` : '';
+        await notifySupabaseUser(
+          ben.user_id,
+          'Beneficiary Case Update',
+          `Your assistance case "${ben.case_title}" status: ${ben.status}.${benNote}`,
+          '/dashboard'
+        );
+        await recordSupabaseAdminActivity(`Updated beneficiary (${ben.status})`, 'beneficiary', id, ben.case_title);
+      }
       invalidatePublicCache();
       return { beneficiary: data as BeneficiaryApplication };
     }
@@ -2706,6 +3185,13 @@ export const lbcApi = {
             .eq('id', existing.beneficiary_id);
         }
       }
+      await notifySupabaseUser(
+        existing.user_id,
+        'Support Receipt Updated',
+        `Your NPR ${existing.amount} beneficiary support receipt was marked ${status.replace('_', ' ')}.`,
+        '/dashboard'
+      );
+      await recordSupabaseAdminActivity(`Beneficiary donation ${status}`, 'beneficiary_donation', id, `NPR ${existing.amount}`);
       invalidatePublicCache();
       return { donation: data as BeneficiaryDonation };
     }
@@ -3606,41 +4092,47 @@ export const lbcApi = {
     return { config: res.config || payloadConfig, voices: res.voices || payloadVoices };
   },
 
-  // Total Donors Mobilized (Manual counter editable by Admin & Super Admin)
-  async getTotalMobilized(): Promise<{ count: number }> {
+  // Total Donors Mobilized (Manual value editable by Admin & Super Admin — numbers, text, or symbols)
+  async getTotalMobilized(): Promise<{ value: string; count: string }> {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase
         .from('site_settings')
         .select('value')
         .eq('key', 'total_mobilized')
         .maybeSingle();
-      if (error || !data?.value) return { count: 0 };
-      const raw = data.value;
-      const count = Math.max(
-        0,
-        Math.floor(Number(typeof raw === 'object' && raw !== null ? (raw as any).count : raw) || 0)
-      );
-      return { count };
+      if (error || !data?.value) return { value: '0', count: '0' };
+      const val = parseTotalMobilizedText(data.value);
+      return { value: val, count: val };
     }
-    return apiFetch('/api/total-mobilized');
+    const res = (await apiFetch('/api/total-mobilized')) as { value?: unknown; count?: unknown };
+    const val = parseTotalMobilizedText(res.value !== undefined ? res.value : res.count);
+    return { value: val, count: val };
   },
-  async updateTotalMobilized(count: number): Promise<{ count: number }> {
-    const clean = Math.max(0, Math.floor(Number(count) || 0));
+  async updateTotalMobilized(rawValue: string | number): Promise<{ value: string; count: string }> {
+    const clean = String(rawValue ?? '').trim().slice(0, 60) || '0';
+    const numericIfPure = /^\d+$/.test(clean) ? Number(clean) : undefined;
     invalidatePublicCache();
     if (isSupabaseConfigured && supabase) {
+      const payload: Record<string, any> = {
+        value: clean,
+        count: numericIfPure !== undefined ? numericIfPure : clean,
+        updated_at: new Date().toISOString(),
+      };
       const { error } = await supabase
         .from('site_settings')
         .upsert(
-          { key: 'total_mobilized', value: { count: clean, updated_at: new Date().toISOString() } },
+          { key: 'total_mobilized', value: payload },
           { onConflict: 'key' }
         );
       if (error) throw new Error(error.message);
-      return { count: clean };
+      return { value: clean, count: clean };
     }
-    return apiFetch('/api/admin/total-mobilized', {
+    const res = (await apiFetch('/api/admin/total-mobilized', {
       method: 'PUT',
-      body: JSON.stringify({ count: clean }),
-    });
+      body: JSON.stringify({ value: clean, count: clean }),
+    })) as { value?: unknown; count?: unknown };
+    const val = parseTotalMobilizedText(res.value !== undefined ? res.value : res.count);
+    return { value: val, count: val };
   },
 
   // AI Portal Assistant (Server-side Groq API Proxy)

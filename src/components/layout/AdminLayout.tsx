@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Ambulance,
   BarChart3,
+  Bell,
   Building2,
   Calendar,
+  CheckCheck,
   Droplet,
   FileText,
   HandHeart,
@@ -20,6 +22,7 @@ import {
   Presentation,
   QrCode,
   Quote,
+  RefreshCw,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -28,6 +31,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { useAuth } from '@/src/context/AuthContext';
+import { lbcApi } from '@/src/services/api';
+import type { AdminNotificationCategory, AdminNotificationItem } from '@/src/types/lbc';
 
 interface AdminNavItem {
   to: string;
@@ -63,13 +68,118 @@ const ADMIN_NAV: AdminNavItem[] = [
   { to: '/admin/portal-images', label: 'Explore Portal Photos', icon: ImageIcon, superAdminOnly: true },
 ];
 
+const CATEGORY_LABEL: Record<AdminNotificationCategory, string> = {
+  blood_request: 'Blood Request',
+  ambulance: 'Ambulance',
+  user: 'New User',
+  donor: 'Donor Approval',
+  beneficiary: 'Beneficiary',
+  donation: 'Donation',
+  blog: 'Blog Review',
+  feedback: 'Feedback',
+};
+
+const CATEGORY_BADGE: Record<AdminNotificationCategory, string> = {
+  blood_request: 'bg-red-100 text-[#7F1D1D]',
+  ambulance: 'bg-amber-100 text-amber-900',
+  user: 'bg-blue-100 text-blue-900',
+  donor: 'bg-rose-100 text-rose-900',
+  beneficiary: 'bg-purple-100 text-purple-900',
+  donation: 'bg-emerald-100 text-emerald-900',
+  blog: 'bg-indigo-100 text-indigo-900',
+  feedback: 'bg-gray-100 text-gray-800',
+};
+
+function readStorageKey(userId?: string) {
+  return `lbc_admin_notif_read_v1_${userId || 'anon'}`;
+}
+
 export function AdminLayout() {
   const { user, isSuperAdmin, logout } = useAuth();
+  const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<AdminNotificationItem[]>([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [readIds, setReadIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(readStorageKey(user?.id));
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const notifRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(readStorageKey(user?.id));
+      const parsed = raw ? JSON.parse(raw) : [];
+      setReadIds(new Set(Array.isArray(parsed) ? parsed : []));
+    } catch {
+      setReadIds(new Set());
+    }
+  }, [user?.id]);
+
+  const persistReadIds = (next: Set<string>) => {
+    setReadIds(next);
+    try {
+      localStorage.setItem(readStorageKey(user?.id), JSON.stringify(Array.from(next).slice(-400)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const loadNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    try {
+      const res = await lbcApi.getAdminNotifications(isSuperAdmin);
+      setNotifications(res.notifications || []);
+    } catch {
+      // Keep previous list on transient network failure
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    void loadNotifications();
+    const timer = window.setInterval(() => {
+      void loadNotifications();
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [loadNotifications]);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    if (notifOpen) document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [notifOpen]);
+
+  const unreadCount = notifications.filter((n) => !readIds.has(n.id)).length;
+
+  const handleOpenNotification = (item: AdminNotificationItem) => {
+    const next = new Set(readIds);
+    next.add(item.id);
+    persistReadIds(next);
+    setNotifOpen(false);
+    navigate(item.targetPath);
+  };
+
+  const handleMarkAllRead = () => {
+    const next = new Set(readIds);
+    for (const n of notifications) next.add(n.id);
+    persistReadIds(next);
+  };
 
   const visibleNav = ADMIN_NAV.filter((item) => !item.superAdminOnly || isSuperAdmin);
   const roleLabel = isSuperAdmin ? 'Super Admin' : 'Admin (Limited Access)';
-  const consoleTitle = isSuperAdmin ? 'LBC Super Admin' : 'LBC Admin Panel';
+  const consoleTitle = isSuperAdmin ? 'LBC Nepal Super Admin' : 'LBC Nepal Admin Panel';
 
   return (
     <div className="min-h-screen flex bg-[#F8F9FA] text-[#252525]">
@@ -204,7 +314,102 @@ export function AdminLayout() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="relative" ref={notifRef}>
+              <button
+                type="button"
+                aria-label="Open admin notifications"
+                onClick={() => {
+                  const opening = !notifOpen;
+                  setNotifOpen(opening);
+                  if (opening) void loadNotifications();
+                }}
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:text-[#D62828] transition-colors cursor-pointer"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-[#D62828] px-1 text-[10px] font-bold text-white font-mono-num shadow-xs">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-gray-200 bg-white shadow-xl z-50 overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 bg-[#F8F9FA]">
+                    <div>
+                      <p className="font-display text-sm font-bold text-[#252525]">
+                        Notifications ({unreadCount} unread)
+                      </p>
+                      <p className="text-[11px] text-gray-500">Click any alert to open that section</p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void loadNotifications()}
+                        aria-label="Refresh notifications"
+                        className="p-1.5 rounded-md text-gray-500 hover:bg-gray-200/70 hover:text-[#252525] cursor-pointer"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${notifLoading ? 'animate-spin' : ''}`} />
+                      </button>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleMarkAllRead}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-[#A4161A] hover:bg-red-50 cursor-pointer"
+                        >
+                          <CheckCheck className="h-3.5 w-3.5" />
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-96 overflow-y-auto divide-y divide-gray-100">
+                    {notifLoading && notifications.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-gray-500">Loading notifications...</p>
+                    ) : notifications.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-gray-500">No pending alerts or new requests.</p>
+                    ) : (
+                      notifications.map((item) => {
+                        const isRead = readIds.has(item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleOpenNotification(item)}
+                            className={`w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors cursor-pointer ${
+                              isRead ? 'bg-white' : 'bg-red-50/45'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span
+                                className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                  CATEGORY_BADGE[item.category] || 'bg-gray-100 text-gray-700'
+                                }`}
+                              >
+                                {CATEGORY_LABEL[item.category] || item.category}
+                              </span>
+                              <span className="text-[10px] font-mono-num text-gray-400">
+                                {new Date(item.created_at).toLocaleDateString()}
+                              </span>
+                            </div>
+                            <p className="text-xs font-semibold text-[#252525] flex items-center gap-1.5">
+                              {!isRead && <span className="h-1.5 w-1.5 rounded-full bg-[#D62828] shrink-0" />}
+                              <span className="truncate">{item.title}</span>
+                            </p>
+                            {item.description && (
+                              <p className="text-[11px] text-gray-600 mt-0.5 line-clamp-2">{item.description}</p>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <span className="hidden sm:inline text-xs font-medium text-gray-600">{user?.email}</span>
             <Button asChild size="sm" variant="outline">
               <Link to="/dashboard">User View</Link>

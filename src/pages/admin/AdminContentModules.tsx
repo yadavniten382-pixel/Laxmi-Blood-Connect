@@ -141,7 +141,7 @@ export function AdminCampaignsPage() {
     event_date: new Date().toISOString().slice(0, 10),
     event_time: '09:00 AM - 03:00 PM',
     venue: '',
-    organizer: 'Laxmi Blood Connect (LBC)',
+    organizer: 'Laxmi Blood Connects (LBC Nepal)',
     supporting_partners: '',
     collaborating_partners: [] as CampaignPartner[],
     campaign_results: '',
@@ -1141,7 +1141,7 @@ export function AdminBeneficiariesPage() {
     const needle = q.trim().toLowerCase();
     if (!needle) return beneficiaries;
     return beneficiaries.filter((b) =>
-      [b.case_title, b.full_name, b.public_display_name, b.contact_number, b.email, b.address, b.reason_for_assistance, b.bank_details, b.status]
+      [b.case_title, b.full_name, b.public_display_name, b.contact_number, b.email, b.address, b.reason_for_assistance, b.bank_details, b.status, b.submitted_by_name, b.submitted_by_email]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(needle))
     );
@@ -1301,6 +1301,12 @@ export function AdminBeneficiariesPage() {
                       <p className="text-xs font-mono-num text-gray-700">
                         Collected: {formatCurrencyNPR(b.collected_amount)} / Required: {formatCurrencyNPR(b.required_amount)}
                       </p>
+                      <p className="text-[11px] text-blue-800 bg-blue-50 border border-blue-100 inline-block rounded px-2 py-0.5 mt-0.5">
+                        Submitted by account:{' '}
+                        <strong>{b.submitted_by_name || 'Guest / Unknown'}</strong>
+                        {b.submitted_by_email ? ` (${b.submitted_by_email})` : ''}
+                        {b.submitted_by_phone ? ` · ${b.submitted_by_phone}` : ''}
+                      </p>
                     </div>
                   </div>
 
@@ -1453,6 +1459,14 @@ export function AdminBeneficiariesPage() {
                     <p className="text-gray-500">Collected / Required</p>
                     <p className="font-mono-num font-semibold text-[#A4161A]">
                       {formatCurrencyNPR(profileTarget.collected_amount)} / {formatCurrencyNPR(profileTarget.required_amount)}
+                    </p>
+                  </div>
+                  <div className="sm:col-span-2 pt-2 border-t border-gray-200">
+                    <p className="text-gray-500">Submitted By User Account</p>
+                    <p className="font-semibold text-blue-900">
+                      {profileTarget.submitted_by_name || 'Guest / Direct Submission'}
+                      {profileTarget.submitted_by_email ? ` (${profileTarget.submitted_by_email})` : ''}
+                      {profileTarget.submitted_by_phone ? ` · ${profileTarget.submitted_by_phone}` : ''}
                     </p>
                   </div>
                 </div>

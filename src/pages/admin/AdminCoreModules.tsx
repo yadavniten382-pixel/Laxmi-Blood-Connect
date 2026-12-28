@@ -1115,7 +1115,7 @@ export function AdminBloodRequestsPage() {
   const [selectedPhotoError, setSelectedPhotoError] = useState<string | null>(null);
   const [adminNotesDraft, setAdminNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
-  const [mobilizedCount, setMobilizedCount] = useState<number>(0);
+  const [mobilizedCount, setMobilizedCount] = useState<string>('0');
   const [mobilizedDraft, setMobilizedDraft] = useState<string>('0');
   const [savingMobilized, setSavingMobilized] = useState(false);
 
@@ -1123,12 +1123,13 @@ export function AdminBloodRequestsPage() {
     try {
       const [res, mobRes] = await Promise.all([
         lbcApi.getAdminBloodRequests(),
-        lbcApi.getTotalMobilized().catch(() => ({ count: 0 })),
+        lbcApi.getTotalMobilized().catch(() => ({ value: '0', count: '0' })),
       ]);
       setRequests(res.requests);
       if (res.summary) setSummary(res.summary);
-      setMobilizedCount(mobRes.count);
-      setMobilizedDraft(String(mobRes.count));
+      const val = String(mobRes.value ?? mobRes.count ?? '0');
+      setMobilizedCount(val);
+      setMobilizedDraft(val);
       setSelectedRequest((prev) => {
         if (!prev) return null;
         return res.requests.find((x) => x.id === prev.id) || null;
@@ -1144,17 +1145,18 @@ export function AdminBloodRequestsPage() {
 
   const handleSaveMobilized = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const parsed = Number(mobilizedDraft);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      toast.error('Please enter a valid number (0 or higher).');
+    const trimmed = mobilizedDraft.trim();
+    if (!trimmed) {
+      toast.error('Please enter a value (numbers, text, or symbols allowed).');
       return;
     }
     setSavingMobilized(true);
     try {
-      const res = await lbcApi.updateTotalMobilized(Math.floor(parsed));
-      setMobilizedCount(res.count);
-      setMobilizedDraft(String(res.count));
-      toast.success(`Total Donors Mobilized updated to ${res.count.toLocaleString()} on the public portal.`);
+      const res = await lbcApi.updateTotalMobilized(trimmed);
+      const val = String(res.value ?? res.count ?? trimmed);
+      setMobilizedCount(val);
+      setMobilizedDraft(val);
+      toast.success(`Total Donors Mobilized updated to "${val}" on the public portal.`);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to update Total Donors Mobilized');
     } finally {
@@ -1292,17 +1294,17 @@ export function AdminBloodRequestsPage() {
                 <Users className="h-3.5 w-3.5 text-[#B45309]" />
                 Total Donors Mobilized
               </p>
-              <span className="font-mono-num text-xs font-bold text-[#92400E]">
-                Live: {mobilizedCount.toLocaleString()}
+              <span className="font-mono-num text-xs font-bold text-[#92400E] truncate max-w-[110px]" title={mobilizedCount}>
+                Live: {mobilizedCount}
               </span>
             </div>
             <form onSubmit={handleSaveMobilized} className="flex items-center gap-2">
               <Input
-                type="number"
-                min={0}
-                step={1}
+                type="text"
+                maxLength={60}
+                placeholder="e.g. 1,250+ or 500+ Donors"
                 aria-label="Total Donors Mobilized"
-                className="h-9 bg-white font-mono-num font-bold text-[#78350F]"
+                className="h-9 bg-white font-bold text-[#78350F]"
                 value={mobilizedDraft}
                 onChange={(e) => setMobilizedDraft(e.target.value)}
               />
@@ -1312,7 +1314,7 @@ export function AdminBloodRequestsPage() {
               </Button>
             </form>
             <p className="text-[11px] text-[#92400E]/90 leading-snug">
-              Manually set the total donors mobilized across all requests. Updates live on the public portal.
+              Numbers, text, and symbols allowed (e.g., 1,250+, ~2.5K, 500+ Donors). Updates live on the public portal.
             </p>
           </CardContent>
         </Card>
@@ -2148,6 +2150,8 @@ export function AdminAmbulancesPage() {
       a.province_name,
       a.district_name,
       a.municipality_name,
+      a.submitted_by_name,
+      a.submitted_by_email,
     ]
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(needle));
@@ -2196,6 +2200,10 @@ export function AdminAmbulancesPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.vehicle_number.trim()) {
+      toast.error('Vehicle number is required.');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -2261,6 +2269,8 @@ export function AdminAmbulancesPage() {
                 <tr className="border-b border-amber-200 text-amber-900/80">
                   <th className="py-2 pr-4">Service / Provider</th>
                   <th className="py-2 pr-4">Authorized Person</th>
+                  <th className="py-2 pr-4">Vehicle No. (Admin Only)</th>
+                  <th className="py-2 pr-4">Added By</th>
                   <th className="py-2 pr-4">Location (Full)</th>
                   <th className="py-2 pr-4">Contact</th>
                   <th className="py-2">Actions</th>
@@ -2273,9 +2283,18 @@ export function AdminAmbulancesPage() {
                       <p className="font-semibold text-[#252525]">{a.service_name}</p>
                       <p className="text-[11px] text-gray-600">{a.provider_name}</p>
                     </td>
+                    <td className="py-3 pr-4">{a.authorized_person || '—'}</td>
+                    <td className="py-3 pr-4 font-mono-num font-semibold text-[#7F1D1D]">{a.vehicle_number || '—'}</td>
                     <td className="py-3 pr-4">
-                      <p>{a.authorized_person || '—'}</p>
-                      {a.vehicle_number && <p className="text-[11px] font-mono-num text-gray-500">{a.vehicle_number}</p>}
+                      {a.submitted_by_name ? (
+                        <div>
+                          <p className="font-semibold text-[#252525]">{a.submitted_by_name}</p>
+                          {a.submitted_by_email && <p className="text-[11px] text-gray-600">{a.submitted_by_email}</p>}
+                          {a.submitted_by_phone && <p className="text-[11px] text-gray-500 font-mono-num">{a.submitted_by_phone}</p>}
+                        </div>
+                      ) : (
+                        <span className="text-gray-400">Admin / Direct</span>
+                      )}
                     </td>
                     <td className="py-3 pr-4 max-w-[240px]">{renderLocation(a)}</td>
                     <td className="py-3 pr-4 font-mono-num">{a.contact_number}</td>
@@ -2308,6 +2327,8 @@ export function AdminAmbulancesPage() {
               <tr className="border-b border-gray-200 text-gray-500">
                 <th className="py-2 pr-4">Service / Provider</th>
                 <th className="py-2 pr-4">Authorized Person</th>
+                <th className="py-2 pr-4">Vehicle No. (Admin Only)</th>
+                <th className="py-2 pr-4">Added By</th>
                 <th className="py-2 pr-4">Location (Full)</th>
                 <th className="py-2 pr-4">Contact</th>
                 <th className="py-2 pr-4">Status</th>
@@ -2317,7 +2338,7 @@ export function AdminAmbulancesPage() {
             <tbody className="divide-y divide-gray-100">
               {verifiedItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-gray-500">
+                  <td colSpan={8} className="py-6 text-center text-gray-500">
                     No ambulance records match your search.
                   </td>
                 </tr>
@@ -2328,9 +2349,17 @@ export function AdminAmbulancesPage() {
                       <p className="font-semibold">{a.service_name}</p>
                       <p className="text-[11px] text-gray-500">{a.provider_name}</p>
                     </td>
+                    <td className="py-3 pr-4">{a.authorized_person || '—'}</td>
+                    <td className="py-3 pr-4 font-mono-num font-semibold text-[#7F1D1D]">{a.vehicle_number || '—'}</td>
                     <td className="py-3 pr-4">
-                      <p>{a.authorized_person || '—'}</p>
-                      {a.vehicle_number && <p className="text-[11px] font-mono-num text-gray-500">{a.vehicle_number}</p>}
+                      {a.submitted_by_name ? (
+                        <div>
+                          <p className="font-semibold text-[#252525]">{a.submitted_by_name}</p>
+                          {a.submitted_by_email && <p className="text-[11px] text-gray-500">{a.submitted_by_email}</p>}
+                        </div>
+                      ) : (
+                        <span className="text-gray-400">Admin / Direct</span>
+                      )}
                     </td>
                     <td className="py-3 pr-4 max-w-[240px]">{renderLocation(a)}</td>
                     <td className="py-3 pr-4 font-mono-num">{a.contact_number}</td>
@@ -2366,6 +2395,13 @@ export function AdminAmbulancesPage() {
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Ambulance Service' : 'Add Ambulance Service'}</DialogTitle>
           </DialogHeader>
+          {editing?.submitted_by_name && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+              Added by: <strong>{editing.submitted_by_name}</strong>
+              {editing.submitted_by_email ? ` (${editing.submitted_by_email})` : ''}
+              {editing.submitted_by_phone ? ` · ${editing.submitted_by_phone}` : ''}
+            </div>
+          )}
           <form onSubmit={handleSave} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input required placeholder="Ambulance Service Name *" value={form.service_name} onChange={(e) => setForm((f) => ({ ...f, service_name: e.target.value }))} />
@@ -2373,7 +2409,7 @@ export function AdminAmbulancesPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input placeholder="Authorized Person / Driver Name" value={form.authorized_person} onChange={(e) => setForm((f) => ({ ...f, authorized_person: e.target.value }))} />
-              <Input placeholder="Vehicle / Registration Number" value={form.vehicle_number} onChange={(e) => setForm((f) => ({ ...f, vehicle_number: e.target.value }))} />
+              <Input required placeholder="Vehicle / Registration Number * (Admin only)" value={form.vehicle_number} onChange={(e) => setForm((f) => ({ ...f, vehicle_number: e.target.value }))} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Input required placeholder="Emergency Contact Number *" value={form.contact_number} onChange={(e) => setForm((f) => ({ ...f, contact_number: e.target.value }))} />

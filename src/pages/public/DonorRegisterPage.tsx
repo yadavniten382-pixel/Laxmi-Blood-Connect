@@ -413,7 +413,7 @@ export function DonorRegisterPage() {
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input type="checkbox" className="mt-1 accent-[#D62828]" {...register('public_display_consent')} />
                 <span className="text-xs text-gray-700">
-                  I consent to display my name, photo, blood group, and municipality immediately in the public LBC donor directory. (If left unchecked, administrator approval is required before appearing publicly.)
+                  I consent to display my name, photo, blood group, and municipality immediately in the public LBC Nepal donor directory. (If left unchecked, administrator approval is required before appearing publicly.)
                 </span>
               </label>
               <label className="flex items-start gap-2.5 cursor-pointer">

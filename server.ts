@@ -358,7 +358,7 @@ function createInitialDb(): LbcDatabase {
         province_id: 'prov-2',
         district_id: 'dist-sar',
         municipality_id: 'mun-mal',
-        organizer: 'Laxmi Blood Connect (LBC)',
+        organizer: 'Laxmi Blood Connects (LBC Nepal)',
         supporting_partners: 'Nepal Clinical Lab Association',
         campaign_results: 'Active collection underway with certified phlebotomy team.',
         total_participants: 112,
@@ -382,7 +382,7 @@ function createInitialDb(): LbcDatabase {
         province_id: 'prov-4',
         district_id: 'dist-kas',
         municipality_id: 'mun-pok',
-        organizer: 'LBC Gandaki Chapter',
+        organizer: 'LBC Nepal Gandaki Chapter',
         supporting_partners: 'Pokhara Regional Blood Bank',
         campaign_results: '148 units screened, verified, and transferred to hospital cold storage.',
         total_participants: 185,
@@ -434,15 +434,26 @@ function createInitialDb(): LbcDatabase {
     ],
     organization_payment_settings: {
       id: 'org-pay-1',
-      organization_name: 'Laxmi Blood Connect (LBC)',
+      organization_name: 'Laxmi Blood Connects (LBC Nepal)',
       qr_code_url: '',
       bank_name: 'Nepal Rastra Partner Bank Ltd.',
-      account_name: 'Laxmi Blood Connect Humanitarian Trust',
+      account_name: 'Laxmi Blood Connects Humanitarian Trust',
       account_number: '0140098765432101',
-      branch: 'Malangwa, Sarlahi, Nepal, 45800',
-      payment_instructions: 'Scan the official LBC QR code or transfer directly to our trust bank account. After completing your transfer, submit the transaction reference number and receipt image below for manual admin verification.',
+      branch: '',
+      payment_instructions: 'Scan the official LBC Nepal QR code or transfer directly to our trust bank account. After completing your transfer, submit the transaction reference number and receipt image below for manual admin verification.',
       donation_purpose: 'Funds mobile blood camp medical supplies, insulated blood transport coolers, 24/7 emergency coordination, and direct patient assistance.',
-      donation_info: 'Every receipt is manually reviewed and verified by an LBC finance administrator. No automated payment claims are made prior to verification.',
+      donation_info: 'Every receipt is manually reviewed and verified by an LBC Nepal finance administrator. No automated payment claims are made prior to verification.',
+      qr_items: [
+        {
+          id: 'qr-1',
+          label: 'Primary Bank QR',
+          qr_code_url: '',
+          bank_name: 'Nepal Rastra Partner Bank Ltd.',
+          account_name: 'Laxmi Blood Connects Humanitarian Trust',
+          account_number: '0140098765432101',
+          payment_instructions: 'Scan the official LBC Nepal QR code or transfer directly to our trust bank account. After completing your transfer, submit the transaction reference number and receipt image below for manual admin verification.',
+        },
+      ],
       updated_at: ts,
     },
     donations: [
@@ -630,8 +641,8 @@ function createInitialDb(): LbcDatabase {
         secondary_cta: 'Become a Donor',
       },
       about: {
-        title: 'About Laxmi Blood Connect (LBC)',
-        summary: 'Founded to eliminate preventable delays in emergency blood access, LBC coordinates voluntary donor registries, hospital blood banks, and verified humanitarian medical assistance across all seven provinces.',
+        title: 'About Laxmi Blood Connects (LBC Nepal)',
+        summary: 'Founded to eliminate preventable delays in emergency blood access, LBC Nepal coordinates voluntary donor registries, hospital blood banks, and verified humanitarian medical assistance across all seven provinces.',
         mission: 'To build a transparent, zero-cost, rapid-response blood donor and medical assistance network accessible to every family.',
         vision: 'A Nepal where no patient waits in crisis for safe, screened blood or urgent humanitarian support.',
       },
@@ -726,9 +737,35 @@ function loadDb(): LbcDatabase {
       changed = true;
     }
   }
-  if (parsed.organization_payment_settings?.branch === 'Putalisadak, Kathmandu') {
-    parsed.organization_payment_settings.branch = 'Malangwa, Sarlahi, Nepal, 45800';
-    changed = true;
+  if (parsed.organization_payment_settings) {
+    const pay = parsed.organization_payment_settings;
+    if (pay.branch) {
+      pay.branch = '';
+      changed = true;
+    }
+    if (String(pay.organization_name || '').includes('(LBC)')) {
+      pay.organization_name = 'Laxmi Blood Connects (LBC Nepal)';
+      changed = true;
+    }
+    if (typeof pay.payment_instructions === 'string' && /\bLBC\b(?!\s+Nepal)/.test(pay.payment_instructions)) {
+      pay.payment_instructions = pay.payment_instructions.replace(/\bLBC\b(?!\s+Nepal)/g, 'LBC Nepal');
+      changed = true;
+    }
+    if (typeof pay.donation_info === 'string' && /\bLBC\b(?!\s+Nepal)/.test(pay.donation_info)) {
+      pay.donation_info = pay.donation_info.replace(/\bLBC\b(?!\s+Nepal)/g, 'LBC Nepal');
+      changed = true;
+    }
+  }
+  if (parsed.site_settings?.about) {
+    const about = parsed.site_settings.about;
+    if (typeof about.title === 'string' && /\bLBC\b(?!\s+Nepal)/.test(about.title)) {
+      about.title = about.title.replace(/\bLBC\b(?!\s+Nepal)/g, 'LBC Nepal');
+      changed = true;
+    }
+    if (typeof about.summary === 'string' && /\bLBC\b(?!\s+Nepal)/.test(about.summary)) {
+      about.summary = about.summary.replace(/\bLBC\b(?!\s+Nepal)/g, 'LBC Nepal');
+      changed = true;
+    }
   }
   const legacyCamp = (parsed.campaigns || []).find((c) => String(c.venue || '').includes('Putalisadak'));
   if (legacyCamp) {
@@ -913,16 +950,14 @@ function computeBloodRequestSummary() {
   const base_campaigns = Math.max(0, Number(cfg.base_campaigns || 0) || 0);
   const raw_campaigns = db.campaigns.filter((c) => c.is_published).length;
   const rawMobilized = (db.site_settings as any)?.total_mobilized;
-  const total_mobilized = Math.max(
-    0,
-    Math.floor(
-      Number(
-        typeof rawMobilized === 'object' && rawMobilized !== null
-          ? rawMobilized.count
-          : rawMobilized
-      ) || 0
-    )
-  );
+  const total_mobilized = (() => {
+    if (rawMobilized === null || rawMobilized === undefined) return '0';
+    if (typeof rawMobilized === 'object') {
+      const candidate = rawMobilized.value !== undefined ? rawMobilized.value : rawMobilized.count;
+      return String(candidate ?? '0').trim() || '0';
+    }
+    return String(rawMobilized).trim() || '0';
+  })();
   const fulfilled = base_cases_solved + raw_fulfilled;
   return {
     pending,
@@ -1114,15 +1149,39 @@ function logAdminAction(admin: StoredUser, action: string, entityType: string, e
     id: uuid(),
     admin_id: admin.id,
     admin_name: admin.full_name,
+    admin_email: admin.email,
+    admin_role: admin.role,
     action,
     entity_type: entityType,
     entity_id: entityId || '',
     details: details || '',
     created_at: nowIso(),
   });
-  if (db.admin_activity_logs.length > 250) {
-    db.admin_activity_logs = db.admin_activity_logs.slice(0, 250);
+  if (db.admin_activity_logs.length > 1000) {
+    db.admin_activity_logs = db.admin_activity_logs.slice(0, 1000);
   }
+}
+
+function enrichSubmitter<T extends Record<string, any>>(record: T, userId?: string | null): T {
+  if (!userId) return record;
+  const user = db.users.find((u) => u.id === userId);
+  if (!user) return record;
+  return {
+    ...record,
+    submitted_by_name: user.full_name || '',
+    submitted_by_email: user.email || '',
+    submitted_by_phone: user.phone || '',
+  };
+}
+
+function enrichActivityLog(log: Record<string, any>) {
+  const actor = log.admin_id ? db.users.find((u) => u.id === log.admin_id) : undefined;
+  return {
+    ...log,
+    admin_name: log.admin_name || actor?.full_name || 'Admin',
+    admin_email: log.admin_email || actor?.email || '',
+    admin_role: log.admin_role || actor?.role || 'admin',
+  };
 }
 
 function notifyUser(userId: string | null | undefined, title: string, message: string, link?: string) {
@@ -1333,7 +1392,7 @@ async function dispatchEmailNotification(opts: {
   );
 
   const textBody = [
-    'Laxmi Blood Connects (LBC) Notification',
+    'Laxmi Blood Connects (LBC Nepal) Notification',
     '-------------------------------------',
     ...opts.lines,
     '',
@@ -1380,7 +1439,7 @@ async function dispatchEmailNotification(opts: {
         await transporter.sendMail({
           from: fromAddress,
           to: recipients.join(', '),
-          subject: `[LBC Alert] ${opts.subject}`,
+          subject: `[LBC Nepal Alert] ${opts.subject}`,
           text: textBody,
           html: htmlBody,
         });
@@ -1389,7 +1448,7 @@ async function dispatchEmailNotification(opts: {
         await transporter.sendMail({
           from: fromAddress,
           to: subEmail,
-          subject: `[LBC Confirmation] ${opts.subject}`,
+          subject: `[LBC Nepal Confirmation] ${opts.subject}`,
           text: textBody,
           html: htmlBody,
         });
@@ -2502,7 +2561,6 @@ async function startServer() {
           a.service_name,
           a.provider_name,
           a.authorized_person,
-          a.vehicle_number,
           a.contact_number,
           a.address,
           a.province_name,
@@ -2514,7 +2572,9 @@ async function startServer() {
           .some((v) => String(v).toLowerCase().includes(needle))
       );
     }
-    res.json({ ambulances: list });
+    res.json({
+      ambulances: list.map(({ vehicle_number: _hiddenVehicleNo, ...publicAmb }) => publicAmb),
+    });
   });
 
   const sanitizePublicCampaignRow = (c: Record<string, any>): Record<string, any> => {
@@ -2621,9 +2681,30 @@ async function startServer() {
     res.status(201).json({ blog: record });
   });
 
+  const getPaymentSettingsWithQrItems = () => {
+    const pay = { ...(db.organization_payment_settings || {}) } as Record<string, any>;
+    const savedItems = (db.site_settings as any)?.organization_qr_items;
+    if (Array.isArray(savedItems) && savedItems.length > 0) {
+      pay.qr_items = savedItems;
+    } else if (!Array.isArray(pay.qr_items) || pay.qr_items.length === 0) {
+      pay.qr_items = [
+        {
+          id: 'qr-1',
+          label: pay.bank_name || 'Official QR 1',
+          qr_code_url: pay.qr_code_url || '',
+          bank_name: pay.bank_name || '',
+          account_name: pay.account_name || 'Laxmi Blood Connects',
+          account_number: pay.account_number || '',
+          payment_instructions: pay.payment_instructions || '',
+        },
+      ];
+    }
+    return pay;
+  };
+
   app.get('/api/fundraising', (_req, res) => {
     res.json({
-      payment_settings: db.organization_payment_settings,
+      payment_settings: getPaymentSettingsWithQrItems(),
       beneficiaries: db.beneficiary_applications
         .filter((b) => b.is_public && (b.status === 'approved' || b.status === 'completed'))
         .map(sanitizePublicBeneficiary),
@@ -2640,7 +2721,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/donations', (req: AuthedRequest, res) => {
+  app.post('/api/donations', requireAuth, (req: AuthedRequest, res) => {
     const body = req.body || {};
     if (!body.donor_name || !body.phone || !body.amount || !body.transaction_reference || !body.payment_date || !body.receipt_url) {
       res.status(400).json({ error: 'All required donation fields and transaction receipt upload are required.' });
@@ -2683,7 +2764,7 @@ async function startServer() {
     res.status(201).json({ donation: record });
   });
 
-  app.post('/api/beneficiaries', (req: AuthedRequest, res) => {
+  app.post('/api/beneficiaries', requireAuth, (req: AuthedRequest, res) => {
     const body = req.body || {};
     if (!body.full_name || !body.case_title || !body.contact_number || !body.province_id || !body.district_id || !body.municipality_id || !body.address || !body.reason_for_assistance || !body.required_amount || !body.detailed_description || !body.medical_document_url || !body.bank_details) {
       res.status(400).json({ error: 'Please complete all required beneficiary fields and upload supporting medical documentation.' });
@@ -2840,9 +2921,14 @@ async function startServer() {
     const body = req.body || {};
     const service_name = String(body.service_name || '').trim();
     const provider_name = String(body.provider_name || '').trim();
+    const vehicle_number = String(body.vehicle_number || '').trim();
     const contact_number = String(body.contact_number || '').trim();
     if (!service_name || !provider_name || !contact_number) {
       res.status(400).json({ error: 'Service name, provider organization, and contact number are required.' });
+      return;
+    }
+    if (!vehicle_number) {
+      res.status(400).json({ error: 'Vehicle number is required.' });
       return;
     }
     const item = {
@@ -2850,7 +2936,7 @@ async function startServer() {
       service_name,
       provider_name,
       authorized_person: String(body.authorized_person || '').trim(),
-      vehicle_number: String(body.vehicle_number || '').trim(),
+      vehicle_number,
       contact_number,
       province_id: String(body.province_id || ''),
       district_id: String(body.district_id || ''),
@@ -2910,8 +2996,146 @@ async function startServer() {
             pendingReceiptVerifications: 0,
           },
       charts: { bloodGroupCounts, campaignSummary },
-      activity_logs: isSuper ? db.admin_activity_logs.slice(0, 30) : [],
+      activity_logs: isSuper ? db.admin_activity_logs.slice(0, 30).map(enrichActivityLog) : [],
     });
+  });
+
+  app.get('/api/admin/activity-logs', requireSuperAdmin, (_req, res) => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const logs = db.admin_activity_logs
+      .filter((l) => {
+        const ts = Date.parse(String(l.created_at || ''));
+        return Number.isFinite(ts) && ts >= cutoff;
+      })
+      .map(enrichActivityLog);
+    res.json({ logs });
+  });
+
+  app.get('/api/admin/notifications', requireAdmin, (req: AuthedRequest, res) => {
+    const isSuper = req.currentUser?.role === 'super_admin';
+    const items: Array<{
+      id: string;
+      category: string;
+      title: string;
+      description: string;
+      targetPath: string;
+      created_at: string;
+      superAdminOnly?: boolean;
+    }> = [];
+
+    for (const r of db.blood_requests) {
+      if (r.status === 'pending' || r.status === 'verified') {
+        items.push({
+          id: `blood_request:${r.id}`,
+          category: 'blood_request',
+          title: `Blood Request: ${r.required_blood_group} (${r.urgency || 'standard'})`,
+          description: `${r.patient_name} at ${r.hospital_name || r.location}`,
+          targetPath: '/admin/blood-requests',
+          created_at: r.created_at,
+        });
+      }
+    }
+
+    for (const a of db.ambulance_services) {
+      if (a.verification_status === 'pending' || (!a.verification_status && !a.is_published)) {
+        const submitter = a.submitted_by ? db.users.find((u) => u.id === a.submitted_by) : undefined;
+        items.push({
+          id: `ambulance:${a.id}`,
+          category: 'ambulance',
+          title: `Ambulance Pending Approval: ${a.service_name}`,
+          description: submitter ? `Added by ${submitter.full_name} (${submitter.email})` : `${a.provider_name}`,
+          targetPath: '/admin/ambulances',
+          created_at: a.created_at,
+        });
+      }
+    }
+
+    for (const d of db.donor_applications) {
+      if (d.status === 'pending') {
+        items.push({
+          id: `donor:${d.id}`,
+          category: 'donor',
+          title: `Donor Application: ${d.full_name} (${d.blood_group})`,
+          description: 'Awaiting admin approval',
+          targetPath: '/admin/donors',
+          created_at: d.created_at,
+        });
+      }
+    }
+
+    for (const b of db.beneficiary_applications) {
+      if (b.status === 'pending' || b.status === 'under_review') {
+        items.push({
+          id: `beneficiary:${b.id}`,
+          category: 'beneficiary',
+          title: `Beneficiary Case: ${b.case_title}`,
+          description: `Applicant: ${b.full_name}`,
+          targetPath: '/admin/beneficiaries',
+          created_at: b.created_at,
+        });
+      }
+    }
+
+    for (const bl of db.blogs) {
+      if (bl.status === 'pending') {
+        items.push({
+          id: `blog:${bl.id}`,
+          category: 'blog',
+          title: `Blog Awaiting Review: ${bl.title}`,
+          description: `By ${bl.author_name || 'Member'}`,
+          targetPath: '/admin/blogs',
+          created_at: bl.created_at,
+        });
+      }
+    }
+
+    for (const fb of db.feedback) {
+      if (fb.status === 'new') {
+        items.push({
+          id: `feedback:${fb.id}`,
+          category: 'feedback',
+          title: `New Feedback: ${fb.name || 'Visitor'}`,
+          description: String(fb.message || '').slice(0, 80),
+          targetPath: '/admin/feedback',
+          created_at: fb.created_at,
+        });
+      }
+    }
+
+    if (isSuper) {
+      const userCutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
+      for (const u of db.users) {
+        const ts = Date.parse(String(u.created_at || ''));
+        if (u.role === 'registered_user' && Number.isFinite(ts) && ts >= userCutoff) {
+          items.push({
+            id: `user:${u.id}`,
+            category: 'user',
+            title: `New User Registered: ${u.full_name}`,
+            description: u.email,
+            targetPath: '/admin/users',
+            created_at: u.created_at,
+            superAdminOnly: true,
+          });
+        }
+      }
+
+      for (const dn of db.donations) {
+        if (dn.status === 'pending_verification') {
+          items.push({
+            id: `donation:${dn.id}`,
+            category: 'donation',
+            title: `Donation Receipt: NPR ${dn.amount}`,
+            description: `From ${dn.donor_name} (Ref: ${dn.transaction_reference})`,
+            targetPath: '/admin/donations',
+            created_at: dn.created_at,
+            superAdminOnly: true,
+          });
+        }
+      }
+    }
+
+    items.sort((a, b) => Date.parse(b.created_at || '') - Date.parse(a.created_at || ''));
+    res.json({ notifications: items.slice(0, 60) });
   });
 
   // 1. Users & Roles (Super Admin ONLY)
@@ -2981,6 +3205,7 @@ async function startServer() {
     appItem.admin_notes = admin_notes || '';
     appItem.updated_at = nowIso();
 
+    const noteSuffix = admin_notes ? ` Admin message: ${String(admin_notes).trim()}` : '';
     if (status === 'approved') {
       const allowPublic = Boolean(force_public || appItem.public_display_consent);
       const existing = db.donors.find((d) => d.application_id === appItem.id);
@@ -3014,12 +3239,14 @@ async function startServer() {
         existing.public_display_consent = true;
         existing.show_phone_publicly = true;
       }
-      notifyUser(appItem.user_id, 'Donor Application Approved', 'Your voluntary blood donor profile has been verified by LBC.', '/donors');
+      notifyUser(appItem.user_id, 'Donor Application Approved', `Your voluntary blood donor profile has been verified by LBC Nepal.${noteSuffix}`, '/donors');
     } else if (status === 'rejected') {
-      notifyUser(appItem.user_id, 'Donor Application Update', `Your donor application status: Rejected. ${admin_notes || ''}`, '/dashboard');
+      notifyUser(appItem.user_id, 'Donor Application Rejected', `Your donor application status: Rejected.${noteSuffix}`, '/dashboard');
+    } else if (admin_notes) {
+      notifyUser(appItem.user_id, 'Donor Application Message', `Update on your donor application:${noteSuffix}`, '/dashboard');
     }
 
-    logAdminAction(req.currentUser!, `Set donor application ${status}`, 'donor_application', appItem.id);
+    logAdminAction(req.currentUser!, `Set donor application ${status}`, 'donor_application', appItem.id, appItem.full_name);
     saveDb();
     res.json({ application: appItem });
   });
@@ -3070,8 +3297,9 @@ async function startServer() {
       return;
     }
     Object.assign(item, stripUnsafePatchKeys(req.body));
-    notifyUser(item.user_id, 'Blood Request Updated', `Your request for ${item.required_blood_group} is now ${item.status}.`, '/dashboard');
-    logAdminAction(req.currentUser!, `Updated blood request (${item.status})`, 'blood_request', item.id);
+    const reqNote = req.body?.admin_notes ? ` Admin message: ${String(req.body.admin_notes).trim()}` : '';
+    notifyUser(item.user_id, 'Blood Request Updated', `Your request for ${item.required_blood_group} is now ${item.status}.${reqNote}`, '/dashboard');
+    logAdminAction(req.currentUser!, `Updated blood request (${item.status})`, 'blood_request', item.id, item.patient_name);
     saveDb();
     res.json({ request: item });
   });
@@ -3144,7 +3372,9 @@ async function startServer() {
 
   // 6. Ambulances
   app.get('/api/admin/ambulances', requireAdmin, (_req, res) => {
-    res.json({ ambulances: db.ambulance_services.map(enrichLocation) });
+    res.json({
+      ambulances: db.ambulance_services.map((a) => enrichSubmitter(enrichLocation(a), a.submitted_by)),
+    });
   });
 
   app.post('/api/admin/ambulances', requireAdmin, (req: AuthedRequest, res) => {
@@ -3154,6 +3384,7 @@ async function startServer() {
       authorized_person: String(req.body?.authorized_person || '').trim(),
       vehicle_number: String(req.body?.vehicle_number || '').trim(),
       google_maps_url: sanitizeSafeHttpUrlServer(req.body.google_maps_url),
+      submitted_by: req.body?.submitted_by || req.currentUser!.id,
       verification_status: req.body?.verification_status || 'approved',
       is_published: req.body.is_published ?? true,
       created_at: nowIso(),
@@ -3161,7 +3392,7 @@ async function startServer() {
     db.ambulance_services.unshift(item);
     logAdminAction(req.currentUser!, 'Added ambulance service', 'ambulance', item.id, item.service_name);
     saveDb();
-    res.status(201).json({ ambulance: enrichLocation(item) });
+    res.status(201).json({ ambulance: enrichSubmitter(enrichLocation(item), item.submitted_by) });
   });
 
   app.patch('/api/admin/ambulances/:id', requireAdmin, (req: AuthedRequest, res) => {
@@ -3170,14 +3401,26 @@ async function startServer() {
       res.status(404).json({ error: 'Ambulance not found' });
       return;
     }
+    const prevStatus = item.verification_status;
+    const prevNotes = item.admin_notes || '';
     const patch = stripUnsafePatchKeys(req.body);
     if (patch.google_maps_url !== undefined) {
       patch.google_maps_url = sanitizeSafeHttpUrlServer(patch.google_maps_url);
     }
     Object.assign(item, patch);
-    logAdminAction(req.currentUser!, 'Updated ambulance service', 'ambulance', item.id);
+    if (item.submitted_by && (item.verification_status !== prevStatus || (item.admin_notes || '') !== prevNotes)) {
+      const noteText = item.admin_notes ? ` Admin message: ${String(item.admin_notes).trim()}` : '';
+      const statusLabel = item.verification_status === 'approved' ? 'Approved' : item.verification_status === 'rejected' ? 'Rejected' : 'Updated';
+      notifyUser(
+        item.submitted_by,
+        `Ambulance Submission ${statusLabel}`,
+        `Your ambulance "${item.service_name}" status is now ${item.verification_status || 'pending'}.${noteText}`,
+        '/dashboard'
+      );
+    }
+    logAdminAction(req.currentUser!, `Updated ambulance (${item.verification_status || 'approved'})`, 'ambulance', item.id, item.service_name);
     saveDb();
-    res.json({ ambulance: enrichLocation(item) });
+    res.json({ ambulance: enrichSubmitter(enrichLocation(item), item.submitted_by) });
   });
 
   app.delete('/api/admin/ambulances/:id', requireAdmin, (req: AuthedRequest, res) => {
@@ -3276,8 +3519,9 @@ async function startServer() {
     if (patch.content_html) patch.content_html = stripDangerousHtml(String(patch.content_html));
     if (patch.status === 'approved' && !blog.published_at) patch.published_at = nowIso();
     Object.assign(blog, patch);
-    if (patch.status) {
-      notifyUser(blog.author_id, 'Blog Review Update', `Your article "${blog.title}" was marked ${patch.status}.`, '/blogs');
+    if (patch.status || patch.admin_notes !== undefined) {
+      const noteText = blog.admin_notes ? ` Admin message: ${String(blog.admin_notes).trim()}` : '';
+      notifyUser(blog.author_id, 'Blog Review Update', `Your article "${blog.title}" was marked ${blog.status}.${noteText}`, '/dashboard');
     }
     logAdminAction(req.currentUser!, `Updated blog (${blog.status})`, 'blog', blog.id, blog.title);
     saveDb();
@@ -3295,18 +3539,51 @@ async function startServer() {
   app.get('/api/admin/fundraising', requireAdmin, (req: AuthedRequest, res) => {
     const isSuper = req.currentUser?.role === 'super_admin';
     res.json({
-      payment_settings: isSuper ? db.organization_payment_settings : undefined,
+      payment_settings: isSuper ? getPaymentSettingsWithQrItems() : undefined,
       donations: isSuper ? db.donations : [],
-      beneficiaries: db.beneficiary_applications.map(enrichLocation),
+      beneficiaries: db.beneficiary_applications.map((b) => enrichSubmitter(enrichLocation(b), b.user_id)),
       beneficiary_donations: isSuper ? db.beneficiary_donations : [],
     });
   });
 
   app.put('/api/admin/payment-settings', requireSuperAdmin, (req: AuthedRequest, res) => {
-    Object.assign(db.organization_payment_settings, stripUnsafePatchKeys(req.body), { updated_at: nowIso() });
+    const body = stripUnsafePatchKeys(req.body || {});
+    const cleanedItems = Array.isArray(body.qr_items)
+      ? body.qr_items
+          .filter((item: any) => item && typeof item === 'object')
+          .map((item: any, idx: number) => ({
+            id: String(item.id || `qr-${Date.now()}-${idx}`).trim(),
+            label: String(item.label || '').trim(),
+            qr_code_url: item.qr_code_url ? String(item.qr_code_url).trim() : '',
+            bank_name: String(item.bank_name || '').trim(),
+            account_name: String(item.account_name || '').trim(),
+            account_number: String(item.account_number || '').trim(),
+            payment_instructions: String(item.payment_instructions || '').trim(),
+          }))
+      : undefined;
+    if (cleanedItems && cleanedItems.length > 0) {
+      const primary = cleanedItems[0];
+      Object.assign(db.organization_payment_settings, {
+        ...body,
+        qr_code_url: primary.qr_code_url,
+        bank_name: primary.bank_name,
+        account_name: primary.account_name,
+        account_number: primary.account_number,
+        branch: '',
+        payment_instructions: primary.payment_instructions || body.payment_instructions || db.organization_payment_settings.payment_instructions,
+        qr_items: cleanedItems,
+        updated_at: nowIso(),
+      });
+      db.site_settings = {
+        ...db.site_settings,
+        organization_qr_items: cleanedItems,
+      } as any;
+    } else {
+      Object.assign(db.organization_payment_settings, body, { branch: '', updated_at: nowIso() });
+    }
     logAdminAction(req.currentUser!, 'Updated organization QR & bank settings', 'payment_settings', 'org-pay-1');
     saveDb();
-    res.json({ payment_settings: db.organization_payment_settings });
+    res.json({ payment_settings: getPaymentSettingsWithQrItems() });
   });
 
   app.patch('/api/admin/donations/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
@@ -3323,7 +3600,8 @@ async function startServer() {
     item.status = status;
     item.admin_notes = admin_notes || '';
     item.verified_at = status === 'verified' ? nowIso() : undefined;
-    notifyUser(item.user_id, 'Donation Receipt Verification', `Your NPR ${item.amount} donation receipt was marked ${status.replace('_', ' ')}.`, '/dashboard');
+    const donNote = item.admin_notes ? ` Admin message: ${String(item.admin_notes).trim()}` : '';
+    notifyUser(item.user_id, 'Donation Receipt Verification', `Your NPR ${item.amount} donation receipt was marked ${status.replace('_', ' ')}.${donNote}`, '/dashboard');
     logAdminAction(req.currentUser!, `Donation ${status}`, 'donation', item.id, `NPR ${item.amount}`);
     saveDb();
     res.json({ donation: item });
@@ -3344,10 +3622,11 @@ async function startServer() {
     if (req.body.video_url !== undefined) {
       item.video_url = req.body.video_url ? String(req.body.video_url).trim() : '';
     }
-    notifyUser(item.user_id, 'Beneficiary Case Update', `Your assistance case "${item.case_title}" status: ${item.status}.`, '/dashboard');
+    const benNote = item.admin_notes ? ` Admin message: ${String(item.admin_notes).trim()}` : '';
+    notifyUser(item.user_id, 'Beneficiary Case Update', `Your assistance case "${item.case_title}" status: ${item.status}.${benNote}`, '/dashboard');
     logAdminAction(req.currentUser!, `Updated beneficiary (${item.status})`, 'beneficiary', item.id, item.case_title);
     saveDb();
-    res.json({ beneficiary: enrichLocation(item) });
+    res.json({ beneficiary: enrichSubmitter(enrichLocation(item), item.user_id) });
   });
 
   app.patch('/api/admin/beneficiary-donations/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
@@ -3370,6 +3649,12 @@ async function startServer() {
         target.status = 'completed';
       }
     }
+    notifyUser(
+      item.user_id,
+      'Support Receipt Updated',
+      `Your NPR ${item.amount} support pledge for "${target?.case_title || 'beneficiary case'}" was marked ${status.replace('_', ' ')}.`,
+      '/dashboard'
+    );
     logAdminAction(req.currentUser!, `Beneficiary donation ${status}`, 'beneficiary_donation', item.id, `NPR ${item.amount}`);
     saveDb();
     res.json({ donation: item, beneficiary: target });
@@ -4009,37 +4294,46 @@ async function startServer() {
     res.json({ config: cleanedConfig, voices: cleanedVoices });
   });
 
-  // 23c. Total Donors Mobilized (Admin-Controlled Live Counter)
-  const readTotalMobilized = (): number => {
+  // 23c. Total Donors Mobilized (Admin-Controlled Live Value — Numbers, Text & Symbols)
+  const readTotalMobilized = (): string => {
     const raw = (db.site_settings as any)?.total_mobilized;
-    const val = typeof raw === 'object' && raw !== null ? raw.count : raw;
-    return Math.max(0, Math.floor(Number(val) || 0));
+    if (raw === null || raw === undefined) return '0';
+    if (typeof raw === 'object') {
+      const val = raw.value !== undefined ? raw.value : raw.count;
+      return String(val ?? '0').trim() || '0';
+    }
+    return String(raw).trim() || '0';
   };
 
   app.get('/api/total-mobilized', (_req, res) => {
-    res.json({ count: readTotalMobilized() });
+    const value = readTotalMobilized();
+    res.json({ value, count: value });
   });
 
   app.put('/api/admin/total-mobilized', requireAdmin, (req: AuthedRequest, res) => {
-    const raw = req.body?.count;
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      res.status(400).json({ error: 'Please provide a valid non-negative number.' });
+    const raw = req.body?.value !== undefined ? req.body.value : req.body?.count;
+    const value = String(raw ?? '').trim().slice(0, 60);
+    if (!value) {
+      res.status(400).json({ error: 'Please enter a value (numbers, text, or symbols).' });
       return;
     }
-    const count = Math.floor(parsed);
+    const numericIfPure = /^\d+$/.test(value) ? Number(value) : undefined;
     db.site_settings = {
       ...db.site_settings,
-      total_mobilized: { count, updated_at: new Date().toISOString() },
+      total_mobilized: {
+        value,
+        count: numericIfPure !== undefined ? numericIfPure : value,
+        updated_at: new Date().toISOString(),
+      },
     };
     logAdminAction(
       req.currentUser!,
-      `Updated Total Donors Mobilized counter to ${count}`,
+      `Updated Total Donors Mobilized to ${value}`,
       'site_settings',
       'total_mobilized'
     );
     saveDb();
-    res.json({ count });
+    res.json({ value, count: value });
   });
 
   // 24. Portal Assistant Chatbot (Server-side Groq API Proxy)
@@ -4192,8 +4486,8 @@ async function startServer() {
     if (!groqApiKey) {
       const guideReply =
         lang === 'ne'
-          ? `लक्ष्मी ब्लड कनेक्ट (LBC) नेपालभरका ७७ वटै जिल्लामा स्वैच्छिक रक्तदाता, १७० प्रमाणित अस्पताल/ब्लड बैंक/रेडक्रस केन्द्र, र आपतकालीन एम्बुलेन्स सम्पर्क जोड्ने पोर्टल हो। आपतकालीन रगत माग गर्न खाता अनिवार्य छैन। सिधै तलको बटन थिचेर पृष्ठ खोल्नुहोस्।\n\nसम्पर्क: +977 980-1676007 (वैकल्पिक: +977 970-9030500) | laxmibloodconnects@gmail.com (मलंगवा, सर्लाही)।\n(नोट: पूर्ण AI उत्तरको लागि सर्भरमा GROQ_API_KEY सेट गर्नुपर्छ।)`
-          : `Laxmi Blood Connect (LBC) connects voluntary blood donors, 170 verified hospitals, blood banks & Nepal Red Cross centers across all 77 districts of Nepal, and emergency ambulances. Emergency blood requests do NOT require an account. Use the buttons below to jump straight to any page.\n\nContact Desk: +977 980-1676007 (Secondary: +977 970-9030500) | laxmibloodconnects@gmail.com (Malangwa, Sarlahi, Nepal).\n(Note: Live Groq AI replies activate once GROQ_API_KEY is configured on the server.)`;
+          ? `लक्ष्मी ब्लड कनेक्ट्स (LBC Nepal) नेपालभरका ७७ वटै जिल्लामा स्वैच्छिक रक्तदाता, १७० प्रमाणित अस्पताल/ब्लड बैंक/रेडक्रस केन्द्र, र आपतकालीन एम्बुलेन्स सम्पर्क जोड्ने पोर्टल हो। आपतकालीन रगत माग गर्न खाता अनिवार्य छैन। सिधै तलको बटन थिचेर पृष्ठ खोल्नुहोस्।\n\nसम्पर्क: +977 980-1676007 (वैकल्पिक: +977 970-9030500) | laxmibloodconnects@gmail.com (मलंगवा, सर्लाही)।\n(नोट: पूर्ण AI उत्तरको लागि सर्भरमा GROQ_API_KEY सेट गर्नुपर्छ।)`
+          : `Laxmi Blood Connects (LBC Nepal) connects voluntary blood donors, 170 verified hospitals, blood banks & Nepal Red Cross centers across all 77 districts of Nepal, and emergency ambulances. Emergency blood requests do NOT require an account. Use the buttons below to jump straight to any page.\n\nContact Desk: +977 980-1676007 (Secondary: +977 970-9030500) | laxmibloodconnects@gmail.com (Malangwa, Sarlahi, Nepal).\n(Note: Live Groq AI replies activate once GROQ_API_KEY is configured on the server.)`;
 
       res.json({
         reply: guideReply,
@@ -4205,7 +4499,7 @@ async function startServer() {
     }
 
     const systemPrompt = [
-      'You are the helpful, concise assistant for Laxmi Blood Connect (LBC), a free voluntary blood donation and emergency coordination portal in Nepal.',
+      'You are the helpful, concise assistant for Laxmi Blood Connects (LBC Nepal), a free voluntary blood donation and emergency coordination portal in Nepal.',
       'Portal pages you can guide users to:',
       '- Home (/) — live Pending Requests, Fulfilled Requests, Total Requests, and Verified Donors counters, hero slideshow, Explore Portal cards.',
       '- Find Donors & Emergency Blood Request (/donors and /donors#request-blood) — search consented donors by blood group & Nepal province/district/municipality. ANYONE can submit an emergency blood request without creating an account. Optional fields: department, bed number, hospital blood request slip photo.',
@@ -4221,7 +4515,7 @@ async function startServer() {
       '- Language switcher — EN / NE toggle in the top header (translates the whole portal automatically).',
       '- Contact Desk — Primary Phone/WhatsApp: +977 980-1676007, Secondary Phone: +977 970-9030500, Email: laxmibloodconnects@gmail.com, Address: Malangwa, Sarlahi, Nepal, 45800.',
       '- Developer — Developed by Niten Yadav, Web Developer (+977-9801972382, nitenydv382@gmail.com).',
-      'Rules: Keep answers short (2-5 sentences), warm, clear, plain text ONLY (do NOT use markdown bold **asterisks** or headings), and strictly accurate to LBC. Never invent phone numbers, fake donor names, or medical diagnoses. Reply in Nepali if lang is "ne" or if the user writes in Nepali; otherwise reply in English.',
+      'Rules: Keep answers short (2-5 sentences), warm, clear, plain text ONLY (do NOT use markdown bold **asterisks** or headings), and strictly accurate to LBC Nepal. Never invent phone numbers, fake donor names, or medical diagnoses. Reply in Nepali if lang is "ne" or if the user writes in Nepali; otherwise reply in English.',
     ].join('\n');
 
     const controller = new AbortController();

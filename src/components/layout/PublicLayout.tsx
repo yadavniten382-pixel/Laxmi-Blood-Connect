@@ -235,14 +235,16 @@ export function PublicLayout() {
                 >
                   <Instagram className="h-3.5 w-3.5" />
                 </a>
-                <Link
-                  to="/blogs"
-                  aria-label="Laxmi Blood Connects community stories"
-                  title="YouTube / Stories"
+                <a
+                  href="https://youtube.com/@lbcnepal"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Laxmi Blood Connects on YouTube"
+                  title="YouTube"
                   className="flex h-6 w-6 items-center justify-center rounded-[3px] bg-white text-[#555555] hover:text-[#FF0000] transition-colors"
                 >
                   <Youtube className="h-3.5 w-3.5" />
-                </Link>
+                </a>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
@@ -365,11 +367,11 @@ export function PublicLayout() {
               <Link
                 to="/sos"
                 aria-label="SOS - Verified Emergency Blood Requests"
-                className="animate-sos-blink inline-flex items-center gap-1.5 rounded-lg border-2 border-[#1D6FE2] bg-gradient-to-b from-[#B91C1C] to-[#7F1D1D] px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider text-white whitespace-nowrap shrink-0 hover:brightness-110 transition-[filter]"
+                className="animate-sos-blink inline-flex items-center gap-1.5 rounded-lg border-2 border-[#991B1B] bg-gradient-to-b from-white via-[#FFFDFD] to-[#FEE2E2]/60 px-3 py-1.5 text-xs font-black uppercase tracking-wider text-[#B91C1C] whitespace-nowrap shrink-0 hover:text-[#7F1D1D] hover:border-[#7F1D1D]"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse shrink-0" aria-hidden="true" />
-                <AlertTriangle className="h-3.5 w-3.5 text-white shrink-0" />
-                <span>SOS</span>
+                <span className="h-2 w-2 rounded-full bg-[#B91C1C] animate-pulse shrink-0 shadow-[0_0_8px_rgba(185,28,28,0.85)]" aria-hidden="true" />
+                <AlertTriangle className="h-3.5 w-3.5 text-[#B91C1C] stroke-[2.5] shrink-0" />
+                <span className="text-[#B91C1C]">SOS</span>
               </Link>
 
               {user ? (
@@ -547,14 +549,16 @@ export function PublicLayout() {
                 >
                   <Instagram className="h-4 w-4" />
                 </a>
-                <Link
-                  to="/blogs"
-                  aria-label="Laxmi Blood Connects community stories"
-                  title="YouTube / Stories"
+                <a
+                  href="https://youtube.com/@lbcnepal"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Laxmi Blood Connects on YouTube"
+                  title="YouTube"
                   className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-[#555555] hover:text-[#FF0000] shadow-xs transition-colors"
                 >
                   <Youtube className="h-4 w-4" />
-                </Link>
+                </a>
               </div>
             </div>
           </div>

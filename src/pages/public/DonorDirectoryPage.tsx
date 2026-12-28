@@ -525,7 +525,7 @@ export function DonorDirectoryPage() {
 
         <p className="text-xs text-gray-500 flex items-center gap-1.5">
           <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
-          Individual patient and blood request details are kept private and visible only to verified LBC administrators.
+          Individual patient and blood request details are kept private and visible only to verified LBC Nepal administrators.
         </p>
       </section>
 

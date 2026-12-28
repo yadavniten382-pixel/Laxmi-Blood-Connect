@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, PenSquare, Search, Upload } from 'lucide-react';
@@ -30,7 +30,8 @@ function isOtherCategory(cat?: BlogCategory) {
 }
 
 export function BlogsPage() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [blogs, setBlogs] = useState<BlogPost[]>([]);
   const [categories, setCategories] = useState<BlogCategory[]>([]);
   const [selectedCat, setSelectedCat] = useState('');
@@ -54,6 +55,15 @@ export function BlogsPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!authLoading && user && searchParams.get('submit') === '1') {
+      setSubmitOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete('submit');
+      setSearchParams(next, { replace: true });
+    }
+  }, [authLoading, user, searchParams, setSearchParams]);
 
   const dropdownCategories = useMemo(() => {
     const basic = categories.filter(
@@ -137,6 +147,11 @@ export function BlogsPage() {
   };
 
   const onSubmitBlog = async (values: any) => {
+    if (!user) {
+      toast.error('Please sign in before submitting an article.');
+      setSubmitOpen(false);
+      return;
+    }
     const customCat = showCustomCategory ? String(values.custom_category || '').trim() : '';
     if (showCustomCategory && !customCat) {
       toast.error('Please enter your custom category / topic name.');
@@ -182,7 +197,7 @@ export function BlogsPage() {
           </Button>
         ) : (
           <Button asChild variant="outline">
-            <Link to="/login">Sign In to Submit Article</Link>
+            <Link to="/login?next=%2Fblogs%3Fsubmit%3D1">Sign In to Submit Article</Link>
           </Button>
         )}
       </div>
@@ -273,7 +288,7 @@ export function BlogsPage() {
           <DialogHeader>
             <DialogTitle>Submit a Community or Medical Article</DialogTitle>
             <DialogDescription>
-              Submissions are saved with pending status and reviewed by LBC editors before publication. Content is automatically sanitized.
+              Submissions are saved with pending status and reviewed by LBC Nepal editors before publication. Content is automatically sanitized.
             </DialogDescription>
           </DialogHeader>
 

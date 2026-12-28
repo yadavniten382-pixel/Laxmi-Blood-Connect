@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/ca
 import { Input, Textarea } from '@/src/components/ui/input';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { isSafeImageUrl } from '@/src/lib/utils';
+import { diagnoseImageUrl, getImageUrlCandidates, resolveDirectImageUrl } from '@/src/lib/imageOptimize';
 import type { GalleryPhoto, HeroSlide } from '@/src/types/lbc';
 
 async function uploadAdminImageWithFallback(preferredBucket: string, file: File): Promise<string> {
@@ -44,9 +45,13 @@ const GALLERY_CATEGORY_PRESETS = [
 ];
 
 function ImagePreview({ url, alt }: { url: string; alt?: string }) {
+  const candidates = useMemo(() => getImageUrlCandidates(url), [url]);
+  const [attemptIdx, setAttemptIdx] = useState(0);
   const [failed, setFailed] = useState(false);
+  const diagnostic = useMemo(() => diagnoseImageUrl(url), [url]);
 
   useEffect(() => {
+    setAttemptIdx(0);
     setFailed(false);
   }, [url]);
 
@@ -59,21 +64,32 @@ function ImagePreview({ url, alt }: { url: string; alt?: string }) {
     );
   }
 
-  if (failed) {
+  if (failed || candidates.length === 0) {
     return (
-      <div className="aspect-[16/9] w-full rounded-lg border border-red-200 bg-red-50 flex flex-col items-center justify-center text-xs text-[#A4161A] p-4 text-center">
-        Unable to load preview from this URL. Make sure it points directly to a public image file.
+      <div className="aspect-[16/9] w-full rounded-lg border border-red-200 bg-red-50 flex flex-col items-center justify-center gap-1.5 text-xs text-[#A4161A] p-4 text-center">
+        <p className="font-semibold">Unable to load preview from this link.</p>
+        <p className="text-[11px] text-[#7F1D1D] max-w-xs">
+          {diagnostic || 'Make sure the link points directly to a public image file, or use the Upload Photo button instead.'}
+        </p>
       </div>
     );
   }
 
+  const currentSrc = candidates[attemptIdx] || url.trim();
   return (
     <div className="aspect-[16/9] w-full rounded-lg border border-gray-200 bg-gray-100 overflow-hidden">
       <img
-        src={url.trim()}
+        key={`${attemptIdx}-${currentSrc}`}
+        src={currentSrc}
         alt={alt || 'Preview'}
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        referrerPolicy={attemptIdx === 0 ? 'no-referrer' : 'strict-origin-when-cross-origin'}
+        onError={() => {
+          if (attemptIdx + 1 < candidates.length) {
+            setAttemptIdx((i) => i + 1);
+          } else {
+            setFailed(true);
+          }
+        }}
         className="h-full w-full object-cover"
       />
     </div>
@@ -85,6 +101,8 @@ export function AdminHeroSlidesPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [brokenSlideIds, setBrokenSlideIds] = useState<Record<string, boolean>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
     image_url: '',
@@ -92,6 +110,26 @@ export function AdminHeroSlidesPage() {
     display_order: 1,
     is_active: true,
   });
+
+  const handleSlideFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select a JPG, PNG, or WebP image file.');
+      return;
+    }
+    setUploading(true);
+    try {
+      const publicUrl = await uploadAdminImageWithFallback('public-media', file);
+      setForm((f) => ({ ...f, image_url: publicUrl }));
+      toast.success('Photo uploaded! Click Save to publish it to the slideshow.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not upload photo');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const loadSlides = async () => {
     setLoadError(null);
@@ -232,8 +270,21 @@ export function AdminHeroSlidesPage() {
         <CardContent>
           <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-7 space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-700">Image URL *</label>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-gray-700">Photo Upload or Image URL *</label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#D62828]/30 bg-[#FDF2F2] px-3 py-1.5 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] transition-colors">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploading ? 'Uploading…' : 'Upload Photo'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={uploading}
+                      onChange={handleSlideFileUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
                 <Input
                   type="url"
                   required
@@ -241,8 +292,8 @@ export function AdminHeroSlidesPage() {
                   value={form.image_url}
                   onChange={(e) => setForm((f) => ({ ...f, image_url: e.target.value }))}
                 />
-                <p className="mt-1 text-[11px] text-gray-500">
-                  Paste a direct public image URL (https://...) or local asset path (/...). Only this URL is saved in the database.
+                <p className="text-[11px] text-gray-500">
+                  Best option: click <strong>Upload Photo</strong> so images are automatically compressed and always load fast on every device. Avoid Facebook/Instagram links because they expire.
                 </p>
               </div>
 
@@ -329,23 +380,38 @@ export function AdminHeroSlidesPage() {
                   }`}
                 >
                   <div className="aspect-[16/9] bg-gray-100 overflow-hidden relative">
-                    <img
-                      src={slide.image_url}
-                      alt={slide.alt_text || 'Hero slide'}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
+                    {brokenSlideIds[slide.id] ? (
+                      <div className="flex h-full w-full flex-col items-center justify-center bg-red-50 px-4 text-center text-xs text-[#A4161A]">
+                        <p className="font-semibold">This photo link is broken or expired</p>
+                        <p className="mt-1 text-[11px] text-[#7F1D1D]">
+                          {diagnoseImageUrl(slide.image_url) || 'Click Edit and upload this photo directly to fix it.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <img
+                        src={resolveDirectImageUrl(slide.image_url)}
+                        alt={slide.alt_text || 'Hero slide'}
+                        referrerPolicy="no-referrer"
+                        onLoad={() => setBrokenSlideIds((prev) => (prev[slide.id] ? { ...prev, [slide.id]: false } : prev))}
+                        onError={() => setBrokenSlideIds((prev) => ({ ...prev, [slide.id]: true }))}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                     <span className="absolute top-2 left-2 rounded bg-black/70 px-2 py-0.5 text-[11px] font-bold text-white">
                       #{slide.display_order}
                     </span>
                     <span
                       className={`absolute top-2 right-2 rounded px-2 py-0.5 text-[11px] font-bold ${
-                        slide.is_active ? 'bg-emerald-600 text-white' : 'bg-gray-600 text-white'
+                        brokenSlideIds[slide.id]
+                          ? 'bg-[#B91C1C] text-white'
+                          : slide.is_active
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-gray-600 text-white'
                       }`}
                     >
-                      {slide.is_active ? 'Active' : 'Hidden'}
+                      {brokenSlideIds[slide.id] ? 'Broken Link' : slide.is_active ? 'Active' : 'Hidden'}
                     </span>
-                    {slide.alt_text?.trim() && (
+                    {slide.alt_text?.trim() && !brokenSlideIds[slide.id] && (
                       <div className="pointer-events-none absolute left-2 bottom-2 max-w-[calc(100%-1rem)] rounded bg-[#DC2626]/52 backdrop-blur-[3px] px-2 py-0.5 border border-white/20">
                         <p className="text-[11px] font-normal leading-snug text-white line-clamp-1">
                           {slide.alt_text.trim()}

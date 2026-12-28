@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Edit2, Eye, EyeOff, FileText, Globe, Mail, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Edit2, Eye, EyeOff, FileText, Globe, Mail, Plus, RefreshCw, RotateCcw, Save, Search, Trash2, Upload } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
@@ -19,6 +19,7 @@ import type {
   ExploreCardConfig,
   FeedbackItem,
   OrganizationPaymentSettings,
+  OrganizationQrItem,
   PartnerOrganization,
   SiteSettings,
   TeamMember,
@@ -1198,7 +1199,7 @@ export function AdminContentSettingsPage() {
   const [uploadingRoute, setUploadingRoute] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [liveCounts, setLiveCounts] = useState({ rawCampaigns: 0, rawFulfilled: 0 });
-  const [totalMobilizedInput, setTotalMobilizedInput] = useState<number>(0);
+  const [totalMobilizedInput, setTotalMobilizedInput] = useState<string>('0');
 
   useEffect(() => {
     lbcApi
@@ -1233,16 +1234,13 @@ export function AdminContentSettingsPage() {
           rawFulfilled: Number(res.blood_request_summary?.raw_fulfilled ?? 0),
         });
         const rawMob = s.total_mobilized;
-        const mobVal = Math.max(
-          0,
-          Math.floor(
-            Number(
-              typeof rawMob === 'object' && rawMob !== null
-                ? rawMob.count
-                : rawMob ?? res.blood_request_summary?.total_mobilized
-            ) || 0
-          )
-        );
+        const mobVal = (() => {
+          const candidate =
+            typeof rawMob === 'object' && rawMob !== null
+              ? (rawMob as any).value ?? (rawMob as any).count
+              : rawMob ?? res.blood_request_summary?.total_mobilized;
+          return String(candidate ?? '0').trim() || '0';
+        })();
         setTotalMobilizedInput(mobVal);
       })
       .catch((err: any) => {
@@ -1330,7 +1328,7 @@ export function AdminContentSettingsPage() {
         },
       };
       await lbcApi.updateSiteSettings(payload);
-      await lbcApi.updateTotalMobilized(Math.max(0, Math.floor(Number(totalMobilizedInput) || 0)));
+      await lbcApi.updateTotalMobilized(String(totalMobilizedInput || '').trim() || '0');
       setTextOverrides(cleanedOverrides);
       setExploreCards(cleanedExplore);
       applyTextOverrides(cleanedOverrides);
@@ -1459,20 +1457,18 @@ export function AdminContentSettingsPage() {
               </div>
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-[#78350F]">
-                  Total Donors Mobilized (Manual Counter)
+                  Total Donors Mobilized (Text, Numbers &amp; Symbols)
                 </label>
                 <Input
-                  type="number"
-                  min={0}
-                  step={1}
-                  className="border-[#D97706]/50 bg-[#FFFBEB] font-mono-num font-bold text-[#78350F]"
+                  type="text"
+                  maxLength={60}
+                  placeholder="e.g. 1,250+ or 500+ Donors"
+                  className="border-[#D97706]/50 bg-[#FFFBEB] font-bold text-[#78350F]"
                   value={totalMobilizedInput}
-                  onChange={(e) =>
-                    setTotalMobilizedInput(Math.max(0, Math.floor(Number(e.target.value || 0) || 0)))
-                  }
+                  onChange={(e) => setTotalMobilizedInput(e.target.value)}
                 />
                 <p className="text-[11px] text-[#92400E]">
-                  Manually set total donors mobilized across requests. Shown in the highlighted box on the Live Request Tracker (also editable from Blood Requests).
+                  Enter numbers, text, or symbols (e.g., 1,250+, ~2.5K, 500+ Donors). Shown on the Live Request Tracker (also editable from Blood Requests).
                 </p>
               </div>
             </CardContent>
@@ -1545,7 +1541,7 @@ export function AdminContentSettingsPage() {
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-600">About Section Title</label>
                 <Input
-                  placeholder="About Laxmi Blood Connect (LBC)"
+                  placeholder="About Laxmi Blood Connects (LBC Nepal)"
                   value={settings.about.title}
                   onChange={(e) => setSettings({ ...settings, about: { ...settings.about, title: e.target.value } })}
                 />
@@ -1911,7 +1907,8 @@ export function AdminContentSettingsPage() {
 // ============================================================================
 export function AdminQrSettingsPage() {
   const [settings, setSettings] = useState<OrganizationPaymentSettings | null>(null);
-  const [uploadingQr, setUploadingQr] = useState(false);
+  const [qrItems, setQrItems] = useState<OrganizationQrItem[]>([]);
+  const [uploadingIdx, setUploadingIdx] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -1919,7 +1916,23 @@ export function AdminQrSettingsPage() {
     setLoadError(null);
     try {
       const res = await lbcApi.getAdminFundraising();
-      setSettings(res.payment_settings);
+      const s = res.payment_settings;
+      setSettings(s);
+      if (Array.isArray(s.qr_items) && s.qr_items.length > 0) {
+        setQrItems(s.qr_items);
+      } else {
+        setQrItems([
+          {
+            id: 'qr-1',
+            label: s.bank_name || 'Official QR 1',
+            qr_code_url: s.qr_code_url || '',
+            bank_name: s.bank_name || '',
+            account_name: s.account_name || '',
+            account_number: s.account_number || '',
+            payment_instructions: s.payment_instructions || '',
+          },
+        ]);
+      }
     } catch (err: any) {
       setLoadError(err?.message || 'Failed to load payment settings');
       toast.error(err?.message || 'Failed to load payment settings');
@@ -1932,7 +1945,7 @@ export function AdminQrSettingsPage() {
 
   if (loadError) {
     return (
-      <Card className="max-w-3xl">
+      <Card className="max-w-4xl">
         <CardContent className="p-6 space-y-3 text-sm text-[#A4161A]">
           <p>Could not load Organization QR settings: {loadError}</p>
           <Button size="sm" variant="outline" onClick={load}>Retry</Button>
@@ -1943,7 +1956,45 @@ export function AdminQrSettingsPage() {
 
   if (!settings) return <div className="h-48 bg-gray-200 rounded-xl animate-pulse" />;
 
-  const handleQrFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const updateItem = (idx: number, patch: Partial<OrganizationQrItem>) => {
+    setQrItems((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
+  };
+
+  const addQrItem = () => {
+    setQrItems((prev) => [
+      ...prev,
+      {
+        id: `qr-${Date.now()}-${prev.length + 1}`,
+        label: `Official QR ${prev.length + 1}`,
+        qr_code_url: '',
+        bank_name: '',
+        account_name: settings.account_name || 'Laxmi Blood Connects',
+        account_number: '',
+        payment_instructions: '',
+      },
+    ]);
+  };
+
+  const removeQrItem = (idx: number) => {
+    if (qrItems.length <= 1) {
+      toast.error('At least one QR entry is required.');
+      return;
+    }
+    setQrItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const moveQrItem = (idx: number, dir: -1 | 1) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= qrItems.length) return;
+    setQrItems((prev) => {
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy;
+    });
+  };
+
+  const handleQrFile = async (idx: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -1955,82 +2006,164 @@ export function AdminQrSettingsPage() {
       toast.error('QR code image must be under 5 MB.');
       return;
     }
-    setUploadingQr(true);
+    setUploadingIdx(idx);
     try {
       const url = await uploadImageWithFallback('organization-qr', file, [
         'public-media',
         'campaign-images',
         'organization-logos',
       ]);
-      setSettings((prev) => (prev ? { ...prev, qr_code_url: url } : prev));
-      toast.success('QR code uploaded! Click "Save QR & Bank Settings" to publish it live.');
+      updateItem(idx, { qr_code_url: url });
+      toast.success('QR code uploaded! Click "Save All QRs & Settings" to publish live.');
     } catch (err: any) {
       toast.error(
         err?.message ||
           'QR upload failed. Run migration 023 in Supabase SQL Editor or paste a direct QR image URL below.'
       );
     } finally {
-      setUploadingQr(false);
+      setUploadingIdx(null);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    for (let i = 0; i < qrItems.length; i++) {
+      const url = qrItems[i].qr_code_url?.trim();
+      if (url && !isSafeImageUrl(url)) {
+        toast.error(`QR #${i + 1} image URL must start with https://, http://, or a local /path.`);
+        return;
+      }
+    }
+    setSaving(true);
+    try {
+      const primary = qrItems[0];
+      const payload: OrganizationPaymentSettings = {
+        ...settings,
+        qr_code_url: primary?.qr_code_url || '',
+        bank_name: primary?.bank_name || '',
+        account_name: primary?.account_name || '',
+        account_number: primary?.account_number || '',
+        branch: '',
+        payment_instructions: primary?.payment_instructions || settings.payment_instructions || '',
+        qr_items: qrItems,
+      };
+      const res = await lbcApi.updatePaymentSettings(payload);
+      if (res?.payment_settings) {
+        setSettings(res.payment_settings);
+        if (Array.isArray(res.payment_settings.qr_items)) {
+          setQrItems(res.payment_settings.qr_items);
+        }
+      }
+      toast.success('All Organization QRs & bank details saved and published live!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save QR & bank settings');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-[#252525]">Organization QR &amp; Bank Settings</h1>
-        <p className="text-sm text-gray-600 mt-1">
-          Upload your official bank/eSewa/Khalti/Fonepay QR code. It appears live on the public Fundraising page.
-        </p>
+    <form onSubmit={handleSave} className="space-y-6 max-w-4xl">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#252525]">
+            Official Nepal&apos;s QR Codes &amp; Bank Settings
+          </h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Add one or more bank / eSewa / Khalti / Fonepay QR codes. Visitors can slide between them on the Fundraising page, and each slide shows its own Account Name, Bank &amp; Account Number.
+          </p>
+        </div>
+        <Button type="button" variant="outline" onClick={addQrItem} className="shrink-0">
+          <Plus className="h-4 w-4" />
+          Add Another QR
+        </Button>
       </div>
 
-      <Card>
-        <CardContent className="pt-6">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (settings.qr_code_url?.trim() && !isSafeImageUrl(settings.qr_code_url)) {
-                toast.error('QR image URL must start with https://, http://, or a local /path.');
-                return;
-              }
-              setSaving(true);
-              try {
-                const res = await lbcApi.updatePaymentSettings(settings);
-                if (res?.payment_settings) setSettings(res.payment_settings);
-                toast.success('Organization QR & bank settings saved and published live!');
-              } catch (err: any) {
-                toast.error(err?.message || 'Failed to save QR & bank settings');
-              } finally {
-                setSaving(false);
-              }
-            }}
-            className="space-y-5"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="mb-1 block text-xs font-medium">Bank Name</label>
-                <Input value={settings.bank_name} onChange={(e) => setSettings({ ...settings, bank_name: e.target.value })} />
+      <div className="space-y-5">
+        {qrItems.map((item, idx) => (
+          <Card key={item.id || idx} className="border-gray-200">
+            <CardHeader className="pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="text-base">
+                  QR Slide #{idx + 1} {item.label ? `— ${item.label}` : ''}
+                </CardTitle>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={idx === 0}
+                    onClick={() => moveQrItem(idx, -1)}
+                    aria-label="Move QR up"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={idx === qrItems.length - 1}
+                    onClick={() => moveQrItem(idx, 1)}
+                    aria-label="Move QR down"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </Button>
+                  {qrItems.length > 1 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => removeQrItem(idx)}
+                      aria-label="Delete QR"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-[#A4161A]" />
+                    </Button>
+                  )}
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Account Name</label>
-                <Input value={settings.account_name} onChange={(e) => setSettings({ ...settings, account_name: e.target.value })} />
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">QR Slide Label (e.g. eSewa, Global IME Bank, Fonepay)</label>
+                  <Input
+                    value={item.label || ''}
+                    placeholder="e.g. Official Bank QR / eSewa"
+                    onChange={(e) => updateItem(idx, { label: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Account Name *</label>
+                  <Input
+                    value={item.account_name}
+                    placeholder="e.g. Laxmi Blood Connects"
+                    onChange={(e) => updateItem(idx, { account_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Bank / Wallet Name</label>
+                  <Input
+                    value={item.bank_name}
+                    placeholder="e.g. Global IME Bank / eSewa"
+                    onChange={(e) => updateItem(idx, { bank_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Account Number / Wallet ID</label>
+                  <Input
+                    value={item.account_number}
+                    placeholder="e.g. 0123456789012345"
+                    onChange={(e) => updateItem(idx, { account_number: e.target.value })}
+                  />
+                </div>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Account Number</label>
-                <Input value={settings.account_number} onChange={(e) => setSettings({ ...settings, account_number: e.target.value })} />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Branch</label>
-                <Input value={settings.branch || ''} onChange={(e) => setSettings({ ...settings, branch: e.target.value })} />
-              </div>
-            </div>
 
-            <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 space-y-4">
-              <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-                <div className="h-32 w-32 rounded-xl border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0 p-2">
-                  {settings.qr_code_url && isSafeImageUrl(settings.qr_code_url) ? (
+              <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                <div className="h-44 w-36 rounded-xl border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0 p-2">
+                  {item.qr_code_url && isSafeImageUrl(item.qr_code_url) ? (
                     <img
-                      src={settings.qr_code_url}
-                      alt="Organization QR preview"
+                      src={item.qr_code_url}
+                      alt={`QR ${idx + 1} preview`}
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-contain"
                     />
@@ -2040,14 +2173,16 @@ export function AdminQrSettingsPage() {
                 </div>
 
                 <div className="flex-1 space-y-2.5 w-full">
-                  <label className="block text-xs font-semibold text-gray-700">Official Organization QR Code</label>
+                  <label className="block text-xs font-semibold text-gray-700">
+                    QR Code Image (Displayed Tall &amp; Clear)
+                  </label>
                   <div className="flex flex-wrap gap-2">
                     <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-[#D62828]/50 bg-white px-4 text-xs font-semibold text-[#B91C1C] hover:bg-red-50 transition-colors">
                       <Upload className="h-4 w-4 shrink-0" />
                       <span>
-                        {uploadingQr
+                        {uploadingIdx === idx
                           ? 'Uploading QR...'
-                          : settings.qr_code_url
+                          : item.qr_code_url
                             ? 'Replace QR Image'
                             : 'Upload QR Image (JPG/PNG/WebP)'}
                       </span>
@@ -2055,50 +2190,68 @@ export function AdminQrSettingsPage() {
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
                         className="sr-only"
-                        disabled={uploadingQr}
-                        onChange={handleQrFile}
+                        disabled={uploadingIdx !== null}
+                        onChange={(e) => handleQrFile(idx, e)}
                       />
                     </label>
-                    {settings.qr_code_url && (
+                    {item.qr_code_url && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => setSettings({ ...settings, qr_code_url: '' })}
+                        onClick={() => updateItem(idx, { qr_code_url: '' })}
                       >
                         <Trash2 className="h-3.5 w-3.5 text-[#A4161A]" />
-                        Remove QR
+                        Remove Image
                       </Button>
                     )}
                   </div>
                   <Input
                     placeholder="Or paste direct QR image URL (https://...)"
-                    value={settings.qr_code_url || ''}
-                    onChange={(e) => setSettings({ ...settings, qr_code_url: e.target.value })}
+                    value={item.qr_code_url || ''}
+                    onChange={(e) => updateItem(idx, { qr_code_url: e.target.value })}
                   />
                 </div>
               </div>
-            </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium">Payment Instructions</label>
-              <Textarea rows={3} value={settings.payment_instructions} onChange={(e) => setSettings({ ...settings, payment_instructions: e.target.value })} />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium">Donation Purpose</label>
-              <Textarea rows={2} value={settings.donation_purpose} onChange={(e) => setSettings({ ...settings, donation_purpose: e.target.value })} />
-            </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Payment Instructions (For This QR)</label>
+                <Textarea
+                  rows={2}
+                  value={item.payment_instructions || ''}
+                  placeholder="Optional instructions shown beneath this QR code..."
+                  onChange={(e) => updateItem(idx, { payment_instructions: e.target.value })}
+                />
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
 
-            <div className="flex justify-end">
-              <Button type="submit" disabled={saving || uploadingQr}>
-                <Save className="h-4 w-4" />
-                {saving ? 'Saving...' : 'Save QR & Bank Settings'}
-              </Button>
-            </div>
-          </form>
+      <Card>
+        <CardContent className="pt-6 space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium">General Donation Purpose</label>
+            <Textarea
+              rows={2}
+              value={settings.donation_purpose}
+              onChange={(e) => setSettings({ ...settings, donation_purpose: e.target.value })}
+            />
+          </div>
+
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <Button type="button" variant="outline" onClick={addQrItem}>
+              <Plus className="h-4 w-4" />
+              Add Another QR
+            </Button>
+            <Button type="submit" disabled={saving || uploadingIdx !== null}>
+              <Save className="h-4 w-4" />
+              {saving ? 'Saving...' : 'Save All QRs & Settings'}
+            </Button>
+          </div>
         </CardContent>
       </Card>
-    </div>
+    </form>
   );
 }
 
@@ -2174,23 +2327,60 @@ export function AdminReportsPage() {
 export function AdminSettingsPage() {
   const { provinces, districts, municipalities, wards, reload } = useLocations();
   const [logs, setLogs] = useState<AdminActivityLog[]>([]);
+  const [logsLoading, setLogsLoading] = useState(true);
+  const [logRoleFilter, setLogRoleFilter] = useState<'all' | 'super_admin' | 'admin'>('all');
+  const [logSearch, setLogSearch] = useState('');
   const [newProv, setNewProv] = useState({ name: '', code: '' });
   const [newDist, setNewDist] = useState({ province_id: '', name: '' });
   const [newMun, setNewMun] = useState({ district_id: '', name: '', municipality_type: 'Municipality' });
   const [newWard, setNewWard] = useState({ municipality_id: '', ward_number: 1 });
 
+  const loadLogs = async () => {
+    setLogsLoading(true);
+    try {
+      const res = await lbcApi.getAdminActivityLogs();
+      setLogs(res.logs || []);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load activity logs');
+    } finally {
+      setLogsLoading(false);
+    }
+  };
+
   useEffect(() => {
-    lbcApi
-      .getAdminOverview()
-      .then((res) => setLogs(res.activity_logs))
-      .catch((err: any) => toast.error(err?.message || 'Failed to load audit logs'));
+    void loadLogs();
   }, []);
+
+  const filteredLogs = useMemo(() => {
+    const needle = logSearch.trim().toLowerCase();
+    return logs.filter((l) => {
+      const role = l.admin_role === 'super_admin' ? 'super_admin' : 'admin';
+      if (logRoleFilter !== 'all' && role !== logRoleFilter) return false;
+      if (!needle) return true;
+      return [l.admin_name, l.admin_email, l.admin_role, l.action, l.entity_type, l.entity_id, l.details]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(needle));
+    });
+  }, [logs, logRoleFilter, logSearch]);
+
+  const formatLogTimestamp = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  };
 
   return (
     <div className="space-y-8">
       <div>
         <h1 className="font-display text-2xl font-bold text-[#252525]">Location Directory & System Settings</h1>
-        <p className="text-sm text-gray-600">Maintain Nepal's Province → District → Municipality → Ward directory and review security audit logs.</p>
+        <p className="text-sm text-gray-600">Maintain Nepal's Province → District → Municipality → Ward directory and review 1-month Admin & Super Admin activity logs.</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -2300,19 +2490,100 @@ export function AdminSettingsPage() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Admin Security Audit Trail</CardTitle></CardHeader>
-        <CardContent>
-          {logs.length === 0 ? (
-            <p className="text-sm text-gray-500">No activity logs recorded yet.</p>
-          ) : (
-            <div className="space-y-2 text-xs">
-              {logs.map((l) => (
-                <div key={l.id} className="flex items-center justify-between border-b border-gray-100 pb-2">
-                  <span><strong>{l.admin_name}</strong> — {l.action} ({l.entity_type})</span>
-                  <span className="font-mono-num text-gray-500">{formatDate(l.created_at)}</span>
-                </div>
+        <CardHeader className="space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">Admin & Super Admin Activity Log (Last 30 Days)</CardTitle>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Showing {filteredLogs.length} of {logs.length} recorded actions across all Admin & Super Admin accounts.
+              </p>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => void loadLogs()} disabled={logsLoading}>
+              {logsLoading ? 'Refreshing...' : 'Refresh Logs'}
+            </Button>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex items-center gap-1 rounded-lg bg-gray-100 p-1 self-start">
+              {([
+                { id: 'all', label: 'All Roles' },
+                { id: 'super_admin', label: 'Super Admin' },
+                { id: 'admin', label: 'Admin' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLogRoleFilter(opt.id)}
+                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                    logRoleFilter === opt.id ? 'bg-white text-[#252525] shadow-xs' : 'text-gray-600 hover:text-[#252525]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
               ))}
             </div>
+            <div className="relative flex-1 sm:max-w-xs sm:ml-auto">
+              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-2.5" />
+              <Input
+                className="pl-9 h-9"
+                placeholder="Search name, email, action, ID..."
+                value={logSearch}
+                onChange={(e) => setLogSearch(e.target.value)}
+              />
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          {logsLoading ? (
+            <p className="py-6 text-center text-sm text-gray-500">Loading 30-day activity logs...</p>
+          ) : filteredLogs.length === 0 ? (
+            <p className="py-6 text-center text-sm text-gray-500">No Admin or Super Admin activity logs found for the last 30 days.</p>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-gray-200 text-gray-500">
+                  <th className="py-2 pr-4">Date &amp; Time</th>
+                  <th className="py-2 pr-4">Role</th>
+                  <th className="py-2 pr-4">Actor (Name / Email)</th>
+                  <th className="py-2 pr-4">Action</th>
+                  <th className="py-2">Target</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredLogs.map((l) => {
+                  const isSuperActor = l.admin_role === 'super_admin';
+                  return (
+                    <tr key={l.id} className="align-top">
+                      <td className="py-3 pr-4 whitespace-nowrap font-mono-num text-gray-600">
+                        {formatLogTimestamp(l.created_at)}
+                      </td>
+                      <td className="py-3 pr-4 whitespace-nowrap">
+                        <span
+                          className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                            isSuperActor
+                              ? 'bg-red-100 text-[#7F1D1D] border border-red-200'
+                              : 'bg-blue-50 text-blue-800 border border-blue-200'
+                          }`}
+                        >
+                          {isSuperActor ? 'Super Admin' : 'Admin'}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <p className="font-semibold text-[#252525]">{l.admin_name}</p>
+                        {l.admin_email && <p className="text-[11px] text-gray-500">{l.admin_email}</p>}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <p className="font-medium text-[#252525]">{l.action}</p>
+                        {l.details && <p className="text-[11px] text-gray-500 mt-0.5 break-words">{l.details}</p>}
+                      </td>
+                      <td className="py-3 whitespace-nowrap text-gray-600">
+                        <span className="font-medium">{l.entity_type}</span>
+                        {l.entity_id && <span className="block text-[10px] font-mono-num text-gray-400">{l.entity_id}</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
         </CardContent>
       </Card>
