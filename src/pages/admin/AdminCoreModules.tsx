@@ -16,6 +16,7 @@ import {
   Save,
   Search,
   Trash2,
+  Upload,
   Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -31,8 +32,16 @@ import {
   invalidatePrivateDocumentUrlCache,
   lbcApi,
   resolvePrivateDocumentUrl,
+  uploadBloodRequestDocument,
 } from '@/src/services/api';
-import { BLOOD_GROUPS, formatDate, getGoogleMapsDirectionUrl, parseGoogleMapsCoordinates } from '@/src/lib/utils';
+import {
+  BLOOD_COMPONENTS,
+  BLOOD_GROUPS,
+  formatDate,
+  getGoogleMapsDirectionUrl,
+  HOSPITAL_DEPARTMENTS,
+  parseGoogleMapsCoordinates,
+} from '@/src/lib/utils';
 import type {
   AmbulanceService,
   BloodGroup,
@@ -1146,9 +1155,110 @@ export function AdminBloodRequestsPage() {
   const [togglingPublicPaper, setTogglingPublicPaper] = useState(false);
   const [adminNotesDraft, setAdminNotesDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [editingRequest, setEditingRequest] = useState<BloodRequest | null>(null);
+  const [editForm, setEditForm] = useState<{
+    patient_name: string;
+    nagrita_number: string;
+    required_blood_group: BloodGroup;
+    blood_component: string;
+    units_needed: number;
+    urgency: BloodRequest['urgency'];
+    required_date: string;
+    hospital_name: string;
+    department: string;
+    bed_number: string;
+    contact_details: string;
+    location: string;
+    additional_info: string;
+    status: BloodRequest['status'];
+    admin_notes: string;
+    requisition_photo_url: string;
+  } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [uploadingEditPhoto, setUploadingEditPhoto] = useState(false);
   const [mobilizedCount, setMobilizedCount] = useState<string>('0');
   const [mobilizedDraft, setMobilizedDraft] = useState<string>('0');
   const [savingMobilized, setSavingMobilized] = useState(false);
+
+  const openEditRequest = (r: BloodRequest) => {
+    setEditingRequest(r);
+    setEditForm({
+      patient_name: r.patient_name || '',
+      nagrita_number: r.nagrita_number || '',
+      required_blood_group: r.required_blood_group,
+      blood_component: r.blood_component || '',
+      units_needed: Number(r.units_needed || 1),
+      urgency: r.urgency || 'urgent',
+      required_date: r.required_date ? String(r.required_date).slice(0, 10) : '',
+      hospital_name: r.hospital_name || '',
+      department: r.department || '',
+      bed_number: r.bed_number || '',
+      contact_details: r.contact_details || '',
+      location: r.location || '',
+      additional_info: r.additional_info || '',
+      status: r.status,
+      admin_notes: r.admin_notes || '',
+      requisition_photo_url: r.requisition_photo_url || '',
+    });
+  };
+
+  const handleEditPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !editForm) return;
+    setUploadingEditPhoto(true);
+    try {
+      const url = await uploadBloodRequestDocument(file);
+      setEditForm((prev) => (prev ? { ...prev, requisition_photo_url: url } : prev));
+      toast.success('Uploaded new requisition / prescription file');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to upload file');
+    } finally {
+      setUploadingEditPhoto(false);
+    }
+  };
+
+  const handleSaveEditRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRequest || !editForm) return;
+    if (!editForm.patient_name.trim() || !editForm.hospital_name.trim() || !editForm.location.trim() || !editForm.contact_details.trim() || !editForm.required_date) {
+      toast.error('Please fill all required fields (patient name, hospital, location, contact, required date).');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const payload: Partial<BloodRequest> = {
+        patient_name: editForm.patient_name.trim(),
+        nagrita_number: editForm.nagrita_number.trim() || '',
+        required_blood_group: editForm.required_blood_group,
+        blood_component: editForm.blood_component.trim() || '',
+        units_needed: Math.max(1, Number(editForm.units_needed || 1)),
+        urgency: editForm.urgency,
+        required_date: editForm.required_date,
+        hospital_name: editForm.hospital_name.trim(),
+        department: editForm.department.trim() || '',
+        bed_number: editForm.bed_number.trim() || '',
+        contact_details: editForm.contact_details.trim(),
+        location: editForm.location.trim(),
+        additional_info: editForm.additional_info.trim() || '',
+        status: editForm.status,
+        admin_notes: editForm.admin_notes.trim() || '',
+        requisition_photo_url: editForm.requisition_photo_url.trim() || editingRequest.requisition_photo_url,
+      };
+      const res = (await lbcApi.updateAdminBloodRequest(editingRequest.id, payload)) as { request?: BloodRequest } | undefined;
+      const updated = res?.request || { ...editingRequest, ...payload };
+      setRequests((prev) => prev.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
+      setSelectedRequest((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
+      setEditingRequest(null);
+      setEditForm(null);
+      toast.success('Blood request updated successfully');
+      load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update blood request');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const load = async () => {
     try {
@@ -1268,8 +1378,10 @@ export function AdminBloodRequestsPage() {
         status === 'fulfilled'
           ? 'Marked fulfilled — removed from SOS Help, public pending count decreased and fulfilled count increased.'
           : status === 'verified'
-          ? 'Marked verified — shown with Verified badge on the public SOS Help page.'
-          : `Blood request marked as ${status}.`
+          ? 'Approved — this blood request is now live on the public SOS Help page.'
+          : status === 'pending'
+          ? 'Moved to Pending — hidden from the public SOS Help page until approved.'
+          : `Blood request marked as ${status} and hidden from public SOS Help.`
       );
       load();
     } catch (err: any) {
@@ -1466,17 +1578,32 @@ export function AdminBloodRequestsPage() {
                       </SelectField>
                     </td>
                     <td className="py-3.5" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Button size="sm" variant="outline" onClick={() => setSelectedRequest(r)}>
                           <Eye className="h-3.5 w-3.5" />
                           Details
                         </Button>
-                        {r.status !== 'fulfilled' ? (
+                        <Button size="sm" variant="outline" onClick={() => openEditRequest(r)}>
+                          <Edit2 className="h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+                        {r.status === 'pending' && (
+                          <Button
+                            size="sm"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                            onClick={() => updateStatus(r.id, 'verified')}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Approve
+                          </Button>
+                        )}
+                        {r.status === 'verified' && (
                           <Button size="sm" onClick={() => updateStatus(r.id, 'fulfilled')}>
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             Fulfilled
                           </Button>
-                        ) : (
+                        )}
+                        {r.status === 'fulfilled' && (
                           <Button size="sm" variant="outline" onClick={() => updateStatus(r.id, 'pending')}>
                             Re-open
                           </Button>
@@ -1768,7 +1895,25 @@ export function AdminBloodRequestsPage() {
                       <Trash2 className="h-4 w-4" />
                       Delete Request
                     </Button>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => openEditRequest(selectedRequest)}
+                      >
+                        <Edit2 className="h-4 w-4" />
+                        Edit Form
+                      </Button>
+                      {selectedRequest.status === 'pending' && (
+                        <Button
+                          type="button"
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                          onClick={() => updateStatus(selectedRequest.id, 'verified')}
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          Approve for SOS
+                        </Button>
+                      )}
                       <Button type="button" variant="outline" onClick={() => setSelectedRequest(null)}>
                         Close
                       </Button>
@@ -1780,6 +1925,213 @@ export function AdminBloodRequestsPage() {
                 </div>
               </div>
             </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Blood Request Full Form Modal */}
+      <Dialog
+        open={Boolean(editingRequest && editForm)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setEditingRequest(null);
+            setEditForm(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          {editingRequest && editForm && (
+            <form onSubmit={handleSaveEditRequest} className="space-y-4">
+              <DialogHeader>
+                <DialogTitle className="font-display text-xl text-[#1F242D]">
+                  Edit Blood Request — {editingRequest.patient_name}
+                </DialogTitle>
+                <p className="text-xs text-gray-500">
+                  Update any details of this blood request. Only requests with status <strong>Verified (Approved)</strong> appear on the public SOS Help page.
+                </p>
+              </DialogHeader>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Patient Name *</label>
+                  <Input
+                    required
+                    value={editForm.patient_name}
+                    onChange={(e) => setEditForm({ ...editForm, patient_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Nagrita Number (Admin only)</label>
+                  <Input
+                    value={editForm.nagrita_number}
+                    onChange={(e) => setEditForm({ ...editForm, nagrita_number: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Required Blood Group *</label>
+                  <SelectField
+                    value={editForm.required_blood_group}
+                    onChange={(e) => setEditForm({ ...editForm, required_blood_group: e.target.value as BloodGroup })}
+                  >
+                    {BLOOD_GROUPS.map((bg) => (
+                      <option key={bg} value={bg}>{bg}</option>
+                    ))}
+                  </SelectField>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Blood Component</label>
+                  <SelectField
+                    value={editForm.blood_component}
+                    onChange={(e) => setEditForm({ ...editForm, blood_component: e.target.value })}
+                  >
+                    <option value="">Not specified</option>
+                    {BLOOD_COMPONENTS.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </SelectField>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Units Needed *</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={50}
+                    required
+                    value={editForm.units_needed}
+                    onChange={(e) => setEditForm({ ...editForm, units_needed: Math.max(1, Number(e.target.value || 1)) })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Urgency *</label>
+                  <SelectField
+                    value={editForm.urgency}
+                    onChange={(e) => setEditForm({ ...editForm, urgency: e.target.value as BloodRequest['urgency'] })}
+                  >
+                    <option value="critical">Critical</option>
+                    <option value="urgent">Urgent</option>
+                    <option value="standard">Standard</option>
+                  </SelectField>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Required Date *</label>
+                  <Input
+                    type="date"
+                    required
+                    value={editForm.required_date}
+                    onChange={(e) => setEditForm({ ...editForm, required_date: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Approval Status *</label>
+                  <SelectField
+                    value={editForm.status}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value as BloodRequest['status'] })}
+                  >
+                    <option value="pending">Pending (Hidden from public)</option>
+                    <option value="verified">Verified / Approved (Live on SOS)</option>
+                    <option value="fulfilled">Fulfilled (Closed)</option>
+                    <option value="cancelled">Cancelled (Hidden)</option>
+                  </SelectField>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Hospital Name *</label>
+                  <Input
+                    required
+                    value={editForm.hospital_name}
+                    onChange={(e) => setEditForm({ ...editForm, hospital_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Department / Ward</label>
+                  <Input
+                    list="admin-edit-departments"
+                    placeholder="e.g. Emergency, ICU, Maternity"
+                    value={editForm.department}
+                    onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
+                  />
+                  <datalist id="admin-edit-departments">
+                    {HOSPITAL_DEPARTMENTS.map((dept) => (
+                      <option key={dept} value={dept} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Bed Number</label>
+                  <Input
+                    value={editForm.bed_number}
+                    onChange={(e) => setEditForm({ ...editForm, bed_number: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Contact Number (Private) *</label>
+                  <Input
+                    required
+                    value={editForm.contact_details}
+                    onChange={(e) => setEditForm({ ...editForm, contact_details: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Location / Address *</label>
+                  <Input
+                    required
+                    value={editForm.location}
+                    onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Additional Information</label>
+                  <Textarea
+                    rows={3}
+                    value={editForm.additional_info}
+                    onChange={(e) => setEditForm({ ...editForm, additional_info: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">Admin Notes (Internal only)</label>
+                  <Textarea
+                    rows={2}
+                    value={editForm.admin_notes}
+                    onChange={(e) => setEditForm({ ...editForm, admin_notes: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2 rounded-lg border border-gray-200 bg-gray-50 p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-gray-700 min-w-0">
+                    <p className="font-semibold">Requisition / Prescription File</p>
+                    <p className="text-[11px] text-gray-500 truncate max-w-md">
+                      {editForm.requisition_photo_url ? 'Attached (upload a new file to replace)' : 'No file attached yet'}
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-bold text-[#026AA7] hover:bg-gray-50 cursor-pointer shrink-0">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingEditPhoto ? 'Uploading...' : 'Replace Photo / PDF'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      className="hidden"
+                      disabled={uploadingEditPhoto}
+                      onChange={handleEditPhotoUpload}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingRequest(null);
+                    setEditForm(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingEdit || uploadingEditPhoto}>
+                  <Save className="h-4 w-4" />
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
           )}
         </DialogContent>
       </Dialog>

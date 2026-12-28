@@ -2376,14 +2376,10 @@ async function startServer() {
 
   app.get('/api/sos-requests', (_req, res) => {
     const urgencyRank: Record<string, number> = { critical: 0, urgent: 1, standard: 2 };
-    const statusRank: Record<string, number> = { verified: 0, pending: 1 };
-    const activeRequests = db.blood_requests
-      .filter((r) => r.status === 'verified' || r.status === 'pending')
+    const approvedRequests = db.blood_requests
+      .filter((r) => r.status === 'verified')
       .slice()
       .sort((a, b) => {
-        const sa = statusRank[String(a.status || 'pending')] ?? 2;
-        const sb = statusRank[String(b.status || 'pending')] ?? 2;
-        if (sa !== sb) return sa - sb;
         const ua = urgencyRank[String(a.urgency || 'standard')] ?? 3;
         const ub = urgencyRank[String(b.urgency || 'standard')] ?? 3;
         if (ua !== ub) return ua - ub;
@@ -2413,7 +2409,6 @@ async function startServer() {
           province_id: r.province_id || '',
           district_id: r.district_id || '',
           required_date: r.required_date,
-          contact_details: r.contact_details || '',
           urgency: r.urgency,
           units_needed: r.units_needed,
           additional_info: r.additional_info || '',
@@ -2421,14 +2416,14 @@ async function startServer() {
           created_at: r.created_at,
         };
       });
-    res.json({ requests: activeRequests });
+    res.json({ requests: approvedRequests });
   });
 
   app.get('/api/sos-requests/:id/requisition', (req, res) => {
     const r = db.blood_requests.find(
       (item) =>
         item.id === req.params.id &&
-        (item.status === 'verified' || item.status === 'pending') &&
+        item.status === 'verified' &&
         item.show_requisition_publicly !== false
     );
     const rawUrl = String(r?.requisition_photo_url || '').trim();

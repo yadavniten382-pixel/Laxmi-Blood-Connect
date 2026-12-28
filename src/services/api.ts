@@ -1127,21 +1127,24 @@ export const lbcApi = {
 
   async getVerifiedSosRequests(): Promise<{ requests: BloodRequest[] }> {
     const sanitize = (list: any[]) =>
-      list.map((raw) => {
-        const {
-          nagrita_number: _hiddenNagrita,
-          admin_notes: _hiddenNotes,
-          user_id: _hiddenUserId,
-          ...rest
-        } = raw || {};
-        const allowPublicPaper = rest.show_requisition_publicly !== false;
-        return {
-          ...rest,
-          contact_details: rest.contact_details || '',
-          show_requisition_publicly: allowPublicPaper,
-          requisition_photo_url: allowPublicPaper ? rest.requisition_photo_url || '' : '',
-        } as BloodRequest;
-      });
+      list
+        .filter((raw) => raw && raw.status === 'verified')
+        .map((raw) => {
+          const {
+            nagrita_number: _hiddenNagrita,
+            admin_notes: _hiddenNotes,
+            user_id: _hiddenUserId,
+            contact_details: _hiddenContact,
+            ...rest
+          } = raw || {};
+          const allowPublicPaper = rest.show_requisition_publicly !== false;
+          return {
+            ...rest,
+            contact_details: '',
+            show_requisition_publicly: allowPublicPaper,
+            requisition_photo_url: allowPublicPaper ? rest.requisition_photo_url || '' : '',
+          } as BloodRequest;
+        });
     if (isSupabaseConfigured && supabase) {
       try {
         const res = await supabase.rpc('get_verified_sos_requests');

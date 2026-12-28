@@ -88,7 +88,6 @@ AS $$
         END,
         'location', b.location,
         'required_date', b.required_date,
-        'contact_details', b.contact_details,
         'urgency', b.urgency,
         'units_needed', b.units_needed,
         'additional_info', b.additional_info,
