@@ -90,7 +90,10 @@ export function AboutPage() {
   const about = data?.site_settings?.about;
   const contact = data?.site_settings?.contact;
   const partners = data?.partners || [];
-  const teamMembers = (data?.team_members || []).filter((m) => m.is_active !== false);
+  const teamMembers = (data?.team_members || [])
+    .filter((m) => m.is_active !== false)
+    .slice()
+    .sort((a, b) => (Number(a.display_order) || 9999) - (Number(b.display_order) || 9999));
 
   const totalCampaignsValue = data?.stats?.total_campaigns ?? allCampaigns.length;
   const fulfilledValue = data?.stats?.blood_requests_fulfilled ?? 0;

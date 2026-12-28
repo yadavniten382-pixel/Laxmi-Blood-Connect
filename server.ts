@@ -3728,7 +3728,10 @@ async function startServer() {
 
   // 12. Team Members (Super Admin ONLY)
   app.get('/api/admin/team', requireSuperAdmin, (_req, res) => {
-    res.json({ team: db.team_members });
+    const sorted = [...db.team_members].sort(
+      (a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0)
+    );
+    res.json({ team: sorted });
   });
 
   app.post('/api/admin/team', requireSuperAdmin, (req: AuthedRequest, res) => {
@@ -3748,7 +3751,11 @@ async function startServer() {
   app.patch('/api/admin/team/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const item = db.team_members.find((t) => t.id === req.params.id);
     if (!item) { res.status(404).json({ error: 'Not found' }); return; }
-    Object.assign(item, stripUnsafePatchKeys(req.body));
+    const patch = stripUnsafePatchKeys(req.body);
+    if (patch.display_order !== undefined && Number.isFinite(Number(patch.display_order))) {
+      patch.display_order = Number(patch.display_order);
+    }
+    Object.assign(item, patch);
     logAdminAction(req.currentUser!, 'Updated team member', 'team_member', item.id);
     saveDb();
     res.json({ member: item });

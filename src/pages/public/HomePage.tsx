@@ -212,7 +212,10 @@ export function HomePage() {
   const mobilizedCount = useCountUp(isMobilizedPureInt ? Number(totalMobilizedDisplay) : 0, !loading && isMobilizedPureInt, 1000);
   const partners = data?.partners || [];
 
-  const teamMembers = (data?.team_members || []).filter((m) => m.is_active !== false);
+  const teamMembers = (data?.team_members || [])
+    .filter((m) => m.is_active !== false)
+    .slice()
+    .sort((a, b) => (Number(a.display_order) || 9999) - (Number(b.display_order) || 9999));
 
   const getInitials = (name: string) =>
     String(name || '')

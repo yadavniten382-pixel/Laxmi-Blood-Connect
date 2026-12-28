@@ -157,8 +157,17 @@ export function AdminLayout() {
         setNotifOpen(false);
       }
     };
-    if (notifOpen) document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    if (notifOpen) {
+      document.addEventListener('mousedown', onDocClick);
+      document.addEventListener('keydown', onKeyDown);
+    }
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [notifOpen]);
 
   const unreadCount = notifications.filter((n) => !readIds.has(n.id)).length;
@@ -290,7 +299,7 @@ export function AdminLayout() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 border-b border-gray-200 bg-white px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-16 border-b border-gray-200 bg-white px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -335,78 +344,101 @@ export function AdminLayout() {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-gray-200 bg-white shadow-xl z-50 overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3 bg-[#F8F9FA]">
-                    <div>
-                      <p className="font-display text-sm font-bold text-[#252525]">
-                        Notifications ({unreadCount} unread)
-                      </p>
-                      <p className="text-[11px] text-gray-500">Click any alert to open that section</p>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => void loadNotifications()}
-                        aria-label="Refresh notifications"
-                        className="p-1.5 rounded-md text-gray-500 hover:bg-gray-200/70 hover:text-[#252525] cursor-pointer"
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${notifLoading ? 'animate-spin' : ''}`} />
-                      </button>
-                      {unreadCount > 0 && (
+                <>
+                  {/* Mobile dim backdrop so tapping outside dismisses cleanly */}
+                  <div
+                    aria-hidden="true"
+                    onClick={() => setNotifOpen(false)}
+                    className="fixed inset-0 z-40 bg-black/25 sm:hidden"
+                  />
+
+                  <div
+                    role="dialog"
+                    aria-label="Admin notifications"
+                    className="fixed left-3 right-3 top-[4.25rem] max-h-[calc(100dvh-5.25rem)] flex flex-col sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 sm:max-w-[calc(100vw-2rem)] sm:max-h-[min(32rem,calc(100dvh-6rem))] rounded-xl border border-gray-200 bg-white shadow-2xl z-50 overflow-hidden"
+                  >
+                    <div className="shrink-0 flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 px-3.5 sm:px-4 py-3 bg-[#F8F9FA]">
+                      <div className="min-w-0">
+                        <p className="font-display text-sm font-bold text-[#252525] leading-snug">
+                          Notifications ({unreadCount} unread)
+                        </p>
+                        <p className="text-[11px] text-gray-500">Tap any alert to open that section</p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          onClick={handleMarkAllRead}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-[#A4161A] hover:bg-red-50 cursor-pointer"
+                          onClick={() => void loadNotifications()}
+                          aria-label="Refresh notifications"
+                          className="p-1.5 rounded-md text-gray-500 hover:bg-gray-200/70 hover:text-[#252525] cursor-pointer"
                         >
-                          <CheckCheck className="h-3.5 w-3.5" />
-                          Mark all read
+                          <RefreshCw className={`h-3.5 w-3.5 ${notifLoading ? 'animate-spin' : ''}`} />
                         </button>
+                        {unreadCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleMarkAllRead}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-[#A4161A] hover:bg-red-50 whitespace-nowrap cursor-pointer"
+                          >
+                            <CheckCheck className="h-3.5 w-3.5" />
+                            <span>Mark all read</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setNotifOpen(false)}
+                          aria-label="Close notifications"
+                          className="p-1.5 rounded-md text-gray-500 hover:bg-gray-200/70 hover:text-[#252525] sm:hidden cursor-pointer"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-gray-100">
+                      {notifLoading && notifications.length === 0 ? (
+                        <p className="py-10 text-center text-xs text-gray-500">Loading notifications...</p>
+                      ) : notifications.length === 0 ? (
+                        <p className="py-10 text-center text-xs text-gray-500 px-4">No pending alerts or new requests.</p>
+                      ) : (
+                        notifications.map((item) => {
+                          const isRead = readIds.has(item.id);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handleOpenNotification(item)}
+                              className={`w-full text-left px-3.5 sm:px-4 py-3 hover:bg-gray-50 active:bg-gray-100 transition-colors cursor-pointer ${
+                                isRead ? 'bg-white' : 'bg-red-50/45'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                <span
+                                  className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                    CATEGORY_BADGE[item.category] || 'bg-gray-100 text-gray-700'
+                                  }`}
+                                >
+                                  {CATEGORY_LABEL[item.category] || item.category}
+                                </span>
+                                <span className="text-[10px] font-mono-num text-gray-500 whitespace-nowrap">
+                                  {new Date(item.created_at).toLocaleDateString()}
+                                </span>
+                              </div>
+                              <p className="text-xs font-semibold text-[#252525] flex items-start gap-1.5 leading-snug">
+                                {!isRead && <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-[#D62828] shrink-0" />}
+                                <span className="min-w-0 break-words">{item.title}</span>
+                              </p>
+                              {item.description && (
+                                <p className="text-[11px] text-gray-600 mt-1 leading-relaxed break-words">
+                                  {item.description}
+                                </p>
+                              )}
+                            </button>
+                          );
+                        })
                       )}
                     </div>
                   </div>
-
-                  <div className="max-h-96 overflow-y-auto divide-y divide-gray-100">
-                    {notifLoading && notifications.length === 0 ? (
-                      <p className="py-8 text-center text-xs text-gray-500">Loading notifications...</p>
-                    ) : notifications.length === 0 ? (
-                      <p className="py-8 text-center text-xs text-gray-500">No pending alerts or new requests.</p>
-                    ) : (
-                      notifications.map((item) => {
-                        const isRead = readIds.has(item.id);
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => handleOpenNotification(item)}
-                            className={`w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors cursor-pointer ${
-                              isRead ? 'bg-white' : 'bg-red-50/45'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                              <span
-                                className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                                  CATEGORY_BADGE[item.category] || 'bg-gray-100 text-gray-700'
-                                }`}
-                              >
-                                {CATEGORY_LABEL[item.category] || item.category}
-                              </span>
-                              <span className="text-[10px] font-mono-num text-gray-400">
-                                {new Date(item.created_at).toLocaleDateString()}
-                              </span>
-                            </div>
-                            <p className="text-xs font-semibold text-[#252525] flex items-center gap-1.5">
-                              {!isRead && <span className="h-1.5 w-1.5 rounded-full bg-[#D62828] shrink-0" />}
-                              <span className="truncate">{item.title}</span>
-                            </p>
-                            {item.description && (
-                              <p className="text-[11px] text-gray-600 mt-0.5 line-clamp-2">{item.description}</p>
-                            )}
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
+                </>
               )}
             </div>
 

@@ -504,6 +504,7 @@ export function AdminTeamPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [form, setForm] = useState({
     full_name: '',
     designation: '',
@@ -512,6 +513,7 @@ export function AdminTeamPage() {
     profile_image: '',
     linkedin: '',
     email: '',
+    position: '',
   });
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<TeamMember | null>(null);
@@ -525,8 +527,59 @@ export function AdminTeamPage() {
     profile_image: '',
     linkedin: '',
     email: '',
+    position: 1,
     is_active: true,
   });
+
+  const sortTeam = (list: TeamMember[]) =>
+    [...list].sort((a, b) => {
+      const ao = Number.isFinite(Number(a.display_order)) ? Number(a.display_order) : 9999;
+      const bo = Number.isFinite(Number(b.display_order)) ? Number(b.display_order) : 9999;
+      if (ao !== bo) return ao - bo;
+      const aDate = String((a as TeamMember & { created_at?: string }).created_at || '');
+      const bDate = String((b as TeamMember & { created_at?: string }).created_at || '');
+      return aDate.localeCompare(bDate);
+    });
+
+  const persistTeamOrder = async (ordered: TeamMember[]) => {
+    const normalized = ordered.map((item, idx) => ({ ...item, display_order: idx + 1 }));
+    const updates = normalized.filter((item) => {
+      const prev = team.find((t) => t.id === item.id);
+      return !prev || Number(prev.display_order) !== item.display_order;
+    });
+    setTeam(normalized);
+    if (updates.length === 0) return;
+    await Promise.all(
+      updates.map((item) =>
+        lbcApi.updateAdminTeamMember(item.id, { display_order: item.display_order })
+      )
+    );
+  };
+
+  const reorderTeamMember = async (memberId: string, targetPosition1Based: number) => {
+    if (reordering || team.length <= 1) return;
+    const fromIdx = team.findIndex((m) => m.id === memberId);
+    if (fromIdx < 0) return;
+    const clampedPos = Math.max(1, Math.min(team.length, Math.round(targetPosition1Based)));
+    const toIdx = clampedPos - 1;
+    if (fromIdx === toIdx) return;
+
+    const nextList = [...team];
+    const [moved] = nextList.splice(fromIdx, 1);
+    nextList.splice(toIdx, 0, moved);
+
+    setReordering(true);
+    try {
+      await persistTeamOrder(nextList);
+      toast.success(`Moved ${moved.full_name} to position #${clampedPos}`);
+      await load();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update team member position');
+      await load();
+    } finally {
+      setReordering(false);
+    }
+  };
 
   const filteredTeam = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -539,6 +592,7 @@ export function AdminTeamPage() {
   }, [team, search]);
 
   const openEditMember = (m: TeamMember) => {
+    const currentPos = team.findIndex((t) => t.id === m.id);
     setEditing(m);
     setEditForm({
       full_name: m.full_name || '',
@@ -553,6 +607,7 @@ export function AdminTeamPage() {
         m.social_links?.instagram ||
         '',
       email: m.social_links?.email || '',
+      position: currentPos >= 0 ? currentPos + 1 : Math.max(1, Number(m.display_order) || 1),
       is_active: m.is_active !== false,
     });
   };
@@ -588,6 +643,16 @@ export function AdminTeamPage() {
         },
         is_active: editForm.is_active,
       });
+
+      const fromIdx = team.findIndex((t) => t.id === editing.id);
+      const desiredPos = Math.max(1, Math.min(team.length || 1, Math.round(Number(editForm.position) || 1)));
+      if (fromIdx >= 0 && fromIdx !== desiredPos - 1 && team.length > 1) {
+        const nextList = [...team];
+        const [moved] = nextList.splice(fromIdx, 1);
+        nextList.splice(desiredPos - 1, 0, moved);
+        await persistTeamOrder(nextList);
+      }
+
       toast.success('Team member updated');
       setEditing(null);
       await load();
@@ -602,7 +667,7 @@ export function AdminTeamPage() {
     setLoading(true);
     try {
       const res = await lbcApi.getAdminTeam();
-      setTeam(res.team);
+      setTeam(sortTeam(res.team || []));
     } catch (err: any) {
       toast.error(err?.message || 'Failed to load team members');
     } finally {
@@ -628,7 +693,9 @@ export function AdminTeamPage() {
       : undefined;
     setSubmitting(true);
     try {
-      await lbcApi.createAdminTeamMember({
+      const requestedPos = form.position.trim() ? Number(form.position) : team.length + 1;
+      const clampedPos = Math.max(1, Math.min(team.length + 1, Math.round(Number.isFinite(requestedPos) ? requestedPos : team.length + 1)));
+      const created = (await lbcApi.createAdminTeamMember({
         full_name: form.full_name.trim(),
         designation: form.designation.trim(),
         team_category: form.team_category as TeamMember['team_category'],
@@ -643,7 +710,14 @@ export function AdminTeamPage() {
         },
         display_order: team.length + 1,
         is_active: true,
-      });
+      })) as { member?: TeamMember } | undefined;
+
+      if (created?.member && clampedPos <= team.length) {
+        const nextList = [...team];
+        nextList.splice(clampedPos - 1, 0, created.member);
+        await persistTeamOrder(nextList);
+      }
+
       toast.success('Team member added');
       setForm({
         full_name: '',
@@ -653,6 +727,7 @@ export function AdminTeamPage() {
         profile_image: '',
         linkedin: '',
         email: '',
+        position: '',
       });
       await load();
     } catch (err: any) {
@@ -711,6 +786,14 @@ export function AdminTeamPage() {
               placeholder="Email Address (optional)"
               value={form.email}
               onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+            />
+            <Input
+              type="number"
+              min={1}
+              max={team.length + 1}
+              placeholder={`Position # (1–${team.length + 1}, optional)`}
+              value={form.position}
+              onChange={(e) => setForm((f) => ({ ...f, position: e.target.value }))}
             />
             <Textarea
               className="sm:col-span-2"
@@ -794,9 +877,42 @@ export function AdminTeamPage() {
               {search.trim() ? 'No team members match your search.' : 'No team members added yet.'}
             </p>
           ) : (
-            filteredTeam.map((m) => (
-              <div key={m.id} className="rounded-lg border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5 min-w-0">
+            filteredTeam.map((m) => {
+              const realIdx = team.findIndex((t) => t.id === m.id);
+              const positionNum = realIdx >= 0 ? realIdx + 1 : Number(m.display_order) || 1;
+              return (
+              <div key={m.id} className="rounded-lg border border-gray-200 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex flex-col items-center justify-center shrink-0 gap-1">
+                    <span
+                      title={`Display position #${positionNum}`}
+                      className="inline-flex h-6 min-w-[26px] items-center justify-center rounded-md bg-[#FDF2F2] border border-[#FECACA] px-1.5 text-[11px] font-bold font-mono-num text-[#B91C1C]"
+                    >
+                      #{positionNum}
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={reordering || realIdx <= 0}
+                        aria-label={`Move ${m.full_name} up`}
+                        title="Move up"
+                        onClick={() => void reorderTeamMember(m.id, positionNum - 1)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border border-gray-200 bg-white text-gray-600 hover:border-[#D62828] hover:text-[#D62828] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reordering || realIdx < 0 || realIdx >= team.length - 1}
+                        aria-label={`Move ${m.full_name} down`}
+                        title="Move down"
+                        onClick={() => void reorderTeamMember(m.id, positionNum + 1)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border border-gray-200 bg-white text-gray-600 hover:border-[#D62828] hover:text-[#D62828] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
                   <div className="h-12 w-12 rounded-full border border-gray-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
                     {m.profile_image ? (
                       <img
@@ -817,7 +933,7 @@ export function AdminTeamPage() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="font-semibold text-sm flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-sm flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span>{m.full_name}</span>
                       <span className="text-xs font-medium text-[#D62828]">· {m.designation}</span>
                       {m.is_active === false && (
@@ -830,6 +946,22 @@ export function AdminTeamPage() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <label className="inline-flex h-8 items-center gap-1.5 rounded-md border border-gray-200 bg-gray-50 px-2 text-[11px] font-semibold text-gray-700">
+                    <span>Pos</span>
+                    <select
+                      aria-label={`Change position of ${m.full_name}`}
+                      value={positionNum}
+                      disabled={reordering || team.length <= 1}
+                      onChange={(e) => void reorderTeamMember(m.id, Number(e.target.value))}
+                      className="bg-transparent font-mono-num text-xs font-bold text-[#B91C1C] focus:outline-none cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {team.map((_, idx) => (
+                        <option key={idx + 1} value={idx + 1}>
+                          #{idx + 1}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <Button
                     size="sm"
                     variant="outline"
@@ -895,7 +1027,8 @@ export function AdminTeamPage() {
                   </Button>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </CardContent>
       </Card>
@@ -957,6 +1090,18 @@ export function AdminTeamPage() {
                   placeholder="member@example.com"
                   value={editForm.email}
                   onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-gray-600">
+                  Display Position (1–{Math.max(1, team.length)})
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, team.length)}
+                  value={editForm.position}
+                  onChange={(e) => setEditForm((f) => ({ ...f, position: Number(e.target.value || 1) }))}
                 />
               </div>
               <div className="sm:col-span-2">
