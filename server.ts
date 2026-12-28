@@ -2376,17 +2376,21 @@ async function startServer() {
 
   app.get('/api/sos-requests', (_req, res) => {
     const urgencyRank: Record<string, number> = { critical: 0, urgent: 1, standard: 2 };
-    const verifiedRequests = db.blood_requests
-      .filter((r) => r.status === 'verified')
+    const statusRank: Record<string, number> = { verified: 0, pending: 1 };
+    const activeRequests = db.blood_requests
+      .filter((r) => r.status === 'verified' || r.status === 'pending')
       .slice()
       .sort((a, b) => {
+        const sa = statusRank[String(a.status || 'pending')] ?? 2;
+        const sb = statusRank[String(b.status || 'pending')] ?? 2;
+        if (sa !== sb) return sa - sb;
         const ua = urgencyRank[String(a.urgency || 'standard')] ?? 3;
         const ub = urgencyRank[String(b.urgency || 'standard')] ?? 3;
         if (ua !== ub) return ua - ub;
         return String(b.created_at || '').localeCompare(String(a.created_at || ''));
       })
       .map((r) => {
-        const showPublic = Boolean(r.show_requisition_publicly) && Boolean(r.requisition_photo_url);
+        const showPublic = r.show_requisition_publicly !== false && Boolean(r.requisition_photo_url);
         const rawUrl = String(r.requisition_photo_url || '');
         const publicPaperUrl = showPublic
           ? rawUrl.startsWith('/api/files/private/') ||
@@ -2409,6 +2413,7 @@ async function startServer() {
           province_id: r.province_id || '',
           district_id: r.district_id || '',
           required_date: r.required_date,
+          contact_details: r.contact_details || '',
           urgency: r.urgency,
           units_needed: r.units_needed,
           additional_info: r.additional_info || '',
@@ -2416,12 +2421,15 @@ async function startServer() {
           created_at: r.created_at,
         };
       });
-    res.json({ requests: verifiedRequests });
+    res.json({ requests: activeRequests });
   });
 
   app.get('/api/sos-requests/:id/requisition', (req, res) => {
     const r = db.blood_requests.find(
-      (item) => item.id === req.params.id && item.status === 'verified' && Boolean(item.show_requisition_publicly)
+      (item) =>
+        item.id === req.params.id &&
+        (item.status === 'verified' || item.status === 'pending') &&
+        item.show_requisition_publicly !== false
     );
     const rawUrl = String(r?.requisition_photo_url || '').trim();
     if (!r || !rawUrl) {
@@ -2486,7 +2494,7 @@ async function startServer() {
       department: body.department ? String(body.department).trim().slice(0, 100) : '',
       bed_number: body.bed_number ? String(body.bed_number).trim().slice(0, 40) : '',
       requisition_photo_url: safeSlipUrl,
-      show_requisition_publicly: false,
+      show_requisition_publicly: true,
       public_requisition_photo_url: '',
       location: String(body.location).trim(),
       province_id: body.province_id || '',

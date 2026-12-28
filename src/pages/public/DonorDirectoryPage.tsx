@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { useAuth } from '@/src/context/AuthContext';
-import { lbcApi, uploadFileToStorage } from '@/src/services/api';
+import { lbcApi, uploadBloodRequestDocument } from '@/src/services/api';
 import { BLOOD_COMPONENTS, BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, HOSPITAL_DEPARTMENTS, MEDICAL_ELIGIBILITY_NOTE, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
 import { bloodRequestSchema } from '@/src/lib/validation';
 import type { BloodRequestSummary, Donor } from '@/src/types/lbc';
@@ -205,7 +205,7 @@ export function DonorDirectoryPage() {
     }
     setUploadingSlip(true);
     try {
-      const url = await uploadFileToStorage('beneficiary-documents', file);
+      const url = await uploadBloodRequestDocument(file);
       if (slipPreviewUrl) URL.revokeObjectURL(slipPreviewUrl);
       const localPreview = isImg ? URL.createObjectURL(file) : '';
       setSlipPreviewUrl(localPreview);

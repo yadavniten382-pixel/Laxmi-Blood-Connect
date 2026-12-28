@@ -1251,9 +1251,7 @@ export function AdminBloodRequestsPage() {
       setRequests((prev) => prev.map((x) => (x.id === updated.id ? { ...x, ...updated } : x)));
       toast.success(
         showPublicly
-          ? selectedRequest.status === 'verified'
-            ? 'Prescription / requisition form is now visible in a pop-up on the public SOS Help page.'
-            : 'Approved for public display — it will appear on the SOS Help page once Status is set to Verified.'
+          ? 'Prescription / requisition form is now visible in a pop-up on the public SOS Help page.'
           : 'Prescription / requisition form is now hidden from the public portal (admin only).'
       );
     } catch (err: any) {
@@ -1270,7 +1268,7 @@ export function AdminBloodRequestsPage() {
         status === 'fulfilled'
           ? 'Marked fulfilled — removed from SOS Help, public pending count decreased and fulfilled count increased.'
           : status === 'verified'
-          ? 'Marked verified — live on the public SOS Help page. Toggle "Show on Public Portal" in Details if you also want the prescription paper visible.'
+          ? 'Marked verified — shown with Verified badge on the public SOS Help page.'
           : `Blood request marked as ${status}.`
       );
       load();
@@ -1450,7 +1448,7 @@ export function AdminBloodRequestsPage() {
                       <RequestPhotoThumbnail
                         rawUrl={r.requisition_photo_url}
                         alt={`Blood request photo for ${r.patient_name}`}
-                        isPublic={Boolean(r.show_requisition_publicly)}
+                        isPublic={r.show_requisition_publicly !== false}
                         onClick={() => setSelectedRequest(r)}
                       />
                     </td>
@@ -1595,7 +1593,7 @@ export function AdminBloodRequestsPage() {
                         Uploaded Requisition / Prescription Form
                       </p>
                       {selectedRequest.requisition_photo_url &&
-                        (selectedRequest.show_requisition_publicly ? (
+                        (selectedRequest.show_requisition_publicly !== false ? (
                           <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
                             <Globe className="h-3 w-3" />
                             Public on SOS Portal
@@ -1712,28 +1710,26 @@ export function AdminBloodRequestsPage() {
                           Show on Public SOS Portal
                         </p>
                         <p className="text-[11px] text-gray-600 leading-snug">
-                          {selectedRequest.show_requisition_publicly
-                            ? selectedRequest.status === 'verified'
-                              ? 'Approved: visitors can click this request on SOS Help to open this prescription/form in a pop-up.'
-                              : 'Approved: once Status is set to Verified, visitors on SOS Help can open this paper in a pop-up.'
-                            : 'Keep private (admin only), or turn on to let visitors view this paper in a pop-up on the public SOS Help page.'}
+                          {selectedRequest.show_requisition_publicly !== false
+                            ? 'Visible publicly: visitors can view this blood request and open its prescription/form in a pop-up on the SOS Help page.'
+                            : 'Hidden from public: only admins can view this uploaded paper.'}
                         </p>
                       </div>
                       <Button
                         type="button"
                         size="sm"
                         disabled={togglingPublicPaper}
-                        variant={selectedRequest.show_requisition_publicly ? 'outline' : 'default'}
+                        variant={selectedRequest.show_requisition_publicly !== false ? 'outline' : 'default'}
                         className={
-                          selectedRequest.show_requisition_publicly
+                          selectedRequest.show_requisition_publicly !== false
                             ? 'shrink-0 border-emerald-600 text-emerald-700 hover:bg-emerald-50'
                             : 'shrink-0 bg-[#026AA7] hover:bg-[#025587] text-white'
                         }
-                        onClick={() => handleTogglePublicPaper(!selectedRequest.show_requisition_publicly)}
+                        onClick={() => handleTogglePublicPaper(selectedRequest.show_requisition_publicly === false)}
                       >
                         {togglingPublicPaper ? (
                           'Updating...'
-                        ) : selectedRequest.show_requisition_publicly ? (
+                        ) : selectedRequest.show_requisition_publicly !== false ? (
                           <>
                             <EyeOff className="h-3.5 w-3.5" />
                             Hide from Public
@@ -1741,7 +1737,7 @@ export function AdminBloodRequestsPage() {
                         ) : (
                           <>
                             <Eye className="h-3.5 w-3.5" />
-                            Approve for Public
+                            Show on Public
                           </>
                         )}
                       </Button>
@@ -1799,8 +1795,8 @@ export function AdminBloodRequestsPage() {
                 </DialogTitle>
                 <p className="text-xs text-gray-500">
                   {selectedRequest.hospital_name} ·{' '}
-                  {selectedRequest.show_requisition_publicly
-                    ? 'Approved for Public SOS Portal'
+                  {selectedRequest.show_requisition_publicly !== false
+                    ? 'Visible on Public SOS Portal'
                     : 'Private (Admin Only)'}
                 </p>
               </DialogHeader>

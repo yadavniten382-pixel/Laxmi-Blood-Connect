@@ -478,6 +478,32 @@ export async function uploadFileToStorage(
   return result.url;
 }
 
+/**
+ * Uploads a blood request requisition/prescription photo or PDF.
+ * On Supabase, uploads to public-media/blood-requests/ so both admins and the public
+ * can immediately view it; falls back to beneficiary-documents if the public-media
+ * insert policy from migration 035 has not been applied yet.
+ */
+export async function uploadBloodRequestDocument(file: File): Promise<string> {
+  const optimizedFile = await compressImageForUpload(file, 'public-media');
+  if (isSupabaseConfigured && supabase) {
+    const ext = optimizedFile.name.split('.').pop()?.toLowerCase() || (optimizedFile.type === 'application/pdf' ? 'pdf' : 'jpg');
+    const filePath = `blood-requests/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+    const { error } = await supabase.storage.from('public-media').upload(filePath, optimizedFile, {
+      upsert: false,
+      contentType: optimizedFile.type,
+      cacheControl: '31536000',
+    });
+    if (!error) {
+      const { data } = supabase.storage.from('public-media').getPublicUrl(filePath);
+      return data.publicUrl;
+    }
+    // Graceful fallback before migration 035 is run
+    return uploadFileToStorage('beneficiary-documents', file);
+  }
+  return uploadFileToStorage('beneficiary-documents', file);
+}
+
 export async function uploadImageWithFallback(
   preferredBucket: string,
   file: File,
@@ -1101,11 +1127,17 @@ export const lbcApi = {
 
   async getVerifiedSosRequests(): Promise<{ requests: BloodRequest[] }> {
     const sanitize = (list: any[]) =>
-      list.map(({ contact_details: _c, ...rest }) => {
-        const allowPublicPaper = rest.show_requisition_publicly === true;
+      list.map((raw) => {
+        const {
+          nagrita_number: _hiddenNagrita,
+          admin_notes: _hiddenNotes,
+          user_id: _hiddenUserId,
+          ...rest
+        } = raw || {};
+        const allowPublicPaper = rest.show_requisition_publicly !== false;
         return {
           ...rest,
-          contact_details: '',
+          contact_details: rest.contact_details || '',
           show_requisition_publicly: allowPublicPaper,
           requisition_photo_url: allowPublicPaper ? rest.requisition_photo_url || '' : '',
         } as BloodRequest;
@@ -2559,7 +2591,7 @@ export const lbcApi = {
         }
         if (/show_requisition_publicly|public_requisition_photo_url|column/i.test(error.message)) {
           throw new Error(
-            'Database update needed: please run migration 034_blood_request_public_requisition.sql in your Supabase SQL Editor to enable public prescription visibility.'
+            'Database update needed: please run migration 035_public_blood_requests_and_requisitions.sql in your Supabase SQL Editor.'
           );
         }
         throw new Error(error.message);

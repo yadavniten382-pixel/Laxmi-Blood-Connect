@@ -48,6 +48,7 @@ export function SosHelpPage() {
   const [requests, setRequests] = useState<BloodRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedGroup, setSelectedGroup] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'verified' | 'pending'>('all');
   const [selectedRequest, setSelectedRequest] = useState<BloodRequest | null>(null);
   const [paperPopupRequest, setPaperPopupRequest] = useState<BloodRequest | null>(null);
   const [paperPopupImgFailed, setPaperPopupImgFailed] = useState(false);
@@ -68,9 +69,11 @@ export function SosHelpPage() {
     load();
   }, []);
 
-  const filtered = selectedGroup
-    ? requests.filter((r) => r.required_blood_group === selectedGroup)
-    : requests;
+  const filtered = requests.filter((r) => {
+    if (selectedGroup && r.required_blood_group !== selectedGroup) return false;
+    if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+    return true;
+  });
 
   const urgencyBadge = (urgency?: string) => {
     switch (urgency) {
@@ -91,13 +94,13 @@ export function SosHelpPage() {
           <div className="space-y-2.5 max-w-2xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-bold uppercase tracking-wider text-red-50">
               <AlertTriangle className="h-4 w-4 text-amber-300" />
-              <span>Verified Emergency Blood Requests</span>
+              <span>Live Emergency Blood Requests</span>
             </div>
             <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight">
               SOS Help Center
             </h1>
             <p className="text-sm sm:text-base text-red-50/95 leading-relaxed">
-              Every patient listed below has been verified by an LBC Nepal administrator. To protect patient privacy, please call or message the LBC Nepal Helpline directly to coordinate your donation.
+              Active blood requests submitted to LBC Nepal appear below with full patient coordination details and uploaded requisition or prescription forms. Click any request to view full details, or call the requester or LBC Nepal Helpline directly.
             </p>
           </div>
 
@@ -132,8 +135,43 @@ export function SosHelpPage() {
       </section>
 
       {/* Filter & Refresh Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {([
+              { id: 'all', label: `All Active (${requests.length})` },
+              { id: 'verified', label: `Verified (${requests.filter((r) => r.status === 'verified').length})` },
+              { id: 'pending', label: `Pending Review (${requests.filter((r) => r.status === 'pending').length})` },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
+                  statusFilter === tab.id
+                    ? 'bg-[#1F242D] border-[#1F242D] text-white'
+                    : 'bg-gray-50 border-gray-200 text-gray-700 hover:border-gray-400'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={load}
+            disabled={loading}
+            className="shrink-0 self-start sm:self-auto"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100">
           <button
             type="button"
             onClick={() => setSelectedGroup('')}
@@ -166,18 +204,6 @@ export function SosHelpPage() {
             );
           })}
         </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={load}
-          disabled={loading}
-          className="shrink-0 self-start sm:self-auto"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </Button>
       </div>
 
       {/* Verified Requests Grid */}
@@ -194,11 +220,13 @@ export function SosHelpPage() {
             <div className="space-y-1">
               <h2 className="font-display text-xl font-bold text-[#252525]">
                 {selectedGroup
-                  ? `No verified ${selectedGroup} emergency requests right now`
-                  : 'No active verified SOS requests right now'}
+                  ? `No active ${selectedGroup} blood requests right now`
+                  : statusFilter !== 'all'
+                    ? `No ${statusFilter} blood requests right now`
+                    : 'No active blood requests right now'}
               </h2>
               <p className="text-sm text-gray-600 max-w-md mx-auto">
-                Verified blood requests appear here as soon as an LBC Nepal administrator approves them. If you need blood urgently, submit a request or call our primary helpline.
+                Submitted blood requests appear here with their full details and uploaded prescription or requisition form. If you need blood urgently, submit a request or call our primary helpline.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -233,10 +261,17 @@ export function SosHelpPage() {
               >
                 <div className="bg-red-50/80 border-b border-red-100 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
-                      <ShieldCheck className="h-3 w-3" />
-                      Verified
-                    </span>
+                    {req.status === 'verified' ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                        <ShieldCheck className="h-3 w-3" />
+                        Verified
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                        <Clock className="h-3 w-3" />
+                        Pending Review
+                      </span>
+                    )}
                     <span
                       className={`rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${urgencyBadge(
                         req.urgency
@@ -313,7 +348,41 @@ export function SosHelpPage() {
                 </div>
               </div>
 
-              <CardContent className="pt-0 pb-5">
+              <CardContent className="pt-0 pb-5 space-y-3">
+                {req.contact_details && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wide text-emerald-900">
+                        Requester Contact
+                      </span>
+                      <span className="font-mono-num text-sm font-extrabold text-[#1F242D]">
+                        {req.contact_details}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={getTelHref(req.contact_details)}
+                        className="inline-flex flex-1 min-w-[120px] items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition-colors"
+                      >
+                        <PhoneCall className="h-3.5 w-3.5" />
+                        Call Requester
+                      </a>
+                      <a
+                        href={getWhatsAppUrl(
+                          req.contact_details,
+                          `Hello, I saw the blood request for ${req.patient_name} (${req.required_blood_group}) at ${req.hospital_name} on LBC Nepal. I would like to help.`
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex flex-1 min-w-[120px] items-center justify-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 transition-colors"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        WhatsApp
+                      </a>
+                    </div>
+                  </div>
+                )}
+
                 <div className="rounded-xl border border-gray-200 bg-[#F8F9FA] p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
@@ -334,7 +403,7 @@ export function SosHelpPage() {
                     <a
                       href={getWhatsAppUrl(
                         PRIMARY_PHONE,
-                        `Hello LBC Nepal, I saw the verified SOS blood request for ${req.patient_name} (${req.required_blood_group}${req.blood_component ? ` · ${req.blood_component}` : ''}) at ${req.hospital_name}. I would like to help.`
+                        `Hello LBC Nepal, I saw the blood request for ${req.patient_name} (${req.required_blood_group}${req.blood_component ? ` · ${req.blood_component}` : ''}) at ${req.hospital_name}. I would like to help.`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -369,10 +438,17 @@ export function SosHelpPage() {
                 <DialogHeader>
                   <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        Verified by Admin
-                      </span>
+                      {selectedRequest.status === 'verified' ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Verified by Admin
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                          <Clock className="h-3.5 w-3.5" />
+                          Pending Review
+                        </span>
+                      )}
                       <span
                         className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${urgencyBadge(
                           selectedRequest.urgency
@@ -449,6 +525,19 @@ export function SosHelpPage() {
                       <span>{formatDate(selectedRequest.created_at)}</span>
                     </p>
                   </div>
+                  {selectedRequest.contact_details && (
+                    <div className="sm:col-span-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+                        Requester Contact Number
+                      </p>
+                      <p className="font-mono-num font-bold text-[#1F242D] mt-0.5 flex items-center gap-2">
+                        <PhoneCall className="h-4 w-4 text-emerald-700 shrink-0" />
+                        <a href={getTelHref(selectedRequest.contact_details)} className="text-emerald-800 hover:underline">
+                          {selectedRequest.contact_details}
+                        </a>
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Additional Information */}
@@ -561,15 +650,48 @@ export function SosHelpPage() {
                   </div>
                 )}
 
-                {/* Direct Helpline Coordination (Protects Patient Phone Privacy) */}
+                {/* Direct Coordination (Requester + LBC Nepal Helpline) */}
                 <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 space-y-3">
+                  {selectedRequest.contact_details && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-red-200/70">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-emerald-900">
+                          Contact Requester Directly
+                        </p>
+                        <p className="font-mono-num text-sm font-extrabold text-[#1F242D]">
+                          {selectedRequest.contact_details}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={getTelHref(selectedRequest.contact_details)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+                        >
+                          <PhoneCall className="h-3.5 w-3.5" />
+                          Call Requester
+                        </a>
+                        <a
+                          href={getWhatsAppUrl(
+                            selectedRequest.contact_details,
+                            `Hello, I viewed the blood request for ${selectedRequest.patient_name} (${selectedRequest.required_blood_group}) at ${selectedRequest.hospital_name}. I would like to help.`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          WhatsApp
+                        </a>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-wide text-[#7F1D1D]">
                         Coordinate Donation via LBC Nepal Helpline
                       </p>
                       <p className="text-[11px] text-gray-600">
-                        Direct patient contact is kept private for safety. Reach LBC Nepal 24/7 to donate.
+                        Reach LBC Nepal 24/7 for verification or blood donation coordination.
                       </p>
                     </div>
                     <span className="font-mono-num text-base font-extrabold text-[#1F242D]">
@@ -587,7 +709,7 @@ export function SosHelpPage() {
                     <a
                       href={getWhatsAppUrl(
                         PRIMARY_PHONE,
-                        `Hello LBC Nepal, I viewed the verified SOS blood request details for ${selectedRequest.patient_name} (${selectedRequest.required_blood_group}${selectedRequest.blood_component ? ` · ${selectedRequest.blood_component}` : ''}) at ${selectedRequest.hospital_name}. I would like to help.`
+                        `Hello LBC Nepal, I viewed the blood request details for ${selectedRequest.patient_name} (${selectedRequest.required_blood_group}${selectedRequest.blood_component ? ` · ${selectedRequest.blood_component}` : ''}) at ${selectedRequest.hospital_name}. I would like to help.`
                       )}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -622,10 +744,17 @@ export function SosHelpPage() {
               <div className="space-y-4">
                 <DialogHeader>
                   <div className="flex flex-wrap items-center gap-2 pr-6">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
-                      <ShieldCheck className="h-3 w-3" />
-                      Admin Approved
-                    </span>
+                    {paperPopupRequest.status === 'verified' ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                        <ShieldCheck className="h-3 w-3" />
+                        Verified
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                        <Clock className="h-3 w-3" />
+                        Pending Review
+                      </span>
+                    )}
                     <span className="font-mono-num rounded-md bg-red-50 border border-red-200 px-2 py-0.5 text-xs font-extrabold text-[#D62828]">
                       {paperPopupRequest.required_blood_group}
                     </span>
