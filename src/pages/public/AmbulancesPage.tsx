@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
+import { CardGridSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi } from '@/src/services/api';
 import { getTelHref, sanitizeDisplayPhone } from '@/src/lib/utils';
@@ -212,11 +213,7 @@ export function AmbulancesPage() {
       </Card>
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-48 rounded-xl bg-gray-200 animate-pulse" />
-          ))}
-        </div>
+        <CardGridSkeleton count={6} columnsClass="grid-cols-1 md:grid-cols-2 lg:grid-cols-3" withAvatar />
       ) : filteredAmbulances.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-base text-gray-600">

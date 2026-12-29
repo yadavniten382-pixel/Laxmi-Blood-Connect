@@ -64,7 +64,7 @@ export function PWAInstallButton({ variant = 'header', className }: PWAInstallBu
           <DialogHeader>
             <div className="flex items-center gap-3 mb-2">
               <img
-                src="/pwa-192x192.png"
+                src="/pwa-192x192.png?v=2"
                 alt="LBC Nepal app icon"
                 className="h-12 w-12 rounded-xl border border-gray-200 bg-white p-0.5 object-contain shrink-0"
               />

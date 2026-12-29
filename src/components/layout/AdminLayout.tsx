@@ -196,7 +196,7 @@ export function AdminLayout() {
       <aside className="hidden lg:flex w-64 shrink-0 flex-col border-r border-gray-200 bg-white">
         <div className="h-16 px-5 border-b border-gray-200 flex items-center gap-2.5">
           <img
-            src="/assets/lbc-logo-mark.png"
+            src="/assets/lbc-logo-mark.png?v=2"
             alt="Laxmi Blood Connects logo"
             className="h-9 w-9 rounded-lg border border-gray-200 bg-white p-1 object-contain"
           />
@@ -249,7 +249,7 @@ export function AdminLayout() {
             <div className="h-16 px-4 border-b border-gray-200 flex items-center justify-between">
               <div className="flex items-center gap-2 min-w-0">
                 <img
-                  src="/assets/lbc-logo-mark.png"
+                  src="/assets/lbc-logo-mark.png?v=2"
                   alt="Laxmi Blood Connects logo"
                   className="h-8 w-8 rounded-md border border-gray-200 bg-white p-1 object-contain"
                 />

@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/componen
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
+import { ImageFrameSkeleton, TableRowsSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { useAuth } from '@/src/context/AuthContext';
 import {
   invalidatePrivateDocumentUrlCache,
@@ -232,7 +233,7 @@ export function AdminUsersPage() {
       <Card>
         <CardContent className="pt-6 overflow-x-auto">
           {loading ? (
-            <div className="h-40 bg-gray-100 rounded animate-pulse" />
+            <TableRowsSkeleton rows={6} cols={6} />
           ) : (
             <table className="w-full text-left text-xs">
               <thead>
@@ -1758,9 +1759,9 @@ export function AdminBloodRequestsPage() {
                   {!selectedRequest.requisition_photo_url ? (
                     <p className="text-xs text-gray-500">No photo or requisition form was uploaded for this request.</p>
                   ) : selectedPhotoLoading ? (
-                    <div className="flex items-center justify-center py-10 text-xs text-gray-600 gap-2">
-                      <div className="h-5 w-5 rounded-full border-2 border-[#D62828]/25 border-t-[#D62828] animate-spin" />
-                      Loading uploaded photo securely...
+                    <div className="space-y-2">
+                      <ImageFrameSkeleton className="h-52" />
+                      <p className="text-xs text-gray-500 text-center">Loading uploaded document...</p>
                     </div>
                   ) : selectedPhotoError || selectedPhotoImgFailed ? (
                     <div className="rounded-lg border border-red-200 bg-red-50 p-3.5 space-y-2 text-xs text-[#A4161A]">
@@ -2437,7 +2438,7 @@ export function AdminFacilitiesPage() {
       <Card>
         <CardContent className="pt-6 overflow-x-auto space-y-4">
           {loading ? (
-            <div className="h-48 bg-gray-100 rounded animate-pulse" />
+            <TableRowsSkeleton rows={6} cols={6} />
           ) : (
             <>
               <table className="w-full text-left text-xs">

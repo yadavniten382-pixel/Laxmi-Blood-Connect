@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/ca
 import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
+import { FormSectionSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { useAuth } from '@/src/context/AuthContext';
 import { getMemoryAuthToken, lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { BLOOD_GROUPS, formatCurrencyNPR, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
@@ -382,7 +383,7 @@ export function UserDashboardPage() {
             </button>
           )}
           {loading ? (
-            <div className="h-64 rounded-xl bg-gray-200 animate-pulse" />
+            <FormSectionSkeleton fields={6} />
           ) : (
             <>
               {tab === 'profile' && (

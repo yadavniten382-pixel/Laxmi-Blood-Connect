@@ -394,28 +394,48 @@ async function cachedQuery<T>(
   key: string,
   fetcher: () => Promise<T>,
   ttlMs: number,
-  persistKey?: string
+  persistKey?: string,
+  maxSnapshotAgeMs = 30 * 60 * 1000
 ): Promise<T> {
   const now = Date.now();
+  const runFetch = () => {
+    const existing = inflightRequests.get(key);
+    if (existing) {
+      return existing as Promise<T>;
+    }
+    const promise = fetcher()
+      .then((data) => {
+        responseCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+        if (persistKey) writeSnapshot(persistKey, data);
+        return data;
+      })
+      .finally(() => {
+        inflightRequests.delete(key);
+      });
+    inflightRequests.set(key, promise);
+    return promise;
+  };
+
   const cached = responseCache.get(key);
-  if (cached && cached.expiresAt > now) {
+  if (cached) {
+    if (cached.expiresAt > now) {
+      return cached.data as T;
+    }
+    // Stale-while-revalidate: serve instantly and refresh silently in background
+    runFetch().catch(() => {});
     return cached.data as T;
   }
-  const existing = inflightRequests.get(key);
-  if (existing) {
-    return existing as Promise<T>;
+
+  if (persistKey) {
+    const snap = readSnapshot<T>(persistKey, maxSnapshotAgeMs);
+    if (snap !== null) {
+      responseCache.set(key, { data: snap, expiresAt: 0 });
+      runFetch().catch(() => {});
+      return snap;
+    }
   }
-  const promise = fetcher()
-    .then((data) => {
-      responseCache.set(key, { data, expiresAt: Date.now() + ttlMs });
-      if (persistKey) writeSnapshot(persistKey, data);
-      return data;
-    })
-    .finally(() => {
-      inflightRequests.delete(key);
-    });
-  inflightRequests.set(key, promise);
-  return promise;
+
+  return runFetch();
 }
 
 async function cachedApiFetch<T>(path: string, ttlMs: number, persistKey?: string): Promise<T> {
@@ -1119,10 +1139,12 @@ export const lbcApi = {
             summary,
           };
         },
-        15 * 1000
+        30 * 1000,
+        'blood_requests_summary',
+        10 * 60 * 1000
       );
     }
-    return cachedApiFetch('/api/blood-requests', 15 * 1000);
+    return cachedApiFetch('/api/blood-requests', 30 * 1000, 'blood_requests_summary');
   },
 
   async getVerifiedSosRequests(): Promise<{ requests: BloodRequest[] }> {
@@ -1146,17 +1168,24 @@ export const lbcApi = {
           } as BloodRequest;
         });
     if (isSupabaseConfigured && supabase) {
-      try {
-        const res = await supabase.rpc('get_verified_sos_requests');
-        if (res.error || !Array.isArray(res.data)) {
-          return { requests: [] };
-        }
-        return { requests: sanitize(res.data) };
-      } catch {
-        return { requests: [] };
-      }
+      const client = supabase;
+      return cachedQuery(
+        'sos_requests:verified',
+        async () => {
+          try {
+            const res = await client.rpc('get_verified_sos_requests');
+            if (res.error || !Array.isArray(res.data)) {
+              return { requests: [] };
+            }
+            return { requests: sanitize(res.data) };
+          } catch {
+            return { requests: [] };
+          }
+        },
+        15 * 1000
+      );
     }
-    const res = await apiFetch<{ requests?: BloodRequest[] }>('/api/sos-requests');
+    const res = await cachedApiFetch<{ requests?: BloodRequest[] }>('/api/sos-requests', 15 * 1000);
     return { requests: sanitize(Array.isArray(res?.requests) ? res.requests : []) };
   },
 
@@ -1355,14 +1384,15 @@ export const lbcApi = {
               .order('created_at', { ascending: false });
             return (data || []) as AmbulanceService[];
           },
-          60 * 1000
+          2 * 60 * 1000,
+          'ambulances_public'
         ),
         this.getLocations().catch(() => ({ provinces: [], districts: [], municipalities: [], wards: [] })),
       ]);
       return { ambulances: filterAndEnrich(ambData, locs) };
     }
     const qs = params ? '?' + new URLSearchParams(Object.entries(params).filter(([, v]) => Boolean(v))).toString() : '';
-    const res = await cachedApiFetch<{ ambulances: AmbulanceService[] }>(`/api/ambulances${qs}`, 60 * 1000);
+    const res = await cachedApiFetch<{ ambulances: AmbulanceService[] }>(`/api/ambulances${qs}`, 2 * 60 * 1000, !qs ? 'ambulances_public' : undefined);
     return { ambulances: res?.ambulances || [] };
   },
 
@@ -1385,10 +1415,15 @@ export const lbcApi = {
           const { data } = await q;
           return { campaigns: (data || []).map(toPublicCampaign) };
         },
-        45 * 1000
+        2 * 60 * 1000,
+        `campaigns_${status || 'all'}`
       );
     }
-    const res = await cachedApiFetch<{ campaigns?: Campaign[] }>(`/api/campaigns${status ? `?status=${status}` : ''}`, 45 * 1000);
+    const res = await cachedApiFetch<{ campaigns?: Campaign[] }>(
+      `/api/campaigns${status ? `?status=${status}` : ''}`,
+      2 * 60 * 1000,
+      `campaigns_${status || 'all'}`
+    );
     return { campaigns: (res?.campaigns || []).map(toPublicCampaign) };
   },
 
@@ -1429,7 +1464,8 @@ export const lbcApi = {
             categories: (cRes.data || []) as BlogCategory[],
           };
         },
-        45 * 1000
+        2 * 60 * 1000,
+        'blogs_public'
       );
       let list = result.blogs;
       if (params?.category_id) list = list.filter((b) => b.category_id === params.category_id);
@@ -3904,11 +3940,12 @@ export const lbcApi = {
           if (error) return { photos: [] };
           return { photos: (data || []) as GalleryPhoto[] };
         },
-        60 * 1000
+        2 * 60 * 1000,
+        `gallery_${category || 'all'}`
       );
     }
     const qs = category ? `?category=${encodeURIComponent(category)}` : '';
-    return cachedApiFetch(`/api/gallery${qs}`, 60 * 1000);
+    return cachedApiFetch(`/api/gallery${qs}`, 2 * 60 * 1000, `gallery_${category || 'all'}`);
   },
   async getAdminGallery(): Promise<{ photos: GalleryPhoto[] }> {
     if (isSupabaseConfigured && supabase) {

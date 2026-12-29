@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
+import { Skeleton, StatCardsSkeleton, TableRowsSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi } from '@/src/services/api';
 import { formatCurrencyNPR, formatDate } from '@/src/lib/utils';
@@ -31,10 +32,18 @@ export function AdminOverviewPage() {
   if (loading || !stats) {
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-            <div key={i} className="h-24 rounded-xl bg-gray-200 animate-pulse" />
-          ))}
+        <StatCardsSkeleton count={8} />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-4">
+            <Skeleton className="h-5 w-44" />
+            <Skeleton className="h-56 w-full rounded-lg" />
+          </div>
+          <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+            <div className="p-5 pb-3">
+              <Skeleton className="h-5 w-40" />
+            </div>
+            <TableRowsSkeleton rows={5} cols={3} />
+          </div>
         </div>
       </div>
     );

@@ -53,7 +53,7 @@ export function LoginPage() {
         <CardHeader>
           <div className="mb-2">
             <img
-              src="/assets/lbc-logo-full.png"
+              src="/assets/lbc-logo-full.png?v=2"
               alt="Laxmi Blood Connects"
               className="h-9 w-auto object-contain"
             />
@@ -220,7 +220,7 @@ export function RegisterPage() {
         <CardHeader>
           <div className="mb-2">
             <img
-              src="/assets/lbc-logo-full.png"
+              src="/assets/lbc-logo-full.png?v=2"
               alt="Laxmi Blood Connects"
               className="h-9 w-auto object-contain"
             />
@@ -579,7 +579,7 @@ export function DeveloperLoginPage({
           <CardHeader className="space-y-3">
             <div className="flex items-center justify-between">
               <img
-                src="/assets/lbc-logo-full.png"
+                src="/assets/lbc-logo-full.png?v=2"
                 alt="Laxmi Blood Connects"
                 className="h-9 w-auto object-contain"
               />
@@ -933,9 +933,11 @@ export function ResetPasswordPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           {checkingSession ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-6 text-sm text-gray-600">
-              <div className="h-7 w-7 rounded-full border-4 border-[#D62828]/25 border-t-[#D62828] animate-spin" />
-              <p>Verifying your recovery link...</p>
+            <div className="space-y-3 py-4" aria-label="Verifying recovery link">
+              <div className="h-4 w-3/4 rounded bg-gray-200/80 animate-pulse" />
+              <div className="h-10 w-full rounded-lg bg-gray-200/70 animate-pulse" />
+              <div className="h-10 w-full rounded-lg bg-gray-200/70 animate-pulse" />
+              <p className="text-xs text-gray-500 pt-1">Verifying your recovery link...</p>
             </div>
           ) : updated ? (
             <div className="space-y-4 text-sm text-gray-700">

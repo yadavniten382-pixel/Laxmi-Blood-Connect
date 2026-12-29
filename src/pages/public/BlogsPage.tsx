@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/src/components/ui/card';
 import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { useAuth } from '@/src/context/AuthContext';
+import { CardGridSkeleton, DetailPageSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { formatDate, sanitizeHtml } from '@/src/lib/utils';
 import { blogSubmissionSchema } from '@/src/lib/validation';
@@ -237,11 +238,7 @@ export function BlogsPage() {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-64 rounded-xl bg-gray-200 animate-pulse" />
-          ))}
-        </div>
+        <CardGridSkeleton count={3} columnsClass="grid-cols-1 md:grid-cols-3" withImage />
       ) : filteredBlogs.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-gray-600">
@@ -384,7 +381,7 @@ export function BlogDetailPage() {
   }, [slug]);
 
   if (loading) {
-    return <div className="mx-auto max-w-4xl px-4 py-12 h-80 bg-gray-200 rounded-xl animate-pulse my-8" />;
+    return <DetailPageSkeleton withBanner />;
   }
 
   if (!blog) {

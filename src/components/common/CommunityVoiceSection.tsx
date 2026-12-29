@@ -331,12 +331,24 @@ export function CommunityVoiceSection({
         </div>
 
         {voicesLoading ? (
-          <div className="flex gap-4 overflow-hidden">
+          <div className="flex gap-4 overflow-hidden" role="status" aria-label="Loading community voices">
             {[0, 1, 2].map((i) => (
               <div
                 key={i}
-                className="h-36 w-[275px] sm:w-[310px] shrink-0 rounded-xl bg-gray-100 animate-pulse"
-              />
+                className="w-[275px] sm:w-[310px] shrink-0 rounded-xl border border-gray-200 bg-white p-4 space-y-3"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-full bg-gray-200/80 animate-pulse shrink-0" />
+                  <div className="space-y-1.5 flex-1">
+                    <div className="h-3.5 w-28 rounded bg-gray-200/80 animate-pulse" />
+                    <div className="h-2.5 w-20 rounded bg-gray-200/60 animate-pulse" />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="h-3 w-full rounded bg-gray-200/70 animate-pulse" />
+                  <div className="h-3 w-5/6 rounded bg-gray-200/70 animate-pulse" />
+                </div>
+              </div>
             ))}
           </div>
         ) : voices.length === 0 ? (

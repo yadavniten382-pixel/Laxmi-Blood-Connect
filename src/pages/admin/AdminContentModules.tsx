@@ -7,6 +7,7 @@ import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
+import { ImageFrameSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi, resolvePrivateDocumentUrl, uploadImageWithFallback, getMemoryAuthToken } from '@/src/services/api';
 import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
@@ -69,7 +70,7 @@ function BeneficiaryMediaCard({
   return (
     <div className="rounded-xl border border-gray-200 bg-white overflow-hidden flex flex-col">
       {loading ? (
-        <div className="h-36 bg-gray-100 animate-pulse" />
+        <ImageFrameSkeleton className="h-36 rounded-none border-0" />
       ) : !resolved ? (
         <button
           type="button"

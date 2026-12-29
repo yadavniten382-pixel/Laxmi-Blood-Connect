@@ -8,6 +8,7 @@ import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
+import { FormSectionSkeleton, ListCardsSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { DEFAULT_TRANSLATIONS, useLanguage, type TextOverridesMap } from '@/src/context/LanguageContext';
 import { useLocations } from '@/src/hooks/useLocations';
 import { lbcApi, uploadFileToStorage, uploadImageWithFallback } from '@/src/services/api';
@@ -269,7 +270,7 @@ export function AdminPartnersPage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {loading ? (
-            <div className="h-24 bg-gray-100 rounded-lg animate-pulse" />
+            <ListCardsSkeleton rows={3} />
           ) : filteredPartners.length === 0 ? (
             <p className="text-sm text-gray-500">
               {search.trim() ? 'No organizations match your search.' : 'No supporting organizations added yet.'}
@@ -871,7 +872,7 @@ export function AdminTeamPage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {loading ? (
-            <div className="h-24 bg-gray-100 rounded-lg animate-pulse" />
+            <ListCardsSkeleton rows={4} />
           ) : filteredTeam.length === 0 ? (
             <p className="text-sm text-gray-500">
               {search.trim() ? 'No team members match your search.' : 'No team members added yet.'}
@@ -1495,7 +1496,7 @@ export function AdminContentSettingsPage() {
     );
   }
 
-  if (!settings) return <div className="h-48 bg-gray-200 rounded-xl animate-pulse" />;
+  if (!settings) return <FormSectionSkeleton fields={6} />;
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -2099,7 +2100,7 @@ export function AdminQrSettingsPage() {
     );
   }
 
-  if (!settings) return <div className="h-48 bg-gray-200 rounded-xl animate-pulse" />;
+  if (!settings) return <FormSectionSkeleton fields={6} />;
 
   const updateItem = (idx: number, patch: Partial<OrganizationQrItem>) => {
     setQrItems((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
@@ -2819,7 +2820,7 @@ export function AdminEmailNotificationsPage() {
         <CardHeader><CardTitle className="text-base">Recent Email Alerts ({logs.length})</CardTitle></CardHeader>
         <CardContent>
           {loading ? (
-            <div className="h-32 bg-gray-100 rounded animate-pulse" />
+            <ListCardsSkeleton rows={3} />
           ) : logs.length === 0 ? (
             <p className="text-sm text-gray-500">
               No email notifications logged yet. Alerts appear here automatically whenever someone submits a blood request, donor application, or fundraising donation.

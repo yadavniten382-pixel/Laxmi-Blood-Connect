@@ -4,6 +4,7 @@ import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { Input } from '@/src/components/ui/input';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
+import { CardGridSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { useLocations } from '@/src/hooks/useLocations';
 import { lbcApi } from '@/src/services/api';
 import { getGoogleMapsDirectionUrl, getTelHref, getWhatsAppUrl, isSafeHttpUrl } from '@/src/lib/utils';
@@ -142,11 +143,7 @@ export function HospitalsPage() {
 
       {/* Facility Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {[1, 2].map((i) => (
-            <div key={i} className="h-48 rounded-xl bg-gray-200 animate-pulse" />
-          ))}
-        </div>
+        <CardGridSkeleton count={4} columnsClass="grid-cols-1 md:grid-cols-2" withAvatar />
       ) : facilities.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-base text-gray-600">

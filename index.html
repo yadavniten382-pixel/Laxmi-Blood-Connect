@@ -32,8 +32,8 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://lbcnepal.org.np/" />
-    <meta property="og:image" content="https://lbcnepal.org.np/pwa-512x512.png" />
-    <meta property="og:image:secure_url" content="https://lbcnepal.org.np/pwa-512x512.png" />
+    <meta property="og:image" content="https://lbcnepal.org.np/pwa-512x512.png?v=2" />
+    <meta property="og:image:secure_url" content="https://lbcnepal.org.np/pwa-512x512.png?v=2" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="512" />
     <meta property="og:image:height" content="512" />
@@ -44,7 +44,7 @@
       name="twitter:description"
       content="Voluntary blood donors, emergency blood requests, ambulances &amp; verified hospitals in Malangwa, Sarlahi and all 77 districts of Nepal. Developed by Niten Yadav."
     />
-    <meta name="twitter:image" content="https://lbcnepal.org.np/pwa-512x512.png" />
+    <meta name="twitter:image" content="https://lbcnepal.org.np/pwa-512x512.png?v=2" />
     <meta name="twitter:image:alt" content="Laxmi Blood Connects (LBC Nepal) logo" />
     <meta name="theme-color" content="#A4161A" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -53,10 +53,10 @@
     <meta name="apple-mobile-web-app-title" content="LBC Nepal" />
     <meta name="application-name" content="LBC Nepal" />
     <link rel="canonical" href="https://lbcnepal.org.np/" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
-    <link rel="icon" type="image/png" href="/assets/lbc-logo-mark.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png?v=2" />
+    <link rel="icon" type="image/png" href="/assets/lbc-logo-mark.png?v=2" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
     <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -78,7 +78,7 @@
         position: fixed;
         inset: 0;
         z-index: 99999;
-        display: flex;
+        display: none;
         flex-direction: column;
         align-items: center;
         justify-content: space-between;
@@ -87,6 +87,9 @@
         font-family: 'Public Sans', system-ui, -apple-system, sans-serif;
         opacity: 1;
         transition: opacity 0.2s ease-out;
+      }
+      html.lbc-is-standalone #lbc-pwa-splash {
+        display: flex;
       }
       #lbc-pwa-splash.lbc-splash-hide {
         opacity: 0;
@@ -160,8 +163,8 @@
               "Laxmi Blood Connects Nepal"
             ],
             "url": "https://lbcnepal.org.np/",
-            "logo": "https://lbcnepal.org.np/assets/lbc-logo-full.png",
-            "image": "https://lbcnepal.org.np/assets/lbc-logo-full.png",
+            "logo": "https://lbcnepal.org.np/assets/lbc-logo-full.png?v=2",
+            "image": "https://lbcnepal.org.np/assets/lbc-logo-full.png?v=2",
             "description": "Humanitarian voluntary blood donation, emergency blood request coordination, ambulance directory, and humanitarian support organization based in Malangwa, Sarlahi, Nepal.",
             "telephone": "+977-9801676007",
             "email": "laxmibloodconnects@gmail.com",
@@ -230,12 +233,20 @@
     </script>
   </head>
   <body class="bg-[#F8F9FA] text-[#252525] antialiased">
+    <script>
+      if (
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true
+      ) {
+        document.documentElement.classList.add('lbc-is-standalone');
+      }
+    </script>
     <div id="lbc-pwa-splash" role="status" aria-label="Loading Laxmi Blood Connects">
       <div aria-hidden="true"></div>
       <div id="lbc-pwa-splash-center">
         <img
           id="lbc-pwa-splash-logo"
-          src="/pwa-512x512.png"
+          src="/pwa-512x512.png?v=2"
           alt="Laxmi Blood Connects logo"
           width="148"
           height="148"

@@ -72,16 +72,17 @@ if (typeof window !== 'undefined') {
     const prefersReducedMotion =
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
-    // Keep full branded splash briefly for standalone PWA launch;
-    // fade out rapidly on regular browser refresh so the page never feels stuck.
-    const holdMs = isStandalone ? 650 : 60;
-    const fadeMs = prefersReducedMotion ? 0 : isStandalone ? 240 : 180;
-
-    window.setTimeout(() => {
-      splash.classList.add('lbc-splash-hide');
+    if (!isStandalone) {
+      splash.remove();
+    } else {
+      const holdMs = 380;
+      const fadeMs = prefersReducedMotion ? 0 : 180;
       window.setTimeout(() => {
-        splash.remove();
-      }, fadeMs);
-    }, holdMs);
+        splash.classList.add('lbc-splash-hide');
+        window.setTimeout(() => {
+          splash.remove();
+        }, fadeMs);
+      }, holdMs);
+    }
   }
 }

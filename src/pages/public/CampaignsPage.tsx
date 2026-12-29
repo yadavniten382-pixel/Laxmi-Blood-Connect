@@ -4,6 +4,7 @@ import { ArrowLeft, Calendar, MapPin, Users } from 'lucide-react';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { StatusTag } from '@/src/components/common/StatusTag';
+import { CardGridSkeleton, DetailPageSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { lbcApi } from '@/src/services/api';
 import { formatDate } from '@/src/lib/utils';
 import type { Campaign } from '@/src/types/lbc';
@@ -71,11 +72,7 @@ export function CampaignsPage() {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-72 rounded-xl bg-gray-200 animate-pulse" />
-          ))}
-        </div>
+        <CardGridSkeleton count={3} columnsClass="grid-cols-1 md:grid-cols-2 lg:grid-cols-3" withImage />
       ) : campaigns.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-sm text-gray-600">
@@ -165,7 +162,7 @@ export function CampaignDetailPage() {
   }, [id]);
 
   if (loading) {
-    return <div className="mx-auto max-w-5xl px-4 py-12 h-80 bg-gray-200 rounded-xl animate-pulse my-8" />;
+    return <DetailPageSkeleton withBanner />;
   }
 
   if (!campaign) {

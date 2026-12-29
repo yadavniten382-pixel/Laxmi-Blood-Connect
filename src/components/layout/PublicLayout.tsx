@@ -293,7 +293,7 @@ export function PublicLayout() {
             <div className="flex items-center gap-3 sm:gap-4 shrink-0">
               <Link to="/" className="flex items-center shrink-0">
                 <img
-                  src="/assets/lbc-logo-full.png"
+                  src="/assets/lbc-logo-full.png?v=2"
                   alt="Laxmi Blood Connects"
                   className="h-10 sm:h-12 w-auto object-contain"
                 />
@@ -474,7 +474,7 @@ export function PublicLayout() {
           <div className="space-y-4">
             <div className="flex items-center gap-2.5 text-lg font-bold text-white">
               <img
-                src="/assets/lbc-logo-mark.png"
+                src="/assets/lbc-logo-mark.png?v=2"
                 alt="Laxmi Blood Connects logo"
                 className="h-9 w-9 rounded-md bg-white p-1 object-contain"
               />

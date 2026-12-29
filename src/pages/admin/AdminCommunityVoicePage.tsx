@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
+import { ListCardsSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { ConfirmDialog } from '@/src/components/common/ConfirmDialog';
@@ -691,7 +692,7 @@ export function AdminCommunityVoicePage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {loading ? (
-            <div className="h-28 rounded-lg bg-gray-100 animate-pulse" />
+            <ListCardsSkeleton rows={3} />
           ) : filtered.length === 0 ? (
             <p className="text-sm text-gray-500 py-4 text-center">
               {search.trim()

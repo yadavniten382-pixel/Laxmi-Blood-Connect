@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Input, Textarea } from '@/src/components/ui/input';
+import { CardGridSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { lbcApi, uploadFileToStorage } from '@/src/services/api';
 import { isSafeImageUrl } from '@/src/lib/utils';
 import { diagnoseImageUrl, getImageUrlCandidates, resolveDirectImageUrl } from '@/src/lib/imageOptimize';
@@ -1042,11 +1043,7 @@ export function AdminPortalImagesPage() {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {[1, 2, 3, 4].map((n) => (
-            <div key={n} className="h-64 rounded-xl bg-gray-100 animate-pulse" />
-          ))}
-        </div>
+        <CardGridSkeleton count={4} columnsClass="grid-cols-1 md:grid-cols-2" withImage compact />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {EXPLORE_PORTAL_CARD_DEFS.map((def) => {

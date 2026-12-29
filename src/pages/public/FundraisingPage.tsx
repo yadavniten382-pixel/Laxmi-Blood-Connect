@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
 import { AutoHorizontalSlider } from '@/src/components/common/AutoHorizontalSlider';
+import { CardGridSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi, uploadFileToStorage, uploadImageWithFallback } from '@/src/services/api';
 import { formatCurrencyNPR, formatDate, getTelHref, getVideoEmbedInfo, getWhatsAppUrl, isSafeHttpUrl, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
@@ -277,7 +278,7 @@ export function FundraisingPage() {
       </div>
 
       {loading && activeTab !== 'apply' ? (
-        <div className="h-80 rounded-xl bg-gray-200 animate-pulse" />
+        <CardGridSkeleton count={2} columnsClass="grid-cols-1 md:grid-cols-2" withImage />
       ) : (
         <>
           {/* MODULE 1: DONATE TO LBC NEPAL */}

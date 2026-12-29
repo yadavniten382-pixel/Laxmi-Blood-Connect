@@ -18,7 +18,8 @@ import {
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent } from '@/src/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
-import { lbcApi } from '@/src/services/api';
+import { SosCardsSkeleton } from '@/src/components/common/SkeletonLoaders';
+import { invalidatePublicCache, lbcApi } from '@/src/services/api';
 import {
   BLOOD_GROUPS,
   formatDate,
@@ -50,9 +51,10 @@ export function SosHelpPage() {
   const [paperPopupRequest, setPaperPopupRequest] = useState<BloodRequest | null>(null);
   const [paperPopupImgFailed, setPaperPopupImgFailed] = useState(false);
 
-  const load = async () => {
+  const load = async (bypassCache = false) => {
     setLoading(true);
     try {
+      if (bypassCache) invalidatePublicCache('sos_requests');
       const res = await lbcApi.getVerifiedSosRequests();
       setRequests((res.requests || []).filter((r) => r.status === 'verified'));
     } catch {
@@ -169,7 +171,7 @@ export function SosHelpPage() {
           type="button"
           variant="outline"
           size="sm"
-          onClick={load}
+          onClick={() => load(true)}
           disabled={loading}
           className="shrink-0 self-start sm:self-auto"
         >
@@ -180,11 +182,7 @@ export function SosHelpPage() {
 
       {/* Verified Requests Grid */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {[1, 2].map((i) => (
-            <div key={i} className="h-64 rounded-2xl bg-gray-200 animate-pulse" />
-          ))}
-        </div>
+        <SosCardsSkeleton count={4} />
       ) : filtered.length === 0 ? (
         <Card>
           <CardContent className="py-14 text-center space-y-4">

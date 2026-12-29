@@ -11,6 +11,7 @@ import { LanguageProvider } from '@/src/context/LanguageContext';
 import { ProtectedRoute } from '@/src/components/auth/ProtectedRoute';
 import { PublicLayout } from '@/src/components/layout/PublicLayout';
 import { OfflineIndicator } from '@/src/components/common/OfflineIndicator';
+import { RouteContentSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { HomePage } from '@/src/pages/public/HomePage';
 
 const AdminLayout = lazy(() =>
@@ -147,11 +148,7 @@ const AdminCommunityVoicePage = lazy(() =>
 );
 
 function RouteFallback() {
-  return (
-    <div className="min-h-[40vh] flex items-center justify-center px-4">
-      <div className="h-8 w-8 rounded-full border-4 border-[#D62828]/25 border-t-[#D62828] animate-spin" />
-    </div>
-  );
+  return <RouteContentSkeleton />;
 }
 
 function PasswordRecoveryRedirect() {

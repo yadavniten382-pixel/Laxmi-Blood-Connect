@@ -1,5 +1,6 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '@/src/context/AuthContext';
+import { DashboardShellSkeleton } from '@/src/components/common/SkeletonLoaders';
 
 export function ProtectedRoute({
   requireAdmin = false,
@@ -13,11 +14,7 @@ export function ProtectedRoute({
   const { user, loading, isAdmin, isSuperAdmin } = useAuth();
 
   if (loading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="h-8 w-8 rounded-full border-2 border-[#D62828] border-t-transparent animate-spin" />
-      </div>
-    );
+    return <DashboardShellSkeleton />;
   }
 
   const targetRedirect =

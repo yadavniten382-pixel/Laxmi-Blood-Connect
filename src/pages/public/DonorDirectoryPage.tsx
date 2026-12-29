@@ -10,6 +10,7 @@ import { Input, SelectField, Textarea } from '@/src/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/src/components/ui/dialog';
 import { LocationSelector } from '@/src/components/common/LocationSelector';
 import { StatusTag } from '@/src/components/common/StatusTag';
+import { CardGridSkeleton } from '@/src/components/common/SkeletonLoaders';
 import { useAuth } from '@/src/context/AuthContext';
 import { lbcApi, uploadBloodRequestDocument } from '@/src/services/api';
 import { BLOOD_COMPONENTS, BLOOD_GROUPS, formatDate, getDonorEligibilityInfo, getTelHref, getWhatsAppUrl, HOSPITAL_DEPARTMENTS, MEDICAL_ELIGIBILITY_NOTE, PRIMARY_PHONE, SECONDARY_PHONE } from '@/src/lib/utils';
@@ -494,11 +495,7 @@ export function DonorDirectoryPage() {
 
       {/* Donor Grid */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-52 rounded-xl bg-gray-200 animate-pulse" />
-          ))}
-        </div>
+        <CardGridSkeleton count={6} columnsClass="grid-cols-1 md:grid-cols-2 lg:grid-cols-3" withAvatar />
       ) : visibleDonors.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center space-y-3">
